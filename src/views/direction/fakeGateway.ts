@@ -95,7 +95,7 @@ export interface FakeGateway extends DirectionGateway {
 }
 
 /** A context's instants, computed from its local days the way the service does. */
-export function instantsOf(
+function instantsOf(
   days: Pick<Context, 'startDay' | 'endDay'>,
   zone: string
 ): { startMs: number; endMs: number | undefined } {

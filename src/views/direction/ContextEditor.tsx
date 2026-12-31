@@ -11,6 +11,7 @@
 
 import { useId, useState } from 'react';
 
+import { Icon } from '../../components/lake/icons';
 import type { Context } from '../../direction/types';
 import { isDay } from './days';
 import type { ContextDraft } from './gateway';
@@ -246,6 +247,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
       ) : (
         <button type="button" className="lk-link lkd-add" aria-expanded={false} onClick={() => setMore(true)}>
           More
+          <Icon name="chevron-down" />
         </button>
       )}
 
