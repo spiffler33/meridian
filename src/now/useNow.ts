@@ -55,6 +55,12 @@ export interface NowFrame {
 export interface UseNowResult extends NowModel {
   /** The current frame, for the surfaces that need more than the scene's strings. Null until the first one. */
   frame: NowFrame | null;
+  /**
+   * Recompute now. For a change the session cannot announce — one that lands
+   * in the device-local store rather than the journal — and for a surface that
+   * has just finished a write and wants the lake to agree before it closes.
+   */
+  refresh: () => void;
 }
 
 /**
@@ -216,6 +222,8 @@ export function useNow(options: UseNowOptions): UseNowResult {
     return current === null ? null : explain(current.input, current.projection);
   }, []);
 
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+
   const view = useMemo<NowViewModel>(() => {
     if (frame === null) return WAITING;
     return {
@@ -232,7 +240,8 @@ export function useNow(options: UseNowOptions): UseNowResult {
       lightDetail: detail,
       explain: why,
       frame,
+      refresh,
     }),
-    [view, act, choose, goDirection, goRead, goYear, capture, detail, why, frame]
+    [view, act, choose, goDirection, goRead, goYear, capture, detail, why, frame, refresh]
   );
 }
