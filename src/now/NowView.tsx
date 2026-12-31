@@ -16,7 +16,7 @@
  * The approved composition is 393 × 852 with the painting full width. It is
  * always drawn at the width of the frame, never stretched, never scaled to
  * fill, and when a screen is a different shape the scene gives way in a fixed
- * order (the arithmetic is on `.now-frame` in now.css):
+ * order (the arithmetic is "The measures" in now.css):
  *
  *   1. SHORTER: THE SKY GOES FIRST. The composition is anchored to the bottom
  *      of the screen and the top of the sky slides out of view. An installed
@@ -179,10 +179,14 @@ export function NowView({ model, children }: NowViewProps) {
         <div className="now-comp">
           <div className="now-backdrop" style={PAINTING} />
 
-          <button type="button" className="now-brand" onClick={() => commands.goDirection()}>
+          <button
+            type="button"
+            className="now-brand"
+            aria-label="Meridian, open Direction"
+            onClick={() => commands.goDirection()}
+          >
             <span className="now-mark" aria-hidden="true" />
             MERIDIAN
-            <span className="now-sr">, open Direction</span>
           </button>
 
           <div className="now-overview" inert={open}>
@@ -193,7 +197,7 @@ export function NowView({ model, children }: NowViewProps) {
                   <button type="button" className="now-sky-action" aria-haspopup="dialog" onClick={why.show}>
                     <span className="now-headline">{view.headline}</span>
                     {view.caption ? <span className="now-caption">{view.caption}</span> : null}
-                    <span className="now-sr">. Why now?</span>
+                    <span className="now-sr">Why now?</span>
                   </button>
                 </h1>
               </div>
