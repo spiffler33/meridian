@@ -7,6 +7,7 @@
  * exactly the writes that would have landed and then opening again.
  */
 
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/sync', () => ({ scheduleFlush: vi.fn() }));
@@ -18,7 +19,7 @@ vi.mock('../services/coder', async (importOriginal) => {
 });
 
 /** The store refusing a piece of sound, the way a full device does. */
-const store = vi.hoisted(() => ({ full: false }));
+const store = vi.hoisted(() => ({ full: false, unreadable: false }));
 vi.mock('../lib/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/db')>();
   return {
@@ -26,6 +27,10 @@ vi.mock('../lib/db', async (importOriginal) => {
     appendPendingAudio: async (...args: Parameters<typeof actual.appendPendingAudio>) => {
       if (store.full) throw new actual.DbError('transaction', 'QuotaExceededError: the device is full');
       return actual.appendPendingAudio(...args);
+    },
+    listPendingCaptures: async () => {
+      if (store.unreadable) throw new actual.DbError('open', 'another tab is in the way');
+      return actual.listPendingCaptures();
     },
   };
 });
@@ -41,8 +46,11 @@ import {
 import type { PendingCaptureRecord } from '../lib/db';
 import { newId, resetSession } from '../lib/entities';
 import { createPulse, getPulses } from '../services/data';
+import { announceCaptureChanged } from './changes';
+import { installLocks } from './fakes';
 import { captureInProgress, holdLive } from './live';
 import { discard, dropEmptyRecording, joinSound, keepRecording, keepWords, loadSound, reconcile, settle } from './pending';
+import { usePending } from './usePending';
 
 const AT = '2027-01-12T06:15:00.000Z';
 const begin = (at = AT) => ({ id: newId(), at });
@@ -76,6 +84,7 @@ async function cutOff(over: Partial<PendingCaptureRecord> = {}): Promise<string>
 beforeEach(() => {
   resetSession();
   store.full = false;
+  store.unreadable = false;
   codePulseMock.mockClear();
 });
 
@@ -252,21 +261,59 @@ describe('opening again', () => {
     expect(await reconcile()).toHaveLength(1);
   });
 
-  it('leaves alone one that another tab is recording', async () => {
+  it('leaves alone one that another tab is recording, until that tab is gone', async () => {
     const id = await cutOff();
-    Object.defineProperty(navigator, 'locks', {
-      configurable: true,
-      value: {
-        request: async () => undefined,
-        query: async () => ({ held: [{ name: `meridian-pulse-capture:${id}` }, { name: 'meridian-github-push' }] }),
-      },
-    });
+    const locks = installLocks();
     try {
+      locks.hold('meridian-github-push');
+      const otherTabCloses = locks.hold(`meridian-pulse-capture:${id}`);
       expect(await reconcile()).toEqual([]);
       expect(await listPendingCaptures()).toHaveLength(1);
+
+      otherTabCloses();
+      expect(await reconcile()).toHaveLength(1);
     } finally {
-      Reflect.deleteProperty(navigator, 'locks');
+      locks.uninstall();
     }
+  });
+});
+
+describe('a list of what is waiting', () => {
+  it.each([
+    ['with Web Locks', true],
+    ['without them', false],
+  ])('gains a capture the moment it stops being worked on, %s', async (_case, withLocks) => {
+    const locks = withLocks ? installLocks() : null;
+    const id = await cutOff();
+    const letGo = holdLive(id);
+    const { result, unmount } = renderHook(() => usePending());
+    try {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current).toEqual([]);
+
+      // The sheet closes over a recording kept for later. Nothing else happens
+      // on the page, so this is the only thing that can tell it.
+      act(letGo);
+      await waitFor(() => expect(result.current.map((one) => one.id)).toEqual([id]));
+    } finally {
+      unmount();
+      locks?.uninstall();
+    }
+  });
+
+  it('keeps what it shows when the store cannot be read, rather than saying it is gone', async () => {
+    const id = await cutOff();
+    const { result, unmount } = renderHook(() => usePending());
+    await waitFor(() => expect(result.current).toHaveLength(1));
+    store.unreadable = true;
+    await act(async () => {
+      announceCaptureChanged();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.map((one) => one.id)).toEqual([id]);
+    unmount();
   });
 });
 

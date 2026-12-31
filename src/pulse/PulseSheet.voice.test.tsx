@@ -195,7 +195,7 @@ describe('one tap starts and one tap stops', () => {
     await recorded();
 
     expect(screen.getByText('Kept on this device.')).toBeInTheDocument();
-    expect(screen.getByText('There is no transcript, so it is not a note until you type it.')).toBeInTheDocument();
+    expect(screen.getByText('There is no transcript. Type it to make it a note.')).toBeInTheDocument();
     expect(screen.getByText('The dictation key on your keyboard works here.')).toBeInTheDocument();
     expect(field().value).toBe('');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
@@ -417,7 +417,7 @@ describe('a recording that is cut off is kept, and says why', () => {
 
     expect(microphone.released()).toBe(true);
     expect(await screen.findByText(line)).toBeInTheDocument();
-    expect(screen.getByText('There is no transcript, so it is not a note until you type it.')).toBeInTheDocument();
+    expect(screen.getByText('There is no transcript. Type it to make it a note.')).toBeInTheDocument();
     const [kept] = await listPendingCaptures();
     expect(kept).toMatchObject({ state: 'waiting', durationMs: 12_000, text: '' });
     expect(await keptSound(kept.id)).toEqual([1, 2, 3]);
@@ -780,7 +780,7 @@ describe('a recogniser the owner switched on', () => {
     act(() => answer(recogniser));
 
     expect(await screen.findByText(/^The recogniser returned nothing/)).toBeInTheDocument();
-    expect(screen.getByText('There is no transcript, so it is not a note until you type it.')).toBeInTheDocument();
+    expect(screen.getByText('There is no transcript. Type it to make it a note.')).toBeInTheDocument();
     expect(field().value).toBe('');
     expect(button('Type it')).toBeEnabled();
   });

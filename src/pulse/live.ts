@@ -12,6 +12,8 @@
  * are known, which is the whole answer on a phone.
  */
 
+import { announceCaptureChanged } from './changes';
+
 const PREFIX = 'meridian-pulse-capture:';
 
 const here = new Set<string>();
@@ -21,19 +23,26 @@ function lockManager(): LockManager | null {
   return locks ?? null;
 }
 
-/** Mark one capture as being worked on. Returns the way to say it no longer is; safe to call twice. */
+/**
+ * Mark one capture as being worked on. Returns the way to say it no longer is;
+ * safe to call twice.
+ *
+ * Letting go is news: from that moment the capture can be offered to be
+ * finished, and whoever lists those has to look again. Not before the lock is
+ * really gone, though, which is a little after it is asked to go — a look in
+ * between would find it still held and leave it out.
+ */
 export function holdLive(id: string): () => void {
   here.add(id);
   let release: () => void = () => undefined;
-  const released = new Promise<void>((resolve) => {
+  const wanted = new Promise<void>((resolve) => {
     release = resolve;
   });
-  lockManager()
-    ?.request(PREFIX + id, () => released)
-    .catch(() => undefined);
+  const lock = lockManager()?.request(PREFIX + id, () => wanted) ?? wanted;
   return () => {
-    here.delete(id);
+    if (!here.delete(id)) return;
     release();
+    void lock.then(announceCaptureChanged, announceCaptureChanged);
   };
 }
 

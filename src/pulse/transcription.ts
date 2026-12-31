@@ -42,7 +42,7 @@ export interface TranscriptionProvider {
   id: string;
   /** Names the source of a transcript on screen: "Heard by <label>". */
   label: string;
-  /** Where what is said goes, in a sentence the owner can act on. */
+  /** Where what is said goes, in words the owner can act on. Shown in Settings, and in its register. */
   privacy: string;
   availability: () => Promise<Availability>;
   /** Begin listening to the owner. Null when it could not. */
@@ -53,7 +53,7 @@ export interface TranscriptionProvider {
 export const none: TranscriptionProvider = {
   id: 'none',
   label: 'nothing',
-  privacy: 'Recordings are not turned into words. Nothing you say leaves this device.',
+  privacy: 'recordings are not turned into words, and nothing you say leaves this device.',
   availability: async () => ({ available: true }),
   start: () => null,
 };
@@ -209,12 +209,12 @@ export const browserSpeech: TranscriptionProvider = {
   id: 'browser-speech',
   label: 'this browser’s recogniser',
   privacy:
-    'Uses the speech recogniser built into this browser. While you record, the browser may send what you say ' +
-    'to the company that makes it, to be turned into words there. Meridian cannot see or limit what that company ' +
+    'uses the speech recogniser built into this browser. while you record, the browser may send what you say ' +
+    'to the company that makes it, to be turned into words there. meridian cannot see or limit what that company ' +
     'does with it.',
   availability: async () =>
     recogniserConstructor() === null
-      ? { available: false, why: 'This browser has no speech recogniser.' }
+      ? { available: false, why: 'this browser has no speech recogniser.' }
       : { available: true },
   start: () => {
     const Recogniser = recogniserConstructor();

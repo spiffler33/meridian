@@ -114,7 +114,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
     // One region, there in every phase, so a change in it is read out.
     <div role="status">
       {(phase === 'saved' && state.note !== null
-        ? [`On this device, from ${timeLabel(state.note.at, deviceTimeZone())}.`]
+        ? [`${timeLabel(state.note.at, deviceTimeZone())} · on this device`]
         : linesFor(state)
       ).map((line) => (
         <p key={line} className="lk-small pc-line">
@@ -167,7 +167,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
   const writing = (
     <>
       {clip !== null ? (
-        <div className="pc-row">
+        <div className="pc-row pc-clip">
           <ClipPlayer load={capture.loadClip} durationMs={clip.durationMs} name="the recording" />
           <TwoTap
             className="lk-link"

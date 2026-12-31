@@ -53,7 +53,7 @@ export function titleFor(state: CaptureState): string {
 function wordsLine(state: CaptureState): string | null {
   if (state.heardBy !== null) return `Heard by ${state.heardBy}. It can be wrong: read it before you save.`;
   if (state.expecting) return 'Waiting for the recogniser.';
-  return isBlank(state.text) ? 'There is no transcript, so it is not a note until you type it.' : null;
+  return isBlank(state.text) ? 'There is no transcript. Type it to make it a note.' : null;
 }
 
 /** The lines under the title: what has happened, then what it means for the note. */

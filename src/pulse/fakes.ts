@@ -220,6 +220,41 @@ export function setVisible(visible: boolean): void {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
+/**
+ * Web Locks, as far as this app asks: a lock is held until the promise its
+ * holder returned settles, and is gone only in a later turn. That gap is the
+ * part worth having here.
+ */
+export function installLocks(): { hold: (name: string) => () => void; uninstall: () => void } {
+  const held = new Map<string, number>();
+  const take = (name: string) => held.set(name, (held.get(name) ?? 0) + 1);
+  const drop = (name: string) => {
+    const left = (held.get(name) ?? 1) - 1;
+    if (left === 0) held.delete(name);
+    else held.set(name, left);
+  };
+  const undo = define(navigator, 'locks', {
+    request: async (name: string, work: () => Promise<unknown>) => {
+      take(name);
+      try {
+        return await work();
+      } finally {
+        await new Promise<void>((resolve) => later(resolve));
+        drop(name);
+      }
+    },
+    query: async () => ({ held: Array.from(held.keys()).map((name) => ({ name })) }),
+  });
+  return {
+    /** Another tab, holding one. */
+    hold: (name) => {
+      take(name);
+      return () => drop(name);
+    },
+    uninstall: undo,
+  };
+}
+
 // ============================================================================
 // The browser's recogniser
 // ============================================================================
