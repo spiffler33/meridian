@@ -16,6 +16,7 @@ import {
   getToken,
   listPendingCaptures,
   nextSeq,
+  openCaptureDb,
   openDb,
   outboxSize,
   peekOutbox,
@@ -68,9 +69,10 @@ function rejection(promise: Promise<unknown>): Promise<unknown> {
  * with, the transactions the module opens on it.
  */
 async function interceptTransactions(
-  onTx: (tx: IDBTransaction, mode: IDBTransactionMode) => void
+  onTx: (tx: IDBTransaction, mode: IDBTransactionMode) => void,
+  open: () => Promise<IDBDatabase> = openDb
 ): Promise<void> {
-  const db = await openDb()
+  const db = await open()
   const start = db.transaction.bind(db)
   db.transaction = (
     storeNames: string | string[],
@@ -85,14 +87,16 @@ async function interceptTransactions(
 
 afterEach(async () => {
   await closeDb()
-  await new Promise<void>((resolve, reject) => {
-    const req = indexedDB.deleteDatabase('meridian')
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error ?? new Error('deleteDatabase failed'))
-    // Silently leaving the database behind would pollute the next test.
-    req.onblocked = () =>
-      reject(new Error('deleteDatabase was blocked: a test leaked an open connection'))
-  })
+  for (const name of ['meridian', 'meridian-capture']) {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase(name)
+      req.onsuccess = () => resolve()
+      req.onerror = () => reject(req.error ?? new Error('deleteDatabase failed'))
+      // Silently leaving the database behind would pollute the next test.
+      req.onblocked = () =>
+        reject(new Error('deleteDatabase was blocked: a test leaked an open connection'))
+    })
+  }
 })
 
 describe('store round-trips', () => {
@@ -516,7 +520,7 @@ describe('pending captures', () => {
       if (mode !== 'readwrite') return
       tx.objectStore('pendingAudio').add('clash', ['clash'])
       tx.objectStore('pendingAudio').add('clash', ['clash'])
-    })
+    }, openCaptureDb)
 
     const error = await rejection(appendPendingAudio('a', 0, piece(1), { bytes: 1 }))
     await reopen()
@@ -543,5 +547,80 @@ describe('pending captures', () => {
     await putPendingCapture(capture('a', { text: 'the gate is open' }))
     await appendPendingAudio('a', 0, piece(1), { bytes: 1 })
     expect(await outboxSize()).toBe(0)
+  })
+})
+
+describe('a capture database that will not open', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  /** Only capture's. Everything else opens as it always does. */
+  function captureOpens(as: () => IDBOpenDBRequest): void {
+    const open = indexedDB.open.bind(indexedDB)
+    vi.spyOn(indexedDB, 'open').mockImplementation((name, version) =>
+      name === 'meridian-capture' ? as() : open(name, version)
+    )
+  }
+
+  async function restOfTheAppWorks(): Promise<void> {
+    await setState({ habit: {} })
+    await setMeta('theme', 'dark')
+    await enqueue([event('e1', await nextSeq())])
+    expect(await getState()).toEqual({ habit: {} })
+    expect(await outboxSize()).toBe(1)
+  }
+
+  it.each<[string, () => IDBOpenDBRequest]>([
+    [
+      'because the browser forbids it',
+      () => {
+        throw new DOMException('not allowed here', 'SecurityError')
+      },
+    ],
+    [
+      'because there is no room',
+      () => {
+        const req = { error: new DOMException('full', 'QuotaExceededError') } as unknown as IDBOpenDBRequest
+        setTimeout(() => req.onerror?.(new Event('error')), 0)
+        return req
+      },
+    ],
+  ])('%s says so, takes nothing else with it, and opens once it can', async (_case, refuse) => {
+    captureOpens(refuse)
+
+    const error = await rejection(listPendingCaptures())
+    expect((error as Error).message.length).toBeGreaterThan(0)
+    await restOfTheAppWorks()
+
+    vi.restoreAllMocks()
+    expect(await listPendingCaptures()).toEqual([])
+  })
+
+  it('is given up on when it never answers, and is used after all if it then does', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const late = {} as { onsuccess: ((e: Event) => void) | null; result: IDBDatabase }
+    const real = await openCaptureDb()
+    await closeDb()
+    expect(real.name).toBe('meridian-capture')
+    captureOpens(() => late as unknown as IDBOpenDBRequest)
+
+    const asked = rejection(listPendingCaptures())
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await asked) as DbError).toMatchObject({ kind: 'open' })
+    // The next to ask is told at once, and nobody waits in a line for it.
+    expect((await rejection(listPendingCaptures())) as DbError).toMatchObject({ kind: 'open' })
+    await restOfTheAppWorks()
+
+    vi.restoreAllMocks()
+    late.result = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open('meridian-capture', 1)
+      req.onsuccess = () => resolve(req.result)
+    })
+    late.onsuccess?.(new Event('success'))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(await listPendingCaptures()).toEqual([])
   })
 })

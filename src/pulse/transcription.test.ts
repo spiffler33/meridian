@@ -178,12 +178,14 @@ describe('the owner\'s choice', () => {
 
   afterEach(async () => {
     await closeDb();
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase('meridian');
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
-      request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
-    });
+    for (const name of ['meridian', 'meridian-capture']) {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(name);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+        request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
+      });
+    }
   });
 
   it('is off until it is made, and stays made', async () => {

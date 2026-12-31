@@ -445,21 +445,15 @@ export function createCapture(): Capture {
 
   async function save(): Promise<CapturedNote | null> {
     if (!canSave(state) || state.capture === null) return null;
-    const { capture, text, heardBy } = state;
+    const { capture, text } = state;
     const { id, at } = capture;
     send({ type: 'save' });
-    window.clearTimeout(wordsTimer);
-    wordsTimer = 0;
-    const version = wordsNow;
-    // Written down under the note's own id before the note is attempted. If the
-    // page goes between the two, the next open finds either the pulse, and
-    // clears this away, or these words, and offers them back.
-    await keepWords(capture, { text, heardBy }).then(
-      () => {
-        wordsWritten = Math.max(wordsWritten, version);
-      },
-      () => undefined
-    );
+    // Written down under the note's own id as well, and asked for first. If the
+    // page goes before the note lands, the next open finds either the pulse, and
+    // clears this away, or these words, and offers them back. Not waited for:
+    // drafts are in a database of their own, and trouble there is no reason to
+    // hold up a note the journal would take.
+    void writeWords();
     try {
       const note = await saveNote({ id, at, text });
       // Unless the sheet has since been opened on something else.

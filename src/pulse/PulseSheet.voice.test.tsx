@@ -120,12 +120,14 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 10));
   resetSession();
   await closeDb();
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase('meridian');
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
-    request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
-  });
+  for (const name of ['meridian', 'meridian-capture']) {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+      request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
+    });
+  }
 });
 
 /** The shell's side of it: a microphone in the view behind, and the layer that opens. */
@@ -335,9 +337,11 @@ describe('one tap starts and one tap stops', () => {
 
   it('leaves no sound anywhere on the device but the one store it belongs in', async () => {
     await recorded();
+    // Two databases, and one of them is the store it belongs in.
+    expect((await indexedDB.databases()).map(({ name }) => name).sort()).toEqual(['meridian', 'meridian-capture']);
     const everywhereElse = async () => {
       const db = await openDb();
-      const names = Array.from(db.objectStoreNames).filter((name) => name !== 'pendingAudio');
+      const names = Array.from(db.objectStoreNames);
       const tx = db.transaction(names, 'readonly');
       const found = await Promise.all(
         names.map(
@@ -546,6 +550,39 @@ describe('a microphone that will not start is one plain line and an open field',
     fireEvent.click(button('Record'));
     await title('Recording');
   });
+});
+
+describe('when capture\'s own database will not open', () => {
+  it.each<[string, () => IDBOpenDBRequest]>([
+    [
+      'and says so',
+      () => {
+        throw new DOMException('not allowed here', 'SecurityError');
+      },
+    ],
+    // It never answers. Nothing may wait for it but the microphone.
+    ['and never says', () => ({}) as IDBOpenDBRequest],
+  ])('%s, a typed note is saved all the same', async (_case, answer) => {
+    const open = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, 'open').mockImplementation((name, version) =>
+      name === 'meridian-capture' ? answer() : open(name, version)
+    );
+    const view = mount({ open: true });
+    await title('A quick note');
+    typeNote('the ferry left early');
+    fireEvent.click(button('Save'));
+    await title('Saved');
+    expect((await getPulses()).map((pulse) => pulse.text)).toEqual(['the ferry left early']);
+
+    // And asked for a microphone, it says why there is none.
+    await view.back();
+    view.tap();
+    expect(
+      await screen.findByText(/^This device cannot store a recording right now/, undefined, { timeout: 4_000 })
+    ).toBeInTheDocument();
+    expect(microphone.asked()).toBe(0);
+    expect(field()).toHaveFocus();
+  }, 10_000);
 });
 
 describe('typing is as good as talking', () => {

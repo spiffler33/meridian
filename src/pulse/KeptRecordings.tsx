@@ -3,7 +3,8 @@
  *
  * Each can be played, typed out, or thrown away, and nothing here happens by
  * itself: a recording is not removed for being old, and is not turned into
- * words by waiting. The section is there only while something is in it.
+ * words by waiting. The section is there only while something is in it, or while
+ * this device cannot say whether anything is.
  *
  * Typing one out saves it as the pulse it always was going to be — under the id
  * it was given when the owner began, at the moment they began — so it lands in
@@ -35,14 +36,28 @@ function whenLabel(at: string, timeZone: string): string {
   return day === getToday() ? time : `${formatShortDate(day)} ${time}`;
 }
 
-export function KeptRecordings({ waiting, timeZone }: { waiting: readonly PendingCapture[]; timeZone: string }) {
-  if (waiting.length === 0) return null;
+interface KeptRecordingsProps {
+  waiting: readonly PendingCapture[];
+  /** This device could not be asked what it holds, which is not the same as holding nothing. */
+  unread: boolean;
+  timeZone: string;
+}
+
+export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProps) {
+  if (waiting.length === 0 && !unread) return null;
   return (
     <div className="mt-6">
       <Section label="waiting">
-        <p className="text-xs text-text-muted">
-          not notes yet. each stays on this device until it is typed out or discarded.
-        </p>
+        {unread ? (
+          <p role="status" className="text-xs text-text-muted">
+            recordings and drafts kept on this device cannot be read right now. close meridian and open it again to
+            look once more. notes are not affected.
+          </p>
+        ) : (
+          <p className="text-xs text-text-muted">
+            not notes yet. each stays on this device until it is typed out or discarded.
+          </p>
+        )}
         <ul className="space-y-4">
           {waiting.map((capture) => (
             <KeptRow key={capture.id} capture={capture} timeZone={timeZone} />
