@@ -5,6 +5,8 @@
  * pin every word the lake shows at both, the completion and undo in between,
  * and the one claim that must never creep in: that a calendar entry is
  * something anybody did.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

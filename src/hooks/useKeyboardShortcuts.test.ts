@@ -116,3 +116,59 @@ describe('the week key', () => {
     input.remove();
   });
 });
+
+/**
+ * Now and Direction join the view keys, and the arrows learn where they apply.
+ *
+ * The arrows step the selected day. On a view with no date on it that moved a
+ * date nobody could see — one history entry per press — and Habits then opened
+ * on the wrong day. So a caller hands `null` for them there, and the keys are
+ * not even claimed.
+ */
+describe('the keys Meridian 2027 added', () => {
+  it('n opens Now and d opens Direction', () => {
+    const { onViewChange } = mount();
+
+    fireEvent.keyDown(window, { key: 'n' });
+    fireEvent.keyDown(window, { key: 'd' });
+
+    expect(onViewChange).toHaveBeenNthCalledWith(1, 'now');
+    expect(onViewChange).toHaveBeenNthCalledWith(2, 'direction');
+  });
+
+  it('steps the day where a handler is given', () => {
+    const onPreviousDay = vi.fn();
+    const onNextDay = vi.fn();
+    renderHook(() =>
+      useKeyboardShortcuts({
+        onViewChange: vi.fn(),
+        onGoToToday: vi.fn(),
+        onPreviousDay,
+        onNextDay,
+        onOpenWeek: vi.fn(),
+      })
+    );
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+
+    expect(onPreviousDay).toHaveBeenCalledTimes(1);
+    expect(onNextDay).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the arrows entirely alone where there is no date to step', () => {
+    renderHook(() =>
+      useKeyboardShortcuts({
+        onViewChange: vi.fn(),
+        onGoToToday: vi.fn(),
+        onPreviousDay: null,
+        onNextDay: null,
+        onOpenWeek: vi.fn(),
+      })
+    );
+
+    // Not claimed: the event is not cancelled, so the browser keeps its own use of the key.
+    expect(fireEvent.keyDown(window, { key: 'ArrowLeft' })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: 'ArrowRight' })).toBe(true);
+  });
+});

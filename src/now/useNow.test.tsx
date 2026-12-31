@@ -236,6 +236,18 @@ describe('Tuesday 12 January, 14:15', () => {
     const build = result.current.view.lights.find(light => light.area === 'build');
     expect(build?.state).not.toBe('unknown');
 
+    // The second tap of a natural double tap arrives after the write has
+    // landed, when the same spot on the paper has become Undo. It is not heard.
+    vi.setSystemTime(TUESDAY_AFTERNOON + 200);
+    act(() => result.current.commands.act());
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(result.current.view.headline).toBe('Open until 16:00');
+    expect((await written()).slice(before)).toHaveLength(1);
+
+    // A moment later it is a decision, and it is heard.
+    vi.setSystemTime(TUESDAY_AFTERNOON + 1_500);
     act(() => result.current.commands.act());
     await waitFor(() => expect(result.current.view.headline).toBe('Project sign-off'));
 

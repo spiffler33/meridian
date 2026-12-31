@@ -175,18 +175,18 @@
 /* ── Actions ──────────────────────────────────────────────────────────────── */
 
 /* The kit's link is 44px tall; short words would leave it narrower than that. */
-.lkd .lk-link {
+.lkd-page .lk-link {
   min-width: 44px;
   gap: 6px;
   padding: 0;
   text-align: left;
 }
 
-.lkd .lk-link:active {
+.lkd-page .lk-link:active {
   opacity: 0.75;
 }
 
-.lkd .lk-link:disabled {
+.lkd-page .lk-link:disabled {
   opacity: 0.5;
 }
 
@@ -221,7 +221,7 @@
 }
 
 /* A quiet action with a line to itself. */
-.lkd .lkd-add {
+.lkd-page .lkd-add {
   display: flex;
   width: fit-content;
   margin-top: 2px;
@@ -306,7 +306,7 @@
 
 /* iOS draws a date or time input at its own intrinsic width unless it is told
    it is a plain box, and lets it push past the column. */
-.lkd .lk-field {
+.lkd-page .lk-field {
   display: block;
   min-width: 0;
   max-width: 100%;
@@ -314,19 +314,19 @@
   appearance: none;
 }
 
-.lkd .lk-field::-webkit-date-and-time-value {
+.lkd-page .lk-field::-webkit-date-and-time-value {
   text-align: left;
 }
 
-.lkd textarea.lk-field {
+.lkd-page textarea.lk-field {
   resize: vertical;
 }
 
-.lkd .lk-field[aria-invalid='true'] {
+.lkd-page .lk-field[aria-invalid='true'] {
   border-color: var(--lk-ink);
 }
 
-.lkd-short {
+.lkd-page .lkd-short {
   width: 6em;
 }
 
@@ -436,6 +436,138 @@
 .lkd-fading .lk-link {
   display: inline;
   min-height: 0;
+}
+
+/* Only heard: the word a sighted reader gets from an arrow. */
+.lkd-aside {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── The work morning ─────────────────────────────────────────────────────── */
+
+.lkd-covers {
+  margin: 8px 0 16px;
+}
+
+.lkd-wide .lkd-say {
+  width: 100%;
+}
+
+/* Covered is a tick and an outline where there was a fill. */
+.lkd-covered {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--lk-blue);
+  border-radius: 22px;
+  padding: 0 14px;
+  color: var(--lk-ink);
+}
+
+.lkd-covered-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  font: 400 calc(var(--lk-scale) * max(13px, 3.6cqw)) / 1.2 var(--lk-sans);
+}
+
+.lkd-covered-words > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--lk-blue);
+}
+
+.lkd-page .lkd-covered .lk-link {
+  justify-content: center;
+  margin-right: -14px;
+  padding: 0 14px;
+}
+
+.lkd-off {
+  margin-top: 10px;
+}
+
+.lkd-off > .lkd-name {
+  color: var(--lk-quiet);
+}
+
+.lkd-part {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.lkd-page .lkd-part .lk-link {
+  flex: none;
+  justify-content: center;
+  margin-right: -12px;
+}
+
+/* ── This year ────────────────────────────────────────────────────────────── */
+
+.lkd-year > li {
+  display: flex;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.lkd-year .lk-dot {
+  margin-top: 5px;
+}
+
+.lkd-year .lk-small,
+.lkd-year .lk-text {
+  display: block;
+}
+
+/* ── The settings file and the assistant ──────────────────────────────────── */
+
+.lkd-file {
+  position: relative;
+  display: block;
+}
+
+.lkd-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.lkd-file input:focus-visible + .lk-option {
+  outline: 2px solid var(--lk-blue);
+  outline-offset: 2px;
+}
+
+.lkd-changes > li,
+.lkd-closed > li {
+  padding: 10px 0;
+}
+
+.lkd-before {
+  color: var(--lk-quiet);
+}
+
+.lkd-where {
+  margin: 24px 0 16px;
+}
+
+.lkd-ignored {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* A line taken out stays where it was, so that it can be put back. */
+.lkd-lines input:not(:checked) + span {
+  color: var(--lk-quiet);
+  text-decoration: line-through;
 }
 
 /* ── Foot ─────────────────────────────────────────────────────────────────── */

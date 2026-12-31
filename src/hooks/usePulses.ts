@@ -19,11 +19,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PulseEffect, PulseRow } from '../lib/entities';
 import { pulsesForDay } from '../lib/pulse';
 import { scheduleFlush } from '../lib/sync';
+import { onCaptureChanged } from '../pulse/changes';
 import {
   applyPulseEffect,
   approvePulseVocabProposal,
   codeCapturedPulse,
   codeUncodedPulses,
+  correctPulse,
   createPulse,
   deletePulse,
   dismissPulseEffect,
@@ -44,6 +46,11 @@ export interface Pulses {
   /** Capture one. Resolves false when nothing was saved, so the box can keep the text. */
   capture: (text: string) => Promise<boolean>;
   remove: (id: string) => void;
+  /**
+   * Put corrected words in a line's place, at the moment the line was about.
+   * Resolves false when nothing was written, so the editor can keep the words.
+   */
+  correct: (id: string, text: string) => Promise<boolean>;
   /**
    * Apply that proposal on that pulse, and drop its chip.
    *
@@ -79,6 +86,16 @@ export function usePulses(day: string, timeZone: string): Pulses {
   }, []);
 
   /**
+   * Lines deleted or replaced here since the page opened.
+   *
+   * A re-read that began before one of those writes still has the line in it,
+   * and everything after would then keep it: the merge below cannot tell a line
+   * the store has never heard of from one it has just let go. What the owner
+   * took away stays away, whichever read lands last.
+   */
+  const gone = useRef(new Set<string>());
+
+  /**
    * Re-read the store into the list, without losing a line captured while the
    * read was in flight.
    *
@@ -95,10 +112,12 @@ export function usePulses(day: string, timeZone: string): Pulses {
   const refresh = useCallback(async () => {
     const stored = await getPulses();
     if (!live.current) return;
+    const removed = new Set(gone.current);
     setRows((previous) => {
       const known = new Set(stored.map((row) => row.id));
       const missed = previous.filter((row) => !known.has(row.id));
-      return missed.length === 0 ? stored : [...stored, ...missed];
+      const rows = missed.length === 0 ? stored : [...stored, ...missed];
+      return removed.size === 0 ? rows : rows.filter((row) => !removed.has(row.id));
     });
   }, []);
 
@@ -187,6 +206,22 @@ export function usePulses(day: string, timeZone: string): Pulses {
     };
   }, [sweepThenRefresh]);
 
+  /**
+   * Read again when a note is saved somewhere other than the box below: the
+   * capture sheet over this page, or a recording typed out on it. A read and
+   * nothing else. Whoever saved the line has already sent it to be coded, and
+   * the sweeps above are the only things that walk the backlog.
+   */
+  useEffect(
+    () =>
+      onCaptureChanged(() => {
+        refresh().catch((error: unknown) => {
+          if (import.meta.env.DEV) console.error('Failed to re-read pulses:', error);
+        });
+      }),
+    [refresh]
+  );
+
   const capture = useCallback(async (text: string): Promise<boolean> => {
     // An empty Enter is a no-op, not an empty pulse.
     if (text.trim().length === 0) return false;
@@ -229,6 +264,7 @@ export function usePulses(day: string, timeZone: string): Pulses {
   const remove = useCallback((id: string) => {
     // Optimistic, and put back on a throw. The delete either happened or it
     // did not; a line that reappears is the honest report of the second.
+    gone.current.add(id);
     setRows((previous) => previous.filter((row) => row.id !== id));
     void (async () => {
       // Only the durable write is inside the try: anything after it throwing
@@ -239,6 +275,7 @@ export function usePulses(day: string, timeZone: string): Pulses {
         await deletePulse(id);
       } catch (error) {
         if (import.meta.env.DEV) console.error('Failed to delete a pulse:', error);
+        gone.current.delete(id);
         // Re-read rather than put a remembered copy back. The write failed, so
         // the store still holds the pulse, and the store is the answer — a copy
         // kept in a closure would also have to be kept correct.
@@ -252,6 +289,39 @@ export function usePulses(day: string, timeZone: string): Pulses {
       // Same push path as every other write; the debounce collapses a burst.
       scheduleFlush();
     })();
+  }, [refresh]);
+
+  /**
+   * Correct a line: a new pulse in the old one's place (`correctPulse`).
+   *
+   * Not optimistic, for the reason a chip is not: the line on screen is what
+   * the store holds, and until the write lands that is still the old one. A
+   * correction is a new line, so it is coded the way a captured one is — once,
+   * by the same call, and never waited for.
+   */
+  const correct = useCallback(async (id: string, text: string): Promise<boolean> => {
+    let corrected: PulseRow;
+    try {
+      corrected = await correctPulse(id, text);
+    } catch (error) {
+      if (import.meta.env.DEV) console.error('Failed to correct a pulse:', error);
+      return false;
+    }
+    // The same words. Nothing was written, so there is nothing to push or code.
+    if (corrected.id === id) return true;
+
+    gone.current.add(id);
+    scheduleFlush();
+    if (live.current) setRows((previous) => [...previous.filter((row) => row.id !== id), corrected]);
+    void (async () => {
+      try {
+        await codeCapturedPulse(corrected.id);
+        await refresh();
+      } catch (error) {
+        if (import.meta.env.DEV) console.error('Failed to refresh pulses after coding:', error);
+      }
+    })();
+    return true;
   }, [refresh]);
 
   /**
@@ -300,5 +370,5 @@ export function usePulses(day: string, timeZone: string): Pulses {
 
   const today = useMemo(() => pulsesForDay(rows, day, timeZone), [rows, day, timeZone]);
 
-  return { today, capture, remove, applyEffect, dismissEffect, applyVocab, dismissVocab };
+  return { today, capture, remove, correct, applyEffect, dismissEffect, applyVocab, dismissVocab };
 }

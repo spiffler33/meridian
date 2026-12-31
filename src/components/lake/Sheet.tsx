@@ -147,12 +147,21 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
 
   const body = (
     <div
-      className={`lk lk-mask${boundary ? '' : ' lk-mask-viewport'}`}
+      className={`lk-mask${boundary ? '' : ' lk-mask-viewport'}`}
       data-shown={shown && open ? 'true' : 'false'}
       onKeyDown={onKeyDown}
     >
       {/* The mask is a real control: a tap outside is a way back, and it has to be reachable without a pointer. */}
       <button type="button" className="lk-away" aria-label="Close" tabIndex={-1} onClick={onClose} />
+      {/*
+        The Lakeside surface is this frame, not the mask. Every size in the kit
+        is a fraction of the nearest `.lk` width; on the mask that was the
+        whole window whenever a sheet opened over an older view, so on a laptop
+        the title rendered at 92px and the controls fell below the fold. The
+        frame is the sheet's own width — a phone's, in the middle of a wide
+        screen — and lets taps beside the sheet through to the mask.
+      */}
+      <div className="lk lk-frame">
       <div
         ref={sheet}
         className="lk-sheet"
@@ -171,6 +180,7 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
           </h2>
         ) : null}
         {children}
+      </div>
       </div>
     </div>
   );

@@ -7,18 +7,18 @@
  * and it is not made. A plan stays a plan until somebody says it happened.
  */
 
-import { dueLabel } from './commitments';
+import { dueLabel, isPast } from './commitments';
 import { comparisonFor } from './compare';
 import { headingOf } from './contexts';
 import { compareGoals, inForce, yearOf } from './goals';
-import { dueIn, lightOf } from './lights';
+import { dueIn, lightOf, morningCoverage, standingStance } from './lights';
 import { labelOf, observedIn, readMoment } from './moment';
-import type { DatedFact, Moment } from './moment';
-import { explainRef, fromCommitment, fromFact } from './refs';
-import { midSentence } from './text';
-import { clockLabel } from './time';
-import { titleOf } from './commitments';
-import type { Area, Commitment, DayCell, Goal, LightDetail, ProjectionInput } from './types';
+import type { DatedFact, DatedReport, Moment } from './moment';
+import { compareNewestFirst } from './normalise';
+import { STANCE_WORDS, explainRef, fromCommitment, fromFact } from './refs';
+import { dayLabel, midSentence, titleOf } from './text';
+import { addDays, clockLabel, startOfDayMs } from './time';
+import type { Area, Commitment, DayCell, ExplainedRef, Goal, LightDetail, LightState, ProjectionInput } from './types';
 
 export function lightDetail(input: ProjectionInput, area: Area): LightDetail {
   const moment = readMoment(input);
@@ -34,18 +34,29 @@ export function lightDetail(input: ProjectionInput, area: Area): LightDetail {
     area,
     label: labelOf(moment.preferences, area),
     state,
-    account: accountOf(moment, observed, due, plans),
+    account: [notedSentence(observed), nextSentence(moment, area, state, due, plans)]
+      .filter(sentence => sentence !== undefined)
+      .join(' '),
     ...(reason === null ? {} : { reason }),
     ...(direction === undefined ? {} : { direction }),
     week: moment.week.map(day => cellFor(moment, area, day)),
     month: moment.month.map(day => cellFor(moment, area, day)),
     comparison: comparisonFor(moment, area),
     ...(intention === undefined ? {} : { intention }),
-    sources: [
-      ...due.map(item => fromCommitment(moment, item)),
-      ...[...plans, ...observed].map(fact => fromFact(moment, fact)),
-    ],
+    sources: sourcesOf(moment, due, [...plans, ...observed]),
   };
+}
+
+/** Everything the account rests on, newest first. A commitment sits at the time it is due. */
+function sourcesOf(moment: Moment, due: readonly Commitment[], facts: readonly DatedFact[]): ExplainedRef[] {
+  const dueAt = (item: Commitment) =>
+    item.dueMs ?? (item.dueDay === undefined ? moment.dayEndMs : startOfDayMs(addDays(item.dueDay, 1), moment.zone));
+  return [
+    ...due.map(item => ({ ref: item.ref, observedAt: dueAt(item), shown: fromCommitment(moment, item) })),
+    ...facts.map(fact => ({ ref: fact.ref, observedAt: fact.observedAt, shown: fromFact(moment, fact) })),
+  ]
+    .sort(compareNewestFirst)
+    .map(({ shown }) => shown);
 }
 
 /** Today's plans in an area that nothing has confirmed. Earlier ones are left to their day's cell. */
@@ -69,15 +80,28 @@ function cellFor(moment: Moment, area: Area, day: string): DayCell {
 // The account
 // ============================================================================
 
-/** One or two sentences: what was noted, then what is due or planned. */
-function accountOf(
+/**
+ * The second sentence, where there is one: what makes the light say what it
+ * says when that is not simply the notes, else what is due, else what is
+ * planned.
+ */
+function nextSentence(
   moment: Moment,
-  observed: readonly DatedFact[],
+  area: Area,
+  state: LightState,
   due: readonly Commitment[],
   plans: readonly DatedFact[]
-): string {
-  const next = due.length > 0 ? dueSentence(moment, due) : planSentence(moment, plans);
-  return [notedSentence(observed), next].filter(sentence => sentence !== undefined).join(' ');
+): string | undefined {
+  const { stance, reports } = standingStance(moment, area);
+  const said = (state === 'attention' && stance === 'need') || (state === 'enough' && stance === 'settled');
+  if (said) return stanceSentence(moment, reports[0]);
+  if (state === 'enough' && area === 'work' && morningCoverage(moment).covered) return 'The work morning is covered today.';
+  return due.length > 0 ? dueSentence(moment, due) : planSentence(moment, plans);
+}
+
+function stanceSentence(moment: Moment, report: DatedReport): string | undefined {
+  if (report.stance === undefined) return undefined;
+  return `${STANCE_WORDS[report.stance]} ${report.day === moment.today ? 'today' : `on ${dayLabel(report.day)}`}.`;
 }
 
 function notedSentence(facts: readonly DatedFact[]): string {
@@ -95,8 +119,7 @@ function dueSentence(moment: Moment, due: readonly Commitment[]): string {
   const [first] = due;
   if (due.length > 1) return `${due.length} open items are due today or before.`;
   const when = midSentence(dueLabel(moment, first) ?? '');
-  const past = first.dueMs !== undefined ? first.dueMs <= moment.nowMs : (first.dueDay ?? '') < moment.today;
-  return past ? `${titleOf(first)} ${when} and is still open.` : `${titleOf(first)} is ${when}.`;
+  return isPast(moment, first) ? `${titleOf(first)} ${when} and is still open.` : `${titleOf(first)} is ${when}.`;
 }
 
 function planSentence(moment: Moment, plans: readonly DatedFact[]): string | undefined {

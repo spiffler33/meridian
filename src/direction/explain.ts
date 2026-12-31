@@ -7,7 +7,7 @@
  * between two of them.
  */
 
-import { dueLabel, fitOf, isDue, needMs } from './commitments';
+import { dueLabel, fitOf, isDue, isPast, needMs, timeWords } from './commitments';
 import { contextRef, openContextLastDay, throughDay } from './contexts';
 import { goalRef } from './goals';
 import { calendarNote, roomMs } from './horizon';
@@ -15,7 +15,7 @@ import { morningCoverage } from './lights';
 import { labelOf, readMoment } from './moment';
 import type { Moment } from './moment';
 import { explainRef } from './refs';
-import { capitalise, dayLabel, joinWords, midSentence, spokenMinutes } from './text';
+import { capitalise, dayLabel, joinWords, midSentence, spokenMinutes, titleOf } from './text';
 import { MINUTE_MS, clockLabel, minuteLabel } from './time';
 import type { Commitment, Context, Direction, Explanation, Goal, NowProjection, ProjectionInput } from './types';
 
@@ -106,8 +106,7 @@ function commitmentReason(moment: Moment, item: Commitment | undefined): string 
 function dueClause(moment: Moment, item: Commitment): string | undefined {
   const due = dueLabel(moment, item);
   if (due === undefined) return undefined;
-  const past = item.dueMs !== undefined ? item.dueMs <= moment.nowMs : (item.dueDay ?? '') < moment.today;
-  if (past) return `it ${midSentence(due)} and is still open`;
+  if (isPast(moment, item)) return `it ${midSentence(due)}${item.isEvent ? '' : ' and is still open'}`;
   if (item.isEvent || item.dueMs !== undefined) return `it is ${midSentence(due)}`;
   return `it is ${midSentence(due)}, with no time recorded`;
 }
@@ -118,17 +117,19 @@ function fitClause(moment: Moment, item: Commitment): string | undefined {
   if (fit === null || item.estimateMin === undefined) return undefined;
   const minutes = `its ${spokenMinutes(item.estimateMin)}`;
   const { anchor, ongoing, reliable } = moment.horizon;
-  const ahead = item.dueMs !== undefined && item.dueMs > moment.nowMs;
+  const ahead = item.dueMs !== undefined && !isPast(moment, item);
   switch (fit.kind) {
     case 'late':
       return `${minutes} would run past that`;
     case 'fits':
-      if (anchor !== undefined) return `${minutes} fit before ${anchor.title.trim()} at ${clockLabel(anchor.startMs, moment.zone)}`;
+      if (anchor !== undefined) return `${minutes} fit before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`;
       return ahead && reliable ? `${minutes} fit before then` : undefined;
+    case 'before':
+      return `${minutes} will not fit before ${titleOf(fit.anchor)}`;
     case 'after':
-      return ongoing ? `${minutes} fit after ${fit.anchor.title.trim()}` : `${minutes} fit after ${fit.anchor.title.trim()}, not before`;
-    case 'crowded':
-      return `${minutes} will not fit ${ongoing ? 'after' : 'before'} ${fit.anchor.title.trim()}`;
+      return `${minutes} fit after ${titleOf(fit.anchor)}${ongoing ? '' : ', not before'}`;
+    case 'missed':
+      return `${minutes} will not fit after ${titleOf(fit.anchor)}`;
   }
 }
 
@@ -143,7 +144,7 @@ function conflictReason(moment: Moment, direction: Direction): string {
     const room = Math.floor(roomMs(moment.nowMs, later, moment.horizon.taken) / MINUTE_MS);
     // Without a calendar to go by, what is left is a ceiling and is called one.
     const left = `${moment.horizon.reliable ? '' : 'at most '}${spokenMinutes(room)}`;
-    return `Together they need ${spokenMinutes(need / MINUTE_MS)}, with ${left} left before ${clockLabel(later, moment.zone)}.`;
+    return `Together they need ${spokenMinutes(need / MINUTE_MS)}, with ${left} left before ${timeWords(moment, later)}.`;
   }
   if (items.length === 1 && contexts.length === 1) {
     const due = midSentence(dueLabel(moment, items[0]) ?? '');
@@ -173,12 +174,8 @@ function contextReason(moment: Moment, context: Context): string {
 }
 
 function goalReason(moment: Moment, goal: Goal): string {
-  const { anchor } = moment.horizon;
-  const room =
-    anchor === undefined
-      ? 'nothing else is on the calendar today'
-      : `nothing is on the calendar before ${anchor.title.trim()} at ${clockLabel(anchor.startMs, moment.zone)}`;
-  return `You named this for ${labelOf(moment.preferences, goal.area)}, and ${room}.`;
+  const room = roomClause(moment);
+  return `You named this for ${labelOf(moment.preferences, goal.area)}${room === undefined ? '' : `, and ${room}`}.`;
 }
 
 function morningGround(moment: Moment): Ground {
@@ -198,17 +195,10 @@ function morningGround(moment: Moment): Ground {
 // ============================================================================
 
 function openGround(moment: Moment, direction: Direction): Ground {
-  const { anchor, empty } = moment.horizon;
   // A date that has gone by does not take the sky, but "nothing is due" would
   // not be true beside a light that says otherwise.
   const nothingDue = !moment.commitments.some(item => item.status === 'open' && isDue(moment, item));
-  const calendar =
-    anchor !== undefined
-      ? `nothing is on the calendar before ${anchor.title.trim()} at ${clockLabel(anchor.startMs, moment.zone)}`
-      : empty
-        ? undefined
-        : 'nothing else is on the calendar today';
-  const clauses = [nothingDue ? 'nothing is due' : undefined, calendar].filter(clause => clause !== undefined);
+  const clauses = [nothingDue ? 'nothing is due' : undefined, roomClause(moment)].filter(clause => clause !== undefined);
   // What released the time counts too: a morning is covered because the owner said so.
   const reported = moment.reports.some(report => direction.reasonRefs.includes(report.ref));
   return {
@@ -218,12 +208,19 @@ function openGround(moment: Moment, direction: Direction): Ground {
   };
 }
 
+/** What a current calendar says about the time ahead. An empty one is left to the note beside the reason. */
+function roomClause(moment: Moment): string | undefined {
+  const { anchor, empty } = moment.horizon;
+  if (anchor !== undefined) return `nothing is on the calendar before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`;
+  return empty ? undefined : 'nothing else is on the calendar today';
+}
+
 function unknownGround(moment: Moment): Ground {
   const { covering, ongoing, reliable } = moment.horizon;
   return {
     reason:
       covering !== undefined && !ongoing && reliable
-        ? `${covering.trim()} is on the calendar all day.`
+        ? `${titleOf({ title: covering })} is on the calendar all day.`
         : 'Nothing is recorded for this moment.',
     confidence: 'none',
     restsOnCalendar: true,

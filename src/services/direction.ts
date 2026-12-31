@@ -220,9 +220,9 @@ type Records = Readonly<Record<string, Fields>>;
 /** One tier's records exactly as stored — the same three buckets, wherever they are kept. */
 export type ProfileTier = { prefs: Fields; goals: Records; contexts: Records };
 
-type RecordKind = 'goals' | 'contexts';
+export type RecordKind = 'goals' | 'contexts';
 
-const ENTITY_OF: Readonly<Record<RecordKind, string>> = { goals: ENTITY.goal, contexts: ENTITY.context };
+export const ENTITY_OF: Readonly<Record<RecordKind, string>> = { goals: ENTITY.goal, contexts: ENTITY.context };
 const NOUN_OF: Readonly<Record<RecordKind, string>> = { goals: 'goal', contexts: 'context' };
 
 /**
@@ -272,7 +272,7 @@ function journalTier(): ProfileTier {
   };
 }
 
-type Tiers = { journal: ProfileTier; device: ProfileTier };
+export type Tiers = { journal: ProfileTier; device: ProfileTier };
 
 /**
  * Both tiers, consistently.
@@ -295,13 +295,35 @@ async function commitAndFlush(drafts: EventDraft[]): Promise<void> {
   scheduleFlush();
 }
 
-function withRecord(tier: ProfileTier, kind: RecordKind, id: string, fields: Fields): ProfileTier {
+export function withRecord(tier: ProfileTier, kind: RecordKind, id: string, fields: Fields): ProfileTier {
   return { ...tier, [kind]: { ...tier[kind], [id]: { ...tier[kind][id], ...fields } } };
 }
 
-function withoutRecord(tier: ProfileTier, kind: RecordKind, id: string): ProfileTier {
-  const kept = Object.entries(tier[kind]).filter(([known]) => known !== id);
-  return { ...tier, [kind]: Object.fromEntries(kept) };
+export function withoutRecord(tier: ProfileTier, kind: RecordKind, id: string): ProfileTier {
+  return { ...tier, [kind]: withoutKey(tier[kind], id) };
+}
+
+/**
+ * One decision over the whole profile, and the writes it calls for.
+ *
+ * For a change that touches many records at once — a settings import, or
+ * taking one back. `decide` is handed both tiers held still, in the same queue
+ * as every other write here, and answers with what should happen: every journal
+ * draft in ONE commit, so an import lands whole or not at all, and then the
+ * device tier as it should now read.
+ *
+ * It may await, so that whatever has to be durable first — the way back — can
+ * be stored before the first write. It must not write either tier itself.
+ */
+export async function amendProfile<T>(
+  decide: (tiers: Tiers) => Promise<{ journal: EventDraft[]; device: ProfileTier | null; result: T }>
+): Promise<T> {
+  return serialize(async () => {
+    const { journal, device, result } = await decide(await loadTiers());
+    await commitAndFlush(journal);
+    if (device !== null) await writeDeviceTier(device);
+    return result;
+  });
 }
 
 // ============================================================================
@@ -323,7 +345,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /** The fields of `next` that differ from what is there now. */
-function changedFields<T extends Fields>(next: T, current: Fields): Partial<T> {
+export function changedFields<T extends Fields>(next: T, current: Fields): Partial<T> {
   const changed = Object.entries(next).filter(([key, value]) => !sameValue(value, current[key]));
   return Object.fromEntries(changed) as Partial<T>;
 }
@@ -428,7 +450,7 @@ function toPreferences(row: DirectionPrefsRow): Preferences {
 }
 
 /** The four mapping tables: where each lives on a row, and what the domain calls it. */
-const TABLES = [
+export const TABLES = [
   ['domains', 'mapDomains'],
   ['activities', 'mapActivities'],
   ['calendars', 'mapCalendars'],
@@ -443,7 +465,7 @@ const TABLES = [
  * device that renamed Work has said nothing about Family, and a private
  * calendar mapped on this phone must not hide the mappings the journal holds.
  */
-function overlaidPrefs(tiers: Tiers): DirectionPrefsRow {
+export function overlaidPrefs(tiers: Tiers): DirectionPrefsRow {
   const base = toDirectionPrefsRow(DIRECTION_PREFS_ID, tiers.journal.prefs);
   const local = prefsFieldsOf(tiers.device.prefs);
   const merged: DirectionPrefsRow = { ...base, ...local, labels: { ...base.labels, ...local.labels } };
@@ -500,7 +522,7 @@ export async function getProfile(): Promise<Profile> {
 // Preferences
 // ============================================================================
 
-type PrefsFields = Partial<Omit<DirectionPrefsRow, 'id'>>;
+export type PrefsFields = Partial<Omit<DirectionPrefsRow, 'id'>>;
 
 /** What saving a patch would write, tier by tier. `undefined` in `device` drops that override. */
 type PrefsPlan = { journal: PrefsFields; device: Record<string, unknown> };
@@ -528,19 +550,20 @@ function checkedWorkMorning(lens: WorkMorning): NonNullable<DirectionPrefsRow['w
 }
 
 /** `record` without one key. */
-function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
+export function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([known]) => known !== key));
 }
 
 /** `record` with one own key set, or removed when `value` is undefined. Never by assignment: a key is data. */
-function withKey<T>(record: Readonly<Record<string, T>>, key: string, value: T | undefined): Record<string, T> {
+export function withKey<T>(record: Readonly<Record<string, T>>, key: string, value: T | undefined): Record<string, T> {
   return Object.fromEntries([
     ...Object.entries(withoutKey(record, key)),
     ...(value === undefined ? [] : [[key, value] as const]),
   ]);
 }
 
-function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+/** An own value, or undefined. A label is data, and `constructor` is a label like any other. */
+export function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
@@ -641,7 +664,7 @@ function withPrefs(tier: ProfileTier, changes: Record<string, unknown>): Profile
   return { ...tier, prefs };
 }
 
-function prefsDraft(fields: PrefsFields): EventDraft[] {
+export function prefsDraft(fields: PrefsFields): EventDraft[] {
   if (Object.keys(fields).length === 0) return [];
   return [{ entity: ENTITY.directionPrefs, entityId: DIRECTION_PREFS_ID, type: 'upsert', fields: { ...fields } }];
 }
@@ -697,7 +720,7 @@ export async function movePreferences(to: Scope): Promise<void> {
 // ============================================================================
 
 /** Which tier holds a readable record under this id. The journal's word first, as everywhere. */
-function holderOf(tiers: Tiers, kind: RecordKind, id: string): Scope | null {
+export function holderOf(tiers: Tiers, kind: RecordKind, id: string): Scope | null {
   const read = kind === 'goals' ? toGoalRow : toContextRow;
   for (const scope of ['journal', 'device'] as const) {
     const record = ownValue(tiers[scope][kind], id);
@@ -731,7 +754,7 @@ async function writeRecord(tiers: Tiers, kind: RecordKind, id: string, fields: F
 }
 
 /** A row as the journal stores it: without the id, which is the entity id. */
-function fieldsOf<T extends { id: string }>(row: T): Omit<T, 'id'> {
+export function fieldsOf<T extends { id: string }>(row: T): Omit<T, 'id'> {
   return Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'id')) as Omit<T, 'id'>;
 }
 

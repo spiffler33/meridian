@@ -214,7 +214,12 @@ export function createTravel(initiallyOpen: boolean): Travel {
       stop();
       drag.taken = true;
       drag.from = travel;
-      drag.surface.setPointerCapture?.(event.pointerId);
+      try {
+        drag.surface.setPointerCapture?.(event.pointerId);
+      } catch {
+        // The pointer has already gone. Its cancel is on the way, and puts
+        // things back; without capture there is simply less to release.
+      }
     }
     // An event that reports no movement says nothing about speed; the time
     // since the last one that did is what tells a pause from a flick.

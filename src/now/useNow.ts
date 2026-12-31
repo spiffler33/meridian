@@ -45,6 +45,9 @@ export interface UseNowOptions {
   capture: () => void;
 }
 
+/** How long after a command lands the next one is not heard. Longer than a double tap, shorter than a change of mind. */
+export const SETTLE_MS = 700;
+
 /** One computed moment: what was known, and what was concluded from it. */
 export interface NowFrame {
   input: ProjectionInput;
@@ -55,6 +58,12 @@ export interface NowFrame {
 export interface UseNowResult extends NowModel {
   /** The current frame, for the surfaces that need more than the scene's strings. Null until the first one. */
   frame: NowFrame | null;
+  /**
+   * Recompute now. For a change the session cannot announce — one that lands
+   * in the device-local store rather than the journal — and for a surface that
+   * has just finished a write and wants the lake to agree before it closes.
+   */
+  refresh: () => void;
 }
 
 /**
@@ -158,10 +167,21 @@ export function useNow(options: UseNowOptions): UseNowResult {
 
   // One command at a time: a double tap is one completion, not two.
   const busy = useRef(false);
+  /**
+   * When the last command landed. The control that completes and the control
+   * that undoes are the same spot on the paper, so the second tap of a natural
+   * double tap — 80 to 300 ms after the first, by which time the write has
+   * landed and the check has become Undo — used to take back what the first
+   * had just done, and the owner saw nothing happen. For a short moment after
+   * any command lands, another one is simply not heard. Deliberately about
+   * time and not about `event.detail`: not every engine counts taps that way.
+   */
+  const landedAt = useRef(0);
 
   const act = useCallback(() => {
     const current = latest.current;
     if (current === null || busy.current) return;
+    if (Date.now() - landedAt.current < SETTLE_MS) return;
     const { direction, undo } = current.projection;
     const work =
       direction.actionRef !== undefined
@@ -180,6 +200,7 @@ export function useNow(options: UseNowOptions): UseNowResult {
       )
       .finally(() => {
         busy.current = false;
+        landedAt.current = Date.now();
         // Whether or not anything was written, show current truth.
         setRevision(value => value + 1);
       });
@@ -216,6 +237,8 @@ export function useNow(options: UseNowOptions): UseNowResult {
     return current === null ? null : explain(current.input, current.projection);
   }, []);
 
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+
   const view = useMemo<NowViewModel>(() => {
     if (frame === null) return WAITING;
     return {
@@ -232,7 +255,8 @@ export function useNow(options: UseNowOptions): UseNowResult {
       lightDetail: detail,
       explain: why,
       frame,
+      refresh,
     }),
-    [view, act, choose, goDirection, goRead, goYear, capture, detail, why, frame]
+    [view, act, choose, goDirection, goRead, goYear, capture, detail, why, frame, refresh]
   );
 }

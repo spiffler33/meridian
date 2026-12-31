@@ -62,7 +62,9 @@ export function comparisonFor(moment: Moment, area: Area): string | null {
  *
  * A fact with no measure is a missing part when it carries an activity that
  * other facts measured in this unit: a dinner with no figure among dinners
- * that have one. An unrelated note beside them takes nothing away.
+ * that have one. An unrelated note beside them takes nothing away. A day where
+ * a corrected figure stands beside others without saying which it replaces is
+ * unknown too: adding them could count the same meal twice.
  */
 function dayTotals(moment: Moment, facts: readonly DatedFact[], unit: Unit): (DayTotal | null)[] {
   const activitiesOf = (fact: DatedFact) => fact.tags.flatMap(tags => (tags.activity === undefined ? [] : [tags.activity]));
@@ -73,6 +75,7 @@ function dayTotals(moment: Moment, facts: readonly DatedFact[], unit: Unit): (Da
   return moment.month.map(day => {
     const onDay = measured.filter(fact => fact.day === day);
     if (onDay.length === 0 || unsized.some(fact => fact.day === day)) return null;
+    if (onDay.length > 1 && onDay.some(fact => fact.looseCorrection)) return null;
     return {
       value: onDay.reduce((sum, fact) => sum + (fact.measure?.value ?? 0), 0),
       estimated: onDay.some(fact => fact.measure?.quality === 'estimated'),

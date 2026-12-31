@@ -22,7 +22,17 @@
 
 import { compareCodeUnits } from '../lib/order';
 import { dayLabel, joinFacts } from './text';
-import { addDays, daysBetween, isoWeekday, localDay, minuteLabel, minuteOfDay, usableZone, windowCovers, windowMinutesPerWeek } from './time';
+import {
+  addDays,
+  isoWeekday,
+  localDay,
+  minuteLabel,
+  minuteOfDay,
+  newestFirst,
+  usableZone,
+  windowCovers,
+  windowMinutesPerWeek,
+} from './time';
 import { AREAS, DEFAULT_OPEN_CONTEXT_FADE_DAYS } from './types';
 import type { Area, Context, Preferences, Profile } from './types';
 
@@ -82,7 +92,7 @@ export function runsAt(
   // would let a context the owner has just ended on a phone running fast keep
   // its hold on the laptop.
   if (context.endedAtMs !== undefined) return false;
-  if (context.startMs > nowMs) return false;
+  if (!(context.startMs <= nowMs)) return false;
   if (context.endMs !== undefined) return nowMs < context.endMs;
   const last = openContextLastDay(context, preferences, zone);
   return last === null || today <= last;
@@ -99,7 +109,8 @@ export function openContextLastDay(context: Context, preferences: Preferences, z
   const days = Number.isFinite(recorded) && recorded >= 0 ? Math.floor(recorded) : DEFAULT_OPEN_CONTEXT_FADE_DAYS;
   // Counted from its start when that is later: a wish recorded today for the
   // twentieth must not have faded before it begins.
-  return addDays(localDay(Math.max(context.affirmedAtMs, context.startMs), usableZone(zone)), days);
+  const from = Math.max(...[context.affirmedAtMs, context.startMs].filter(Number.isFinite));
+  return Number.isFinite(from) ? addDays(localDay(from, usableZone(zone)), days) : null;
 }
 
 /**
@@ -114,8 +125,7 @@ export function compareInfluence(a: Context, b: Context): number {
   if (byWindow !== 0) return byWindow;
   const byAreas = breadth(a) - breadth(b);
   if (byAreas !== 0) return byAreas;
-  if (a.affirmedAtMs !== b.affirmedAtMs) return b.affirmedAtMs - a.affirmedAtMs;
-  return compareCodeUnits(a.id, b.id);
+  return newestFirst(a.affirmedAtMs, b.affirmedAtMs) || compareCodeUnits(a.id, b.id);
 }
 
 function breadth(context: Context): number {
@@ -155,9 +165,4 @@ function runsThrough(context: Context, preferences: Preferences, zone: string): 
 export function throughDay(context: Context): string | null {
   if (context.endMs === undefined) return null;
   return context.endDay ?? localDay(context.endMs - 1, usableZone(context.zone));
-}
-
-/** Whole local days since a context was last affirmed. Zero on the day itself. */
-export function daysSinceAffirmed(context: Context, today: string, zone: string): number {
-  return Math.max(0, daysBetween(localDay(context.affirmedAtMs, usableZone(zone)), today));
 }

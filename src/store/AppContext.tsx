@@ -276,7 +276,16 @@ function appReducer(state: ExtendedAppState, action: Action): ExtendedAppState {
     }
 
     case 'ADD_TOWER_ITEM': {
-      return { ...state, tower: [...state.tower, action.payload] };
+      // By id, not by append. The list is also re-read whenever the session
+      // folds (see the effect below), and that re-read can land BEFORE this
+      // dispatch with the new item already in it — appending then draws the
+      // item twice until the next reload. One id, one row, whichever arrives
+      // first.
+      const at = state.tower.findIndex(item => item.id === action.payload.id);
+      if (at === -1) return { ...state, tower: [...state.tower, action.payload] };
+      const tower = state.tower.slice();
+      tower[at] = action.payload;
+      return { ...state, tower };
     }
 
     case 'UPDATE_TOWER_ITEM': {

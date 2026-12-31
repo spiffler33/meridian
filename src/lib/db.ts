@@ -15,15 +15,17 @@ import { randomToken } from './random'
 const DB_NAME = 'meridian'
 /**
  * v2 added `contentCache` for the read-only newsletters repo. v3 namespaces
- * that store's keys by repo, because a second mirror now shares it.
+ * that store's keys by repo, because a second mirror now shares it. v4 adds
+ * `pendingAudio`, for what capture has recorded and not yet turned into a note.
  */
-const DB_VERSION = 3
+const DB_VERSION = 4
 
 const STATE = 'state'
 const JOURNAL_CACHE = 'journalCache'
 const OUTBOX = 'outbox'
 const META = 'meta'
 const CONTENT_CACHE = 'contentCache'
+const PENDING_AUDIO = 'pendingAudio'
 
 /**
  * Separates the repo from the path inside a `contentCache` key. A colon cannot
@@ -42,6 +44,7 @@ type StoreName =
   | typeof OUTBOX
   | typeof META
   | typeof CONTENT_CACHE
+  | typeof PENDING_AUDIO
 
 /** Scalars kept in the `meta` store. */
 export type MetaKey =
@@ -264,6 +267,12 @@ export function openDb(): Promise<IDBDatabase> {
         // text and the sha of every cached file are rewritten byte for byte,
         // under the key they will be read by from here on.
         if (req.transaction) upgradeContentCacheKeys(req.transaction, event.oldVersion)
+        // v4. Created only where absent, like every store above, and nothing
+        // that was already here is opened: a v3 database leaves with its five
+        // stores as they were and a sixth, empty one.
+        if (!db.objectStoreNames.contains(PENDING_AUDIO)) {
+          db.createObjectStore(PENDING_AUDIO)
+        }
       }
       // Another tab is holding an older version open. Without this the promise
       // never settles and the app freezes with nothing to show for it.
@@ -684,6 +693,144 @@ export async function cachedContentShas(repo: GitReadRepo): Promise<Map<string, 
     }
     req.onerror = () =>
       reject(dbError('transaction', `reading "${CONTENT_CACHE}" failed`, req.error))
+  })
+}
+
+// --- pending captures ------------------------------------------------------
+
+/**
+ * One capture that is not a pulse yet: a recording nobody has typed out, words
+ * nobody has saved, or both.
+ *
+ * It lives here and nowhere else. This store is never journalled, never pushed
+ * and never cached by the service worker, and nothing in it leaves the device.
+ */
+export type PendingCaptureRecord = {
+  /** Minted when the capture began. The id its pulse will carry, which is what makes a retry safe. */
+  id: string
+  /** ISO instant the owner began. Becomes the pulse's `at`. */
+  startedAt: string
+  /** `recording` until the recorder finished. Still that on a later open means it never got to. */
+  state: 'recording' | 'waiting'
+  /** Null when there is no audio. */
+  mime: string | null
+  /** Audio stored so far. */
+  bytes: number
+  durationMs: number
+  /** Whatever words there are: typed so far, or heard and not yet accepted. */
+  text: string
+  /** Who produced `text`, when it was a recogniser rather than the owner. */
+  heardBy: string | null
+  /** The pulse carrying this id is durable. Only the clearing-up is still owed. */
+  saved: boolean
+  /** Epoch ms of the last write to this record. */
+  updatedAt: number
+}
+
+export type PendingCapturePatch = Partial<Omit<PendingCaptureRecord, 'id' | 'startedAt'>>
+
+/**
+ * Two kinds of row share the store, told apart by the first part of their key:
+ * `['capture', id]` holds a record, `['audio', id, n]` one piece of its sound.
+ *
+ * Apart, because they are read for different reasons. Everything that asks what
+ * is waiting wants a few hundred bytes per capture and not the megabytes behind
+ * them, and a recorder adding its fortieth piece should not have to rewrite the
+ * first thirty-nine. Together, in one store, because a capture and its sound
+ * have to go in one transaction or a crash could leave either without the other.
+ *
+ * The pieces are `ArrayBuffer`s rather than Blobs. An engine may keep a stored
+ * Blob as a reference to a file of its own and lose the file; bytes are stored
+ * in the record itself.
+ */
+const captureKey = (id: string): IDBValidKey => ['capture', id]
+const audioKey = (id: string, index: number): IDBValidKey => ['audio', id, index]
+
+/** Every key beginning with `prefix`. An array sorts after any string or number, so `[]` closes the range. */
+function under(...prefix: string[]): IDBKeyRange {
+  return IDBKeyRange.bound(prefix, [...prefix, []])
+}
+
+/** Begin keeping a capture, or replace the record of one. Its audio is untouched. */
+export function putPendingCapture(record: PendingCaptureRecord): Promise<void> {
+  return write(PENDING_AUDIO, (s) => {
+    s.put(record, captureKey(record.id))
+  })
+}
+
+/**
+ * Change a record that is still there, and say whether it was.
+ *
+ * Looking and writing share one transaction. A draft saved a moment after its
+ * capture was settled must find it gone and leave it gone, not bring it back.
+ */
+export function updatePendingCapture(id: string, patch: PendingCapturePatch): Promise<boolean> {
+  return amendPending(id, (record, store) => {
+    store.put({ ...record, ...patch }, captureKey(id))
+  })
+}
+
+/** Add one piece of sound to a capture that is still there, and bring its record up to date with it. */
+export function appendPendingAudio(
+  id: string,
+  index: number,
+  piece: ArrayBuffer,
+  patch: PendingCapturePatch
+): Promise<boolean> {
+  return amendPending(id, (record, store) => {
+    store.put(piece, audioKey(id, index))
+    store.put({ ...record, ...patch }, captureKey(id))
+  })
+}
+
+async function amendPending(
+  id: string,
+  amend: (record: PendingCaptureRecord, store: IDBObjectStore) => void
+): Promise<boolean> {
+  const tx = await beginTx(PENDING_AUDIO, 'readwrite')
+  const store = tx.objectStore(PENDING_AUDIO)
+  let found = false
+  let failure: Error | null = null
+  const req = store.get(captureKey(id)) as IDBRequest<PendingCaptureRecord | undefined>
+  req.onsuccess = () => {
+    if (req.result === undefined) return
+    found = true
+    try {
+      amend(req.result, store)
+    } catch (error) {
+      // A throw in here reaches the caller as a bare AbortError. Carry the
+      // reason out by hand, as `getDeviceId` does.
+      failure =
+        error instanceof Error
+          ? error
+          : dbError('transaction', `writing to "${PENDING_AUDIO}" failed`, error)
+      abortQuietly(tx)
+    }
+  }
+  try {
+    await txDone(tx, PENDING_AUDIO)
+  } catch (error) {
+    if (failure !== null) throw failure
+    throw error
+  }
+  return found
+}
+
+/** Every capture still waiting, without its audio. In no particular order. */
+export function listPendingCaptures(): Promise<PendingCaptureRecord[]> {
+  return read<PendingCaptureRecord[]>(PENDING_AUDIO, (s) => s.getAll(under('capture')))
+}
+
+/** One capture's sound, in the order it was recorded. Empty when it has none. */
+export function getPendingAudio(id: string): Promise<ArrayBuffer[]> {
+  return read<ArrayBuffer[]>(PENDING_AUDIO, (s) => s.getAll(under('audio', id)))
+}
+
+/** Remove a capture and everything recorded for it, in one transaction. */
+export function deletePendingCapture(id: string): Promise<void> {
+  return write(PENDING_AUDIO, (s) => {
+    s.delete(captureKey(id))
+    s.delete(under('audio', id))
   })
 }
 

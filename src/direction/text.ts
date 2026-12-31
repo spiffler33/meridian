@@ -29,6 +29,12 @@ export function capitalise(text: string): string {
   return first === undefined ? text : first.toUpperCase() + rest.join('');
 }
 
+/** What to call a thing. A blank title is still a real thing on the list, so it is shown as one. */
+export function titleOf(item: { title: string }): string {
+  const title = item.title.trim();
+  return title.length > 0 ? title : 'Untitled';
+}
+
 /** The start of a line, taken into the middle of a sentence: `Due by 17:00` → `due by 17:00`. */
 export function midSentence(line: string): string {
   return line.slice(0, 1).toLowerCase() + line.slice(1);

@@ -1,0 +1,250 @@
+/*
+ * What capture needs beyond the shared `lk-*` kit in styles/lakeside.css. Same
+ * tokens, same container units, same pixel floors: nothing here introduces a
+ * colour, a face or a size step of its own.
+ *
+ * Lake blue is the only colour that means "live". Red belongs to the Self
+ * light and never to a recording.
+ */
+
+/* Read out, not drawn. */
+.pc-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pc-line {
+  margin: max(4px, 1.2cqw) 0 0;
+}
+
+.pc-field {
+  display: block;
+  margin-top: max(12px, 3cqw);
+  resize: none;
+}
+
+/* The note as it was said. */
+.pc-said {
+  margin: max(10px, 2.8cqw) 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pc-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: max(12px, 3cqw);
+}
+
+/* The last row: what else could be done, and the one thing to do next. */
+.pc-foot {
+  margin-top: max(16px, 4.4cqw);
+}
+
+/* Two controls share the row evenly; one alone keeps its side of it. */
+.pc-act {
+  width: auto;
+  flex: 0 1 calc(50% - 6px);
+  justify-content: center;
+  margin-left: auto;
+}
+
+.pc-act + .pc-act {
+  margin-left: 0;
+}
+
+.pc-act-wide,
+.pc-lead {
+  justify-content: center;
+}
+
+.pc-act-wide {
+  margin-top: max(12px, 3cqw);
+}
+
+.pc-history {
+  margin-top: max(4px, 1.2cqw);
+}
+
+.pc-foot > .pc-history {
+  margin-top: 0;
+}
+
+.pc-clip {
+  margin-top: max(8px, 2.2cqw);
+}
+
+/* ── Recording ────────────────────────────────────────────────────────────── */
+
+.pc-recorder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: max(14px, 3.8cqw);
+  margin-top: max(18px, 5cqw);
+}
+
+.pc-clock {
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(34px, 10cqw)) / 1 var(--lk-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The microphone from the paper dock, at the size of the one on the lake. */
+.pc-round {
+  display: flex;
+  width: max(64px, 16cqw);
+  height: max(64px, 16cqw);
+  align-items: center;
+  justify-content: center;
+  margin: max(4px, 1.2cqw);
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: var(--lk-blue-deep);
+  color: #fffdf5;
+}
+
+.pc-round-idle {
+  background: var(--lk-wash);
+  color: var(--lk-blue);
+}
+
+/*
+ * What says the microphone is on: the ring around the control that turns it
+ * off, slowly brightening and settling. Opacity only, and still when motion is
+ * unwelcome — the clock above it is counting either way.
+ */
+.pc-stop {
+  position: relative;
+}
+
+.pc-stop::before {
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 0 0 max(5px, 1.3cqw) #d2e7ef;
+  content: '';
+  inset: 0;
+}
+
+.pc-stop:not(:disabled)::before {
+  animation: pc-live 2.4s ease-in-out infinite;
+}
+
+.pc-stop:disabled {
+  opacity: 0.6;
+}
+
+/* Filled in: an outline of a square is a box, and a solid one is Stop. */
+.pc-stop rect {
+  fill: currentColor;
+}
+
+@keyframes pc-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-stop:not(:disabled)::before {
+    animation: none;
+  }
+}
+
+/* ── Playing back ─────────────────────────────────────────────────────────── */
+
+/*
+ * Used in two places that look nothing alike. On its own it wears the Pulse
+ * page's palette and fixed sizes, because a container width means nothing where
+ * there is no container; inside a Lakeside surface it takes that instead.
+ */
+.pc-player {
+  --pc-edge: var(--color-border);
+  --pc-ground: transparent;
+  --pc-live: var(--color-accent);
+  --pc-ink: var(--color-text-muted);
+  --pc-type: 11px / 1.45 var(--font-mono);
+  display: inline-flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.7em;
+  color: var(--pc-ink);
+  font: var(--pc-type);
+  font-variant-numeric: tabular-nums;
+}
+
+.lk .pc-player {
+  --pc-edge: var(--lk-line);
+  --pc-ground: #fffdf6;
+  --pc-live: var(--lk-blue);
+  --pc-ink: var(--lk-ink);
+  --pc-type: 400 calc(var(--lk-scale) * max(13px, 3.72cqw)) / 1.3 var(--lk-sans);
+}
+
+.pc-play {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 1px solid var(--pc-edge);
+  border-radius: 50%;
+  padding: 0;
+  background: var(--pc-ground);
+  color: var(--pc-live);
+  font-size: 16px;
+}
+
+/* ── What the note can change ─────────────────────────────────────────────── */
+
+.pc-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: max(8px, 2.2cqw);
+  margin-top: max(16px, 4.4cqw);
+}
+
+.pc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: max(8px, 2.2cqw);
+}
+
+.pc-chip,
+.pc-applied {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.55em;
+  margin: 0;
+  border: 1px solid var(--lk-line);
+  border-radius: 22px;
+  padding: 0 max(13px, 3.6cqw);
+  background: #fffdf6;
+  color: var(--lk-ink);
+  font: 700 calc(var(--lk-scale) * max(12px, 3.4cqw)) / 1.2 var(--lk-sans);
+}
+
+.pc-chip:disabled {
+  opacity: 0.5;
+}
+
+/* Taken up: the wash of a chosen thing, no longer a control. */
+.pc-applied {
+  border-color: transparent;
+  background: var(--lk-wash);
+}
+
+.pc-applied-lead {
+  justify-content: center;
+  border-radius: max(10px, 3cqw);
+}

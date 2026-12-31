@@ -3,14 +3,15 @@
  * how it is known. Every one is a route back to the record it came from.
  */
 
-import { titleOf } from './commitments';
 import { contextRef } from './contexts';
 import { goalRef } from './goals';
 import type { DatedFact, DatedReport, Moment } from './moment';
+import { titleOf } from './text';
 import { localDay } from './time';
 import type { Anchor, Commitment, Context, EvidenceKind, ExplainedRef, Goal, Stance } from './types';
 
-const STANCE_WORDS: Readonly<Record<Stance, string>> = {
+/** An explicit report in words, when the owner added none of their own. */
+export const STANCE_WORDS: Readonly<Record<Stance, string>> = {
   ease: 'Reported ease',
   strain: 'Reported strain',
   attention: 'Asked for attention',
@@ -74,7 +75,9 @@ function fromContext(context: Context): ExplainedRef {
 }
 
 function fromGoal(moment: Moment, goal: Goal): ExplainedRef {
-  return { ref: goalRef(goal.id), label: goal.text.trim(), day: localDay(goal.provenance.atMs, moment.zone), kind: 'goal' };
+  const { atMs } = goal.provenance;
+  const day = Number.isFinite(atMs) ? localDay(atMs, moment.zone) : moment.today;
+  return { ref: goalRef(goal.id), label: goal.text.trim(), day, kind: 'goal' };
 }
 
 function spoken(label: string | undefined): string | undefined {

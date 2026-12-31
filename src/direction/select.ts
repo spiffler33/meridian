@@ -18,7 +18,17 @@
  * word of a calendar that cannot be read.
  */
 
-import { collision, commitmentDetail, demandLabel, dueLabel, fitOf, isDueAtATime, needMs, surfacing, titleOf } from './commitments';
+import {
+  collision,
+  commitmentDetail,
+  demandLabel,
+  dueLabel,
+  fitOf,
+  isDueAtATime,
+  isDueToday,
+  needMs,
+  surfacing,
+} from './commitments';
 import { headingOf, isEased } from './contexts';
 import type { ActiveContext } from './contexts';
 import { cadenceMetBy, compareGoals, countedToward, goalRef, inForce } from './goals';
@@ -27,7 +37,7 @@ import { morningCoverage, standingStance } from './lights';
 import type { Moment } from './moment';
 import { labelOf } from './moment';
 import { inAreaOrder } from './normalise';
-import { estimateLabel, joinFacts, shorten } from './text';
+import { joinFacts, shorten, titleOf } from './text';
 import { MINUTE_MS, clockLabel, instantAtMinute, windowCovers } from './time';
 import type { Area, Commitment, Direction, Goal } from './types';
 
@@ -81,17 +91,10 @@ export function chooseDirection(moment: Moment, justCompleted: boolean): Directi
 // ============================================================================
 
 function collidingCommitments(moment: Moment): Direction | null {
-  const pair = collision(moment);
+  const held = moment.contexts.find(holdsNow);
+  const pair = collision(moment, item => comesThrough(moment, held, item));
   if (pair === null) return null;
-  const [a, b] = pair;
-  const together =
-    a.dueMs === b.dueMs && a.dueMs !== undefined
-      ? [
-          `${estimateLabel(a.estimateMin ?? 0)} and ${estimateLabel(b.estimateMin ?? 0)}`,
-          `Both due by ${clockLabel(a.dueMs, moment.zone)}`,
-        ]
-      : [demandLabel(moment, a), demandLabel(moment, b)];
-  return { ...choiceBetween(commitmentChoice(a), commitmentChoice(b)), detail: joinFacts(together) };
+  return { ...choiceBetween(commitmentChoice(pair[0]), commitmentChoice(pair[1])), detail: demandLabel(moment, pair) };
 }
 
 /**
@@ -102,14 +105,11 @@ function collidingCommitments(moment: Moment): Direction | null {
  * choice already made.
  */
 function collidingFixedTimes(moment: Moment): Direction | null {
-  const fixed = moment.contexts.filter(active => holdsNow(active) && active.context.strength === 'commitment');
-  for (let i = 0; i < fixed.length; i += 1) {
-    for (let j = i + 1; j < fixed.length; j += 1) {
-      const [a, b] = [fixed[i], fixed[j]];
-      if (a.context.pinned !== b.context.pinned) continue;
-      if (a.areas.some(area => b.areas.includes(area))) continue;
-      return choiceBetween(contextChoice(a), contextChoice(b));
-    }
+  const all = moment.contexts.filter(active => holdsNow(active) && active.context.strength === 'commitment');
+  const fixed = all.some(active => active.context.pinned) ? all.filter(active => active.context.pinned) : all;
+  for (const [index, a] of fixed.entries()) {
+    const b = fixed.slice(index + 1).find(other => !a.areas.some(area => other.areas.includes(area)));
+    if (b !== undefined) return choiceBetween(contextChoice(a), contextChoice(b));
   }
 
   const [held] = fixed;
@@ -166,10 +166,11 @@ function releasedAt(moment: Moment, { context }: ActiveContext): number {
 /**
  * The commitment that bears on now, if one does.
  *
- * Inside time a context protects, only something due at a time today or before
- * comes through, and only until it is done. A fixed context lets nothing
- * through that can wait for it, except what the owner has pinned over it. What
- * is held back is still named beneath the heading (`contextNow`).
+ * Inside time a context protects, only something due at a time today comes
+ * through, and only until it is done. A date or a pin can wait, and what was
+ * already late when the break began is no more urgent for it. A fixed context
+ * lets nothing through but what the owner has pinned over it. Whatever is held
+ * back is still named beneath the heading (`contextNow`).
  */
 function commitmentNow(moment: Moment): Direction | null {
   const held = moment.contexts.find(holdsNow);
@@ -190,7 +191,7 @@ function commitmentNow(moment: Moment): Direction | null {
 
 function comesThrough(moment: Moment, held: ActiveContext | undefined, item: Commitment): boolean {
   if (held === undefined) return true;
-  if (!isDueAtATime(moment, item)) return false;
+  if (!isDueToday(moment, item)) return false;
   return held.context.strength === 'soft' || (item.pinned && !held.context.pinned);
 }
 
@@ -357,7 +358,7 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
 function maySuggest(moment: Moment, goal: Goal): boolean {
   if (goal.kind === 'limit' || !inForce(goal, moment.today)) return false;
   if (isEased(moment.contexts, goal.area) || !areaIsAsking(moment, goal.area)) return false;
-  if (!rightTimeFor(moment, goal)) return false;
+  if (!rightTimeFor(moment, goal) || hasTimeAhead(moment, goal.area)) return false;
   if (cadenceMetBy(moment, goal) !== null) return false;
   // Once today is enough for today, however far the week has got. A goal with
   // no number was met when something counted toward it at all this week.
@@ -374,6 +375,18 @@ function areaIsAsking(moment: Moment, area: Area): boolean {
   const { stance, reports } = standingStance(moment, area);
   if (stance === 'settled') return false;
   return stance !== 'need' || reports[0]?.stance !== 'strain';
+}
+
+/**
+ * Whether something in an area is already planned for later today. It proves
+ * nothing about the goal, but the day has made its room for it and another
+ * word about it would only be pressure.
+ */
+function hasTimeAhead(moment: Moment, area: Area): boolean {
+  return moment.facts.some(
+    fact =>
+      fact.kind === 'planned' && fact.day === moment.today && fact.observedAt > moment.nowMs && fact.areas.includes(area)
+  );
 }
 
 function rightTimeFor(moment: Moment, goal: Goal): boolean {
