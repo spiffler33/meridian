@@ -198,6 +198,28 @@ describe('the two positions', () => {
     expect(paper()).toHaveAttribute('inert');
   });
 
+  it('do not travel a second time after the browser’s own swipe Back', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    openLayer('journal');
+    render(<NowView model={modelOf(FIXTURES.reference)} />);
+    const seen: string[] = [];
+    const watching = new MutationObserver(() => seen.push(travel()));
+    watching.observe(frame(), { attributes: true, attributeFilter: ['style'] });
+
+    // What Safari does with an edge swipe: the entry goes, and it says it has
+    // already shown the going.
+    window.history.replaceState(null, '', '/');
+    const swiped = new PopStateEvent('popstate');
+    Object.defineProperty(swiped, 'hasUAVisualTransition', { value: true });
+    act(() => {
+      window.dispatchEvent(swiped);
+    });
+    expect(travel()).toBe('0');
+    await historySettled();
+    watching.disconnect();
+    expect(seen.filter(value => value !== '0' && value !== '1')).toEqual([]);
+  });
+
   it('come back as they were left: mounted open, it is painted open', () => {
     openLayer('journal');
     render(<NowView model={modelOf(FIXTURES.reference)} />);
