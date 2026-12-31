@@ -245,10 +245,15 @@ describe('Work', () => {
       goals: [goal('Two deep sessions', 'work', { cadence: { count: 2, per: 'week' } })],
     });
     const covered = [report('a', '2027-01-12 09:30', ['work'], { morningPart: 'all' })];
-    const seen = (now: string, evidence: Evidence[] = []) =>
-      see(input(now, { profile: both, evidence, calendar: calendar([late]) })).sky;
+    const supper = event('Supper', '2027-01-12 20:00', '2027-01-12 21:00', ['family']);
+    const seen = (now: string, evidence: Evidence[] = [], who = both) =>
+      see(input(now, { profile: who, evidence, calendar: calendar([supper]) })).sky;
     expect(seen('2027-01-12 09:45', covered)).toBe('Open until 20:00');
     expect(seen('2027-01-12 15:00')).toBe('Open until 20:00');
+    // A work goal with hours of its own keeps them. One in a life with no lens is a goal like any other.
+    const review = goal('Weekly review', 'work', { window: { startMin: 15 * 60, endMin: 16 * 60, days: [2] } });
+    expect(seen('2027-01-12 15:00', [], { ...both, goals: [review] })).toBe('Weekly review | Open until 20:00');
+    expect(seen('2027-01-12 15:00', [], { ...both, preferences: preferences() })).toBe('Two deep sessions | Open until 20:00');
   });
 
   it('still lets a real commitment through after the cutoff', () => {
@@ -392,6 +397,12 @@ describe('Scope', () => {
     expect(projection.direction.reasonRefs).toEqual(['tower:field-report', 'tower:grant-letter']);
   });
 
+  it('leaves two that exactly fit alone', () => {
+    // 50 and 55 are the 105 minutes there are before the gym.
+    expect(at([due('Field report', '17:00', 50), due('Grant letter', '17:00', 55)]).kind).toBe('commitment');
+    expect(at([due('Field report', '17:00', 50), due('Grant letter', '17:00', 56)]).kind).toBe('conflict');
+  });
+
   it('leaves two that do fit in their order', () => {
     expect(at([due('Field report', '17:00', 50), due('Grant letter', '16:30', 50)]).sky).toBe('Grant letter | 50 min · Due by 16:30');
   });
@@ -452,6 +463,11 @@ describe('Scope', () => {
     expect(at([due('Field report', '15:00', 60)]).sky).toBe('Field report | 60 min · Due by 15:00 · Will not fit before then');
     expect(at([due('Field report', '17:20', 20)], '2027-01-12 16:10').sky).toBe('Field report | 20 min · Due by 17:20 · Fits after Gym');
     expect(at([due('Field report', '17:10', 20)], '2027-01-12 16:10').sky).toBe('Field report | 20 min · Due by 17:10 · Will not fit after Gym');
+    // Forty minutes between the gym and the due time, however empty the evening after it.
+    const call = event('Team call', '2027-01-12 20:00', '2027-01-12 20:30', ['work']);
+    expect(at([due('Field report', '17:40', 45)], '2027-01-12 15:30', [gym, call]).sky).toBe(
+      'Field report | 45 min · Due by 17:40 · Will not fit before Gym'
+    );
   });
 
   it('treats midnight tonight as today, and midnight tomorrow as tomorrow', () => {
@@ -460,6 +476,13 @@ describe('Scope', () => {
     expect(seen.sky).toBe('Field report | Due by 00:00 tomorrow');
     expect(seen.states.build).toBe('attention');
     expect(at([{ ...tonight, dueMs: sgt('2027-01-13 00:01') }], '2027-01-12 21:00').kind).toBe('open');
+  });
+
+  it('does not promise room after an event on the word of a stale calendar', () => {
+    const stale = (now: string, estimateMin: number) =>
+      see(input(now, { commitments: [due('Field report', '22:00', estimateMin)], calendar: calendar([gym], { status: 'stale' }) })).sky;
+    expect(stale('2027-01-12 14:15', 120)).toBe('Field report | 2h · Due by 22:00 · Will not fit before Gym');
+    expect(stale('2027-01-12 16:10', 20)).toBe('Field report | 20 min · Due by 22:00');
   });
 
   it('orders by pin, then the earliest deadline, then the ref, and never shows waiting or held', () => {
@@ -508,6 +531,12 @@ describe('Scope', () => {
     expect(clash.view.choices.map(choice => choice.ref)).toEqual(['tower:field-report', 'context:school-run']);
     expect(seen([school], [due('Field report', '16:30', 40, { pinned: true })]).view.headline).toBe('Field report');
     expect(seen([{ ...school, pinned: true }], [due('Field report', '16:30', 40)]).view.headline).toBe('School run');
+    // Already late: no choice would save the time it was due.
+    expect(seen([school], [due('Field report', '09:00', 40)]).sky).toBe('School run | Was due at 09:00 · Field report');
+    // A fixed time with an end of its own and no hours lets go at that end.
+    const until3 = { ...school, window: undefined, endMs: sgt('2027-01-12 15:00') };
+    expect(seen([until3], [due('Field report', '15:30', 20)]).sky).toBe('School run | Due by 15:30 · Field report');
+    expect(seen([until3], [due('Field report', '15:30', 40)]).kind).toBe('conflict');
   });
 });
 
@@ -634,10 +663,45 @@ describe('Consent', () => {
     expect(late([goal('Lights down early', 'self', { window: { startMin: 22 * 60, endMin: 23 * 60 } })])).toBe('Lights down early');
   });
 
+  it('stays quiet when the day has already made room for it, or has no room to speak of', () => {
+    const walk = [goal('Unhurried walk', 'health')];
+    const seen = (events: CalendarInput['events']) =>
+      see(input(NOW, { profile: profile({ goals: walk }), calendar: calendar(events) })).sky;
+    const swim = event('Swim', '2027-01-12 21:00', '2027-01-12 22:00', ['health']);
+    expect(seen([swim])).toBe('Open until 21:00');
+    expect(seen([{ ...swim, areas: ['self'] }])).toBe('Unhurried walk | Open until 21:00');
+    const call = (start: string) => event('Call home', `2027-01-12 ${start}`, '2027-01-12 20:00', ['family']);
+    expect(seen([call('19:29')])).toBe('Open until 19:29');
+    expect(seen([call('19:30')])).toBe('Unhurried walk | Open until 19:30');
+  });
+
   it('is enough for today once something counted today', () => {
     const list = [goal('Dinner together', 'family', { cadence: { count: 3, per: 'week' } })];
     expect(at([fact('a', '2027-01-12 18:30', ['family'])], list).sky).toBe('Open');
     expect(at([fact('a', '2027-01-11 18:30', ['family'])], list).sky).toBe('Dinner together');
+    // Unless the owner asked for more than one a day.
+    const twice = [goal('Two short walks', 'health', { cadence: { count: 2, per: 'day' } })];
+    expect(at([fact('a', '2027-01-12 08:30', ['health'])], twice).sky).toBe('Two short walks');
+    expect(at([fact('a', '2027-01-12 08:30', ['health']), fact('b', '2027-01-12 12:30', ['health'])], twice).sky).toBe('Open');
+  });
+
+  it('chooses between two goals by what the owner said, in a fixed order', () => {
+    // Affirmed last, so it would come first if nothing else spoke.
+    const recent = goal('Read something', 'self', { provenance: { source: 'direction', atMs: sgt('2027-01-11 09:00') } });
+    const older = (overrides: Partial<typeof recent> = {}) => goal('Dinner together', 'family', overrides);
+    const lean = context('Field season', '2027-01-01', '2027-01-31', { effect: 'emphasise', areas: ['family'] });
+    const asked = report('a', '2027-01-10 10:00', ['family'], { stance: 'attention' });
+    const sky = (list: typeof goals, contexts: Context[] = [], evidence: Evidence[] = []) =>
+      see(input(NOW, { profile: profile({ goals: list, contexts }), evidence, calendar: calendar() })).sky;
+
+    expect(sky([older(), recent])).toBe('Read something');
+    expect(sky([older({ kind: 'commitment' }), recent])).toBe('Dinner together');
+    const evening = { window: { startMin: 18 * 60, endMin: 20 * 60 } };
+    expect(sky([older(evening), { ...recent, kind: 'commitment' }])).toBe('Dinner together');
+    expect(sky([older(), { ...recent, ...evening }])).toBe('Read something');
+    expect(sky([older(), { ...recent, ...evening }], [lean])).toBe('Dinner together');
+    const other = { ...lean, areas: ['self' as const] };
+    expect(sky([older(), recent], [other], [asked])).toBe('Dinner together');
   });
 });
 

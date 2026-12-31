@@ -225,6 +225,9 @@ describe('openness', () => {
     const { confidence, refs } = at({ profile: profile({ preferences: preferences({ workMorning }) }), evidence }, '2027-01-12 09:30');
     expect(confidence).toBe('reported');
     expect(refs.map(ref => ref.label)).toEqual(['Gym', 'Work morning covered']);
+    // By the afternoon the morning is over either way, and has nothing to do with it.
+    const later = at({ profile: profile({ preferences: preferences({ workMorning }) }), evidence }, '2027-01-12 15:00');
+    expect(later).toMatchObject({ confidence: 'verified', refs: [{ label: 'Gym' }] });
   });
 });
 
