@@ -19,7 +19,8 @@
 
 import { failure } from './adapter';
 import type { ExchangeAdapter, ExchangeFailure, Outgoing, Pulled, Pushed } from './adapter';
-import { BATCH_MAX_CHARS, parseBatch } from './envelope';
+import { BATCH_MAX_CHARS, itemKey, parseBatch } from './envelope';
+import type { Envelope } from './envelope';
 
 /** The bytes of a 256-bit key in hex would be 64; anything under half that is a password. */
 const MIN_KEY_LENGTH = 32;
@@ -97,6 +98,11 @@ export class CloudflareAdapter implements ExchangeAdapter {
     return answer.ok ? { ok: true, outcome: 'accepted' } : answer;
   }
 
+  /** Whether it worked changes nothing here: what is not let go of now expires by itself. */
+  async acknowledge(envelope: Envelope): Promise<void> {
+    await this.call('DELETE', '/v1/inbox', JSON.stringify({ id: itemKey(envelope), revision: envelope.revision }));
+  }
+
   /**
    * One request, tried at most three times.
    *
@@ -104,7 +110,7 @@ export class CloudflareAdapter implements ExchangeAdapter {
    * or it asked for a moment. A refused key is refused on the first try — asking
    * twice more is how a device gets itself locked out.
    */
-  private async call(method: 'GET' | 'POST', path: string, body?: string): Promise<{ ok: true; text: string } | ExchangeFailure> {
+  private async call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: string): Promise<{ ok: true; text: string } | ExchangeFailure> {
     let last = failure('offline', 'the relay could not be reached');
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       if (attempt > 0) await this.wait(BACKOFF_MS[attempt - 1]);

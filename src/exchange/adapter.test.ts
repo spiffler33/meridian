@@ -124,13 +124,17 @@ describe('the relay adapter', () => {
     }
   });
 
-  it('is imported by nothing in the app', () => {
-    const sources = import.meta.glob<string>('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
-    const importers = Object.entries(sources)
-      .filter(([path, text]) => path !== '/src/exchange/adapter.test.ts' && (text.includes("/cloudflare'") || text.includes('CloudflareAdapter')))
-      .map(([path]) => path);
+  it('is imported by nothing in the app, and neither is the Worker', () => {
+    const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    });
     expect(Object.keys(sources).length).toBeGreaterThan(50);
-    expect(importers).toEqual(['/src/exchange/cloudflare.ts']);
+    const mentioning = (words: string) => Object.keys(sources).filter((path) => sources[path].includes(words));
+    expect(mentioning("/cloudflare'")).toEqual([]);
+    expect(mentioning('CloudflareAdapter')).toEqual(['/src/exchange/cloudflare.ts']);
+    expect(mentioning("/worker/")).toEqual([]);
   });
 
   it('is turned away once, and does not repeat the key to anybody', async () => {
