@@ -106,6 +106,17 @@ describe('shorten', () => {
     expect(shorten('Lighthousekeeping rota', 12)).toBe('Lighthousek…');
   });
 
+  it('still cuts by whole characters on an engine without a segmenter', () => {
+    const { Segmenter } = Intl;
+    try {
+      Object.assign(Intl, { Segmenter: undefined });
+      expect(shorten('Team call with the harbour', 12)).toBe('Team call…');
+      expect(shorten('🌲🌲🌲🌲', 3)).toBe('🌲🌲…');
+    } finally {
+      Object.assign(Intl, { Segmenter });
+    }
+  });
+
   it('never cuts through a character made of several code points', () => {
     const family = '👨‍👩‍👧‍👦';
     expect(shorten(`${family}${family}${family}`, 2)).toBe(`${family}…`);

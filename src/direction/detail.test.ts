@@ -41,13 +41,17 @@ describe('the account', () => {
     expect(account('self', [])).toBe('Nothing noted this week.');
     expect(account('self', [note('a', '2027-01-12 09:00')])).toBe('Noted once this week.');
     expect(account('self', [note('a', '2027-01-12 09:00'), note('b', '2027-01-12 10:00')])).toBe(
-      'Noted 2 times this week, all on one day.'
+      'Noted twice this week, on one day.'
     );
     expect(account('self', [note('a', '2027-01-12 09:00'), note('b', '2027-01-10 10:00')])).toBe('Noted on 2 days this week.');
     expect(
       account('self', [note('a', '2027-01-12 09:00'), note('b', '2027-01-10 10:00'), note('c', '2027-01-10 11:00', { kind: 'estimated' })])
     ).toBe('Noted 3 times on 2 days this week, 1 of them estimated.');
-    expect(account('self', [note('a', '2027-01-12 09:00', { kind: 'estimated' })])).toBe('Noted once this week, as an estimate.');
+    const guess = { kind: 'estimated' };
+    expect(account('self', [note('a', '2027-01-12 09:00', guess)])).toBe('Noted once this week, as an estimate.');
+    expect(account('self', [note('a', '2027-01-12 09:00', guess), note('b', '2027-01-12 10:00', guess)])).toBe(
+      'Noted twice this week, on one day, all of it estimated.'
+    );
   });
 
   it('mentions what is planned today as planned', () => {
