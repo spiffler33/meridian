@@ -18,13 +18,17 @@ import { Icon } from '../components/lake/icons';
 import { SheetBoundaryContext } from '../components/lake/Sheet';
 import type { ViewType } from '../types';
 import { Areas } from './direction/Areas';
+import { Assistant } from './direction/Assistant';
 import { Contexts } from './direction/Contexts';
 import './direction/direction.css';
 import type { DirectionGateway } from './direction/gateway';
 import { More } from './direction/More';
 import { Problem } from './direction/parts';
+import { SettingsFile } from './direction/SettingsFile';
 import { ThisWeek } from './direction/ThisWeek';
+import { ThisYear } from './direction/ThisYear';
 import { DirectionContext, useSnapshot } from './direction/useDirection';
+import { WorkMorning } from './direction/WorkMorning';
 
 export interface DirectionViewProps {
   onViewChange: (view: ViewType) => void;
@@ -87,6 +91,10 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
                 <ThisWeek />
                 <Areas />
                 <Contexts />
+                <WorkMorning />
+                <ThisYear onViewChange={onViewChange} />
+                <Assistant />
+                <SettingsFile />
               </DirectionContext.Provider>
             ) : null}
 

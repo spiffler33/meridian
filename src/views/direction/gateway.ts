@@ -211,6 +211,7 @@ export type ShareOutcome = 'shared' | 'copied' | 'cancelled' | 'failed';
 export type InboundVerdict = 'new' | 'duplicate' | 'stale' | 'expired' | 'echo' | 'cancelled' | 'ambiguous';
 
 export interface InboundItem {
+  /** Unique within its preview: it is what the owner's tick names. */
   id: string;
   /** What it is, ready to read. */
   summary: string;
