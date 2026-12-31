@@ -1,0 +1,97 @@
+/*
+ * What the capture sheet needs beyond the shared `lk-*` kit in
+ * styles/lakeside.css. Same tokens, same container units, same pixel floors:
+ * nothing here introduces a colour, a face or a size step of its own.
+ *
+ * Lake blue is the only colour that means "live". Red belongs to the Self
+ * light and never to a recording.
+ */
+
+/* Read out, not drawn. */
+.pc-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pc-line {
+  margin: max(8px, 2.2cqw) 0 0;
+}
+
+.pc-field {
+  display: block;
+  resize: none;
+}
+
+/* The note as it was said. */
+.pc-said {
+  margin: max(10px, 2.8cqw) 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The last row: where to look back, and the one thing to do next. */
+.pc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: max(12px, 3cqw);
+  margin-top: max(16px, 4.4cqw);
+}
+
+.pc-act {
+  width: auto;
+  min-width: 34%;
+}
+
+/* ── What the note can change ─────────────────────────────────────────────── */
+
+.pc-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: max(8px, 2.2cqw);
+  margin-top: max(16px, 4.4cqw);
+}
+
+.pc-lead {
+  justify-content: center;
+}
+
+.pc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: max(8px, 2.2cqw);
+}
+
+.pc-chip,
+.pc-applied {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.55em;
+  margin: 0;
+  border: 1px solid var(--lk-line);
+  border-radius: 22px;
+  padding: 0 max(13px, 3.6cqw);
+  background: #fffdf6;
+  color: var(--lk-ink);
+  font: 700 calc(var(--lk-scale) * max(12px, 3.4cqw)) / 1.2 var(--lk-sans);
+}
+
+.pc-chip:disabled {
+  opacity: 0.5;
+}
+
+/* Taken up: the wash of a chosen thing, no longer a control. */
+.pc-applied {
+  border-color: transparent;
+  background: var(--lk-wash);
+}
+
+.pc-applied-lead {
+  justify-content: center;
+  border-radius: max(10px, 3cqw);
+}
