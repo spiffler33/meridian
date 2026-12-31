@@ -78,12 +78,15 @@ function AppContent() {
     goToToday();
   }, [currentView, goToToday]);
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts. The arrows step the selected day, which only two
+  // views show: on the lake they used to move a date nobody could see, one
+  // history entry per press, and Habits then opened on the wrong day.
+  const showsDate = currentView === 'habits' || currentView === 'year';
   useKeyboardShortcuts({
     onViewChange: changeView,
     onGoToToday: returnToToday,
-    onPreviousDay: nav.goToPreviousDay,
-    onNextDay: nav.goToNextDay,
+    onPreviousDay: showsDate ? nav.goToPreviousDay : null,
+    onNextDay: showsDate ? nav.goToNextDay : null,
     onOpenWeek: openWeek,
   });
 

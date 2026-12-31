@@ -11,8 +11,12 @@ import type { ViewType } from '../types';
 interface UseKeyboardShortcutsOptions {
   onViewChange: (view: ViewType) => void;
   onGoToToday: () => void;
-  onPreviousDay: () => void;
-  onNextDay: () => void;
+  /**
+   * Null on a view with no date on it. The arrows then do nothing at all —
+   * they are not even claimed — rather than stepping a date nobody can see.
+   */
+  onPreviousDay: (() => void) | null;
+  onNextDay: (() => void) | null;
   /** The week is a lens on the year now, so `w` opens it rather than a view. */
   onOpenWeek: () => void;
 }
@@ -83,10 +87,12 @@ export function useKeyboardShortcuts({
           onGoToToday();
           break;
         case 'arrowleft':
+          if (onPreviousDay === null) break;
           event.preventDefault();
           onPreviousDay();
           break;
         case 'arrowright':
+          if (onNextDay === null) break;
           event.preventDefault();
           onNextDay();
           break;
