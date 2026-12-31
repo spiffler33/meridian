@@ -604,6 +604,9 @@ describe('correcting a line', () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(scrolled).not.toHaveBeenCalled();
 
+    // Later than the last one, as anything said next is. On a frozen clock the
+    // two would share an instant and an id would decide which is newest.
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
     fireEvent.change(box, { target: { value: 'and turning' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     await screen.findByText('and turning');
