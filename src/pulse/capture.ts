@@ -295,7 +295,10 @@ export function createCapture(): Capture {
         await dropEmptyRecording(id).catch(() => undefined);
         send({ type: 'ended', id, clip: null, why: end.why });
         // Words typed beside it were stored on the record that just went.
-        if (state.capture?.id === id && !isBlank(state.text)) changeWords();
+        if (state.capture?.id === id && !isBlank(state.text)) {
+          changeWords();
+          await writeWords();
+        }
         return;
       }
 
@@ -456,6 +459,7 @@ export function createCapture(): Capture {
       const note = await saveNote({ id, at, text });
       // Unless the sheet has since been opened on something else.
       if (state.capture?.id === id) forgetWords();
+      if (leftBehind?.capture.id === id) leftBehind = null;
       send({ type: 'saved', id, note });
       if (heldSound?.id === id) heldSound = null;
       void settle(id).catch(() => undefined);

@@ -27,5 +27,12 @@ export const MIN_RECORDING_MS = 400;
  */
 export const PIECE_MS = 1_000;
 
+/**
+ * How long the microphone may go quiet under a recording before that is taken
+ * for an interruption. A call keeps it; a headset connecting, or a phone
+ * changing its mind about where sound goes, gives it back.
+ */
+export const MUTE_GRACE_MS = 1_000;
+
 /** How long after the last keystroke words are written down. Long enough not to write per letter. */
 export const WORDS_DELAY_MS = 300;

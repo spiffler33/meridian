@@ -513,8 +513,9 @@ describe('a recording that is cut off is kept, and says why', () => {
     await record();
     act(cut);
 
+    // A call is given a moment to be only a blink; everything else is at once.
+    expect(await screen.findByText(line, undefined, { timeout: 3_000 })).toBeInTheDocument();
     expect(microphone.released()).toBe(true);
-    expect(await screen.findByText(line)).toBeInTheDocument();
     expect(screen.getByText('There is no transcript. Type it to make it a note.')).toBeInTheDocument();
     const [kept] = await listPendingCaptures();
     expect(kept).toMatchObject({ state: 'waiting', durationMs: 12_000, text: '' });
@@ -744,6 +745,23 @@ describe('closing never destroys anything', () => {
       { id: expect.any(String), text: 'the ferry left early', at: NOW.toISOString() },
     ]);
     await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+  });
+
+  it('are not offered back if the note itself landed after all', async () => {
+    // Only the draft is refused. The save is slower than the owner closing.
+    device.refusesDrafts = true;
+    const view = mount({ open: true });
+    await title('A quick note');
+    typeNote('the ferry left early');
+    fireEvent.click(button('Save'));
+    view.back();
+    await waitFor(() => expect(view.onSaved).toHaveBeenCalledTimes(1));
+
+    view.tap();
+    await title('Recording');
+    expect(screen.queryByText('Not saved last time. It is still here.')).toBeNull();
+    expect(await getPulses()).toHaveLength(1);
+    fireEvent.click(button('Cancel'));
   });
 
   it('and when it comes back as another view\'s sheet', async () => {
