@@ -142,14 +142,17 @@ function choiceBetween(a: Choice, b: Choice): Direction {
 }
 
 /**
- * Whether something due can still be done once a fixed context lets go.
+ * Whether something due can still be done once a fixed context lets go; or,
+ * for something to show up to, whether it is not until then.
  *
  * True as well when the question has no arithmetic — no estimate — or no
  * longer has a point, because the due time has already passed.
  */
 function fitsAfterwards(moment: Moment, held: ActiveContext, item: Commitment): boolean {
-  if (item.estimateMin === undefined || item.dueMs === undefined || item.dueMs <= moment.nowMs) return true;
-  return roomMs(releasedAt(moment, held), item.dueMs, moment.horizon.taken) >= needMs(item);
+  if (item.dueMs === undefined || item.dueMs <= moment.nowMs) return true;
+  const released = releasedAt(moment, held);
+  if (item.isEvent) return item.dueMs >= released;
+  return item.estimateMin === undefined || roomMs(released, item.dueMs, moment.horizon.taken) >= needMs(item);
 }
 
 /** When a context in force stops holding this stretch of today. */
