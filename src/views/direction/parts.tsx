@@ -142,6 +142,13 @@ export function Remove({ what, onRemove }: RemoveProps) {
 // Fields
 // ============================================================================
 
+/**
+ * The longest a name and a sentence can be. The same as the settings file's, so
+ * that nothing written here is refused when it is exported and read back.
+ */
+export const MAX_NAME = 60;
+export const MAX_SENTENCE = 500;
+
 export interface FieldWiring {
   id: string;
   'aria-describedby': string | undefined;

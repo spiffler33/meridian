@@ -132,7 +132,7 @@ export function ThisWeek() {
         Why now?
       </h2>
       {rows.length === 0 ? (
-        <p className="lk-small">Nothing in particular. No context is in force.</p>
+        <p className="lk-small">No context is in force.</p>
       ) : (
         <ul className="lkd-list">
           {rows.map((row, index) =>

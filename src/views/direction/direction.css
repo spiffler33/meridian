@@ -10,6 +10,13 @@
  * is coloured, including what has gone wrong, which says so in words.
  */
 
+/* The page behind the page: what a pull past either end shows. The shell marks
+   this surface; the palette on the older views may be a dark one. */
+:root[data-surface='lakeside'],
+:root[data-surface='lakeside'] body {
+  background-color: var(--lk-paper);
+}
+
 .lkd-page {
   min-height: 100vh;
   min-height: 100dvh;
@@ -254,6 +261,8 @@
   margin: 4px 0;
   color: var(--lk-ink);
   font-weight: 700;
+  /* A refused file can have several things wrong with it, one to a line. */
+  white-space: pre-line;
 }
 
 .lkd-outcome:not(:empty) {
@@ -448,8 +457,12 @@
 
 /* ── The work morning ─────────────────────────────────────────────────────── */
 
+.lkd-morning {
+  margin: 10px 0;
+}
+
 .lkd-covers {
-  margin: 8px 0 16px;
+  margin-top: 8px;
 }
 
 .lkd-wide .lkd-say {
@@ -569,8 +582,28 @@
 
 /* ── Foot ─────────────────────────────────────────────────────────────────── */
 
+/*
+ * The app's own backup line, as it is. Two things it cannot know from where it
+ * lives: this page is always daylight, so a device that keeps the night palette
+ * for the older views must not write the line in colours made for the dark; and
+ * every target here is a thumb's, so its retry reaches past its own small box.
+ */
 .lkd-foot {
+  --color-text-muted: var(--lk-quiet);
+  --color-text-faint: #8fa09d;
+  --color-accent: var(--lk-blue);
+  --color-error: var(--lk-date);
   margin-top: 32px;
+}
+
+.lkd-foot button {
+  position: relative;
+}
+
+.lkd-foot button::after {
+  position: absolute;
+  inset: -14px -10px;
+  content: '';
 }
 
 /* ── Sheets ───────────────────────────────────────────────────────────────── */
@@ -583,10 +616,9 @@
 }
 
 /*
- * Where this screen's sheets draw. The shared sheet sizes its type against its
- * mask, and a container's `cqw` is measured on its content box — so padding the
- * mask down to a phone's width keeps the sheet's proportions on a laptop, while
- * the mask itself still covers the window.
+ * Where this screen's sheets draw: inside the page, so that everything above
+ * reaches them too, over the whole window, and to a phone's width in the middle
+ * of a wide one.
  */
 .lkd-sheets {
   position: fixed;
@@ -596,8 +628,12 @@
 }
 
 .lkd-sheets > .lk-mask {
-  padding-inline: max(0px, calc((100% - 480px) / 2));
+  justify-content: center;
   pointer-events: auto;
+}
+
+.lkd-sheets .lk-frame {
+  max-width: 480px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

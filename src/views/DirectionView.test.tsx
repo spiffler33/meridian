@@ -191,15 +191,3 @@ describe('the place on the page', () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
-
-describe('before a gateway is wired', () => {
-  it('is its doors and its backup line', () => {
-    const onViewChange = vi.fn();
-    render(<DirectionView onViewChange={onViewChange} />);
-
-    expect(button('Back to Lakeside')).toBeInTheDocument();
-    expect(button('Tower')).toBeInTheDocument();
-    expect(screen.getByText('backup line')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-});

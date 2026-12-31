@@ -44,7 +44,7 @@ describe('why now?', () => {
   it('says one plain sentence when there are none', async () => {
     await showDirection(SEEDS.empty);
 
-    expect(screen.getByText('Nothing in particular. No context is in force.')).toBeInTheDocument();
+    expect(screen.getByText('No context is in force.')).toBeInTheDocument();
   });
 
   it('ends one without asking, leaves its undo in the same place, and undoes it exactly', async () => {

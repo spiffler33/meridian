@@ -43,7 +43,7 @@ function Harness() {
       </p>
     );
   }
-  return <DirectionView onViewChange={setLeft} gateway={params.get('gateway') === 'off' ? undefined : gateway} />;
+  return <DirectionView onViewChange={setLeft} gateway={gateway} />;
 }
 
 createRoot(document.getElementById('root')!).render(

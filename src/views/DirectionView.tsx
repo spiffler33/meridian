@@ -33,22 +33,15 @@ import { WorkMorning } from './direction/WorkMorning';
 
 export interface DirectionViewProps {
   onViewChange: (view: ViewType) => void;
-  /**
-   * Keep it referentially stable: a different gateway is a different screen,
-   * and is loaded and subscribed to afresh.
-   *
-   * Optional only so that the shell can mount the screen before the live one
-   * is wired. Without it the page is its doorways and its backup line.
-   */
-  gateway?: DirectionGateway;
+  /** Keep it referentially stable: a different gateway is a different screen, loaded and listened to afresh. */
+  gateway: DirectionGateway;
 }
 
 export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
   const { snapshot, failed, refresh } = useSnapshot(gateway);
 
-  // Sheets draw in here rather than in the document body, so that on a wide
-  // screen they keep to the column's width instead of sizing their type
-  // against the whole window. See `.lkd-sheets`.
+  // Sheets draw in here rather than in the document body, so that what they
+  // hold is dressed like the rest of the page. See `.lkd-sheets`.
   const [sheets, setSheets] = useState<HTMLElement | null>(null);
 
   const leaveFor = useCallback(
@@ -66,7 +59,7 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
   }, [drawn]);
 
   const screen = useMemo(
-    () => (gateway && snapshot ? { gateway, snapshot, refresh } : null),
+    () => (snapshot ? { gateway, snapshot, refresh } : null),
     [gateway, snapshot, refresh]
   );
 
@@ -115,7 +108,7 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
 
             {/* These stand whether or not the page could be read. They wait only for
                 the answer, so as not to be drawn at the top and pushed down by it. */}
-            {screen || failed || !gateway ? (
+            {screen || failed ? (
               <>
                 <More onViewChange={leaveFor} />
                 <div className="lkd-foot">

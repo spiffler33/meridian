@@ -168,7 +168,7 @@ describe('applying it', () => {
     await tap(button('Undo the import'));
 
     expect((await now()).profile).toEqual(before.profile);
-    expect(section().getByRole('status')).toHaveTextContent('Undone. Everything is as it was before the import.');
+    expect(section().getByRole('status')).toHaveTextContent('The import is undone. Anything you changed after it stays as you left it.');
     expect(screen.queryByRole('button', { name: 'Undo the import' })).toBeNull();
     expect(gateway.fake.writes()).toEqual(['applyImport', 'undoImport']);
   });

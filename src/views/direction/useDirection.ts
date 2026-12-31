@@ -37,7 +37,7 @@ export interface SnapshotState {
  * through midnight, or past the end of the work morning, must not go on
  * showing the day before.
  */
-export function useSnapshot(gateway: DirectionGateway | undefined): SnapshotState {
+export function useSnapshot(gateway: DirectionGateway): SnapshotState {
   const [snapshot, setSnapshot] = useState<DirectionSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -48,7 +48,6 @@ export function useSnapshot(gateway: DirectionGateway | undefined): SnapshotStat
   const again = useRef(false);
 
   const refresh = useCallback((): Promise<void> => {
-    if (gateway === undefined) return Promise.resolve();
     if (running.current !== null) {
       again.current = true;
       return running.current;
@@ -84,7 +83,7 @@ export function useSnapshot(gateway: DirectionGateway | undefined): SnapshotStat
 
   useEffect(
     () =>
-      gateway?.subscribe(() => {
+      gateway.subscribe(() => {
         void refresh();
       }),
     [gateway, refresh]
