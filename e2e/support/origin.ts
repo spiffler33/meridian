@@ -15,6 +15,7 @@
  *    painting or its faces have arrived.
  */
 
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -113,4 +114,29 @@ export class Origin {
       if (file.endsWith(ending)) await gate
     }
   }
+}
+
+/**
+ * The current build with a mark on its page, under a worker that knows its page
+ * has changed. What a deployment looks like to a device that has the old one.
+ */
+export function nextBuild(): string {
+  const next = path.join(REPO_ROOT, 'e2e/.artifacts/next-build')
+  rmSync(next, { recursive: true, force: true })
+  cpSync(path.join(REPO_ROOT, 'dist'), next, { recursive: true })
+  const page = path.join(next, 'index.html')
+  writeFileSync(page, readFileSync(page, 'utf8').replace('</head>', '<meta name="e2e-build" content="next"></head>'))
+  const worker = path.join(next, 'sw.js')
+  const source = readFileSync(worker, 'utf8')
+  const marker = '{url:"index.html",revision:"'
+  const at = source.indexOf(marker) + marker.length
+  if (at < marker.length) throw new Error('the worker no longer lists index.html the way this reads it')
+  writeFileSync(worker, `${source.slice(0, at)}00000000${source.slice(at + 8)}`)
+  return next
+}
+
+/** Deploy it, and keep its worker from finishing its install until the returned function is called. */
+export async function deployBehind(origin: Origin): Promise<() => void> {
+  await origin.deploy(nextBuild())
+  return origin.hold('/index.html')
 }
