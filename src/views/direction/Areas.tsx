@@ -96,15 +96,18 @@ function Enough({ area }: { area: Area }) {
 // Saying how it is
 // ============================================================================
 
-const SAYINGS: { stance: 'enough' | 'attention' | 'ease'; label: string }[] = [
+type Saying = 'enough' | 'attention' | 'ease';
+
+const SAYINGS: { stance: Saying; label: string }[] = [
   { stance: 'enough', label: 'Enough for now' },
   { stance: 'attention', label: 'Needs attention' },
   { stance: 'ease', label: 'Going easy' },
 ];
 
 /** The report just made. It can be taken back for as long as the screen is open. */
-export interface Said {
+interface Said {
   id: string;
+  stance: Saying;
   label: string;
 }
 
@@ -113,20 +116,30 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
   const { failed, run } = useWrite();
   const [note, setNote] = useState<string | null>(null);
 
-  const say = (stance: 'enough' | 'attention' | 'ease', label: string) =>
+  const say = (stance: Saying, label: string) => {
+    const words = note?.trim() ?? '';
+    // Said already, a moment ago. Saying it again would leave the undo able to
+    // take back only one of the two.
+    if (said?.stance === stance && words === '') return;
     void run(async () => {
-      const words = note?.trim() ?? '';
       const id = await gateway.report({ areas: [area], stance, ...(words === '' ? {} : { note: words }) });
-      onSaid({ id, label });
+      onSaid({ id, stance, label });
       setNote(null);
     });
+  };
 
   return (
     <>
       <h4 className="lk-kicker lkd-sub">How it is</h4>
       <div className="lkd-pills">
         {SAYINGS.map(({ stance, label }) => (
-          <button key={stance} type="button" className="lkd-say" onClick={() => say(stance, label)}>
+          <button
+            key={stance}
+            type="button"
+            className="lkd-say"
+            aria-pressed={said?.stance === stance}
+            onClick={() => say(stance, label)}
+          >
             {label}
           </button>
         ))}

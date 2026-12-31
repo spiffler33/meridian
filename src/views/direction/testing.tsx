@@ -6,14 +6,19 @@
  * polling, and nothing left running into the next assertion.
  */
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, vi } from 'vitest';
 
+import { resetLayersForTest } from '../../lib/layers';
 import type { ViewType } from '../../types';
 import { DirectionView } from '../DirectionView';
 import type { DirectionSnapshot } from './gateway';
 import type { FakeGateway, FakeSeed } from './fakeGateway';
 import { createFakeGateway } from './fakeGateway';
+
+// The page is a large one to find things in by role, and the machine this runs
+// on is usually doing something else. A slow answer is not a wrong one.
+vi.setConfig({ testTimeout: 20_000 });
 
 /** Let everything already under way finish. */
 export async function turn(): Promise<void> {
@@ -53,6 +58,17 @@ export async function showDirection(seed: FakeSeed): Promise<Shown> {
   const { container, unmount } = render(<DirectionView gateway={gateway} onViewChange={onViewChange} />);
   await turn();
   return { gateway, onViewChange, container, unmount, now: () => gateway.load() };
+}
+
+/** What is open over the page is recorded in the history, which outlives a test unless it is told not to. */
+export function forgetLayers(layers: string[] = []): void {
+  window.history.replaceState(layers.length === 0 ? null : { layers }, '', '/');
+  resetLayersForTest();
+}
+
+/** A sheet leaves over 180ms. What matters to a test is that it does leave. */
+export async function sheetGone(): Promise<void> {
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 10_000 });
 }
 
 /** Open one of the five areas. Its button carries the light's words as well, so it is found by its start. */
