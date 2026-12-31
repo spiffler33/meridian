@@ -560,6 +560,10 @@ describe('Scope', () => {
     expect(clash.view.choices.map(choice => choice.ref)).toEqual(['tower:field-report', 'context:school-run']);
     expect(seen([school], [due('Field report', '16:30', 40, { pinned: true })]).view.headline).toBe('Field report');
     expect(seen([{ ...school, pinned: true }], [due('Field report', '16:30', 40)]).view.headline).toBe('School run');
+    // Something to show up to collides when it starts inside the fixed time, whatever its length.
+    const recital = (at: string) => due('Recital', at, undefined, { isEvent: true });
+    expect(seen([school], [recital('15:30')]).kind).toBe('conflict');
+    expect(seen([school], [recital('16:00')]).sky).toBe('School run | At 16:00 · Recital');
     // Already late: no choice would save the time it was due.
     expect(seen([school], [due('Field report', '09:00', 40)]).sky).toBe('School run | Was due at 09:00 · Field report');
     // A fixed time with an end of its own and no hours lets go at that end.
