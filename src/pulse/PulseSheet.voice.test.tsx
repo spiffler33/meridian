@@ -7,9 +7,14 @@
  * outbox. So "kept" here means a row in IndexedDB that a fresh open finds, and
  * "saved" means a pulse in the fold — and where a test says the microphone was
  * let go, it asks the track.
+ *
+ * It is opened the way the shell opens it, too: a click on a control, the layer
+ * store, and the browser's own history. What a sheet does on opening depends on
+ * what opened it, so a test that only switched it on would be about nothing.
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const scheduleFlushMock = vi.hoisted(() => vi.fn());
@@ -55,6 +60,8 @@ import {
   putPendingCapture,
 } from '../lib/db';
 import { newId, resetSession } from '../lib/entities';
+import { closeLayer, openLayer, openLayers, resetLayersForTest } from '../lib/layers';
+import { useLayer } from '../hooks/useLayer';
 import { createPulse, getPulses } from '../services/data';
 import type { PulseSheetProps } from './contract';
 import { FakeMediaRecorder, FakeRecogniser, installMicrophone, installRecogniser, setVisible } from './fakes';
@@ -95,10 +102,14 @@ beforeEach(() => {
   device.refusesNotes = false;
   device.refusesDrafts = false;
   install();
+  hearMovesAsBefore = hearMovesAsChromiumDoes();
 });
 
 afterEach(async () => {
   cleanup();
+  hearMovesAsBefore();
+  window.history.replaceState(null, '');
+  resetLayersForTest();
   // Whatever happened, the microphone is not still on.
   expect(microphone.released()).toBe(true);
   microphone.uninstall();
@@ -117,30 +128,87 @@ afterEach(async () => {
   });
 });
 
-function mount(initial: Partial<PulseSheetProps> = {}) {
+/** The shell's side of it: a microphone in the view behind, and the layer that opens. */
+function Shell(props: Omit<PulseSheetProps, 'open'>) {
+  const pulse = useLayer('pulse');
+  return (
+    <>
+      <button type="button" onClick={() => openLayer('pulse')}>
+        a microphone
+      </button>
+      <PulseSheet {...props} open={pulse.open} />
+    </>
+  );
+}
+
+/** jsdom tells the page where it has gone in a task of its own, as a browser does. */
+const arrival = () =>
+  new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }));
+
+/** The browser moving through its history. */
+const travel = (go: () => void) =>
+  act(async () => {
+    const arrived = arrival();
+    go();
+    await arrived;
+  });
+
+/**
+ * What a move through the history is like in Chromium, measured in the built
+ * app: the window's listeners hear of it in the order they were added, whether
+ * or not they asked to capture, and React renders between one and the next. So
+ * the sheet is up, and has made up its mind, before any listener of its own has
+ * been told. jsdom asks the capturing ones first and runs nothing until all of
+ * them have answered, and Forward opening a microphone passed every test here.
+ */
+function hearMovesAsChromiumDoes(): () => void {
+  const { addEventListener, removeEventListener } = window;
+  const inOrder = (type: string, options?: boolean | AddEventListenerOptions) =>
+    type !== 'popstate' ? options : typeof options === 'object' ? { ...options, capture: false } : false;
+  window.addEventListener = ((type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) =>
+    addEventListener.call(window, type, listener, inOrder(type, options))) as typeof addEventListener;
+  window.removeEventListener = ((type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) =>
+    removeEventListener.call(window, type, listener, inOrder(type, options))) as typeof removeEventListener;
+
+  // First the layer store, then React, then whatever the sheet adds.
+  openLayers();
+  const catchUp = () => flushSync(() => undefined);
+  window.addEventListener('popstate', catchUp);
+  return () => {
+    window.removeEventListener('popstate', catchUp);
+    window.addEventListener = addEventListener;
+    window.removeEventListener = removeEventListener;
+  };
+}
+
+let hearMovesAsBefore: () => void = () => undefined;
+
+/** The page as it loads: nothing open, or the sheet already up, as a reload finds it. */
+function mount({ open = false, ...props }: Partial<PulseSheetProps> = {}) {
+  window.history.replaceState(null, '');
+  if (open) window.history.pushState({ layers: ['pulse'] }, '');
+  resetLayersForTest();
   const onClose = vi.fn();
   const onOpenHistory = vi.fn();
   const onSaved = vi.fn();
-  const element = (props: Partial<PulseSheetProps>) => (
-    <PulseSheet
-      open={false}
-      suggestions={[]}
-      onClose={onClose}
-      onOpenHistory={onOpenHistory}
-      onSaved={onSaved}
-      {...props}
-    />
+  const view = render(
+    <Shell suggestions={[]} onClose={onClose} onOpenHistory={onOpenHistory} onSaved={onSaved} {...props} />
   );
-  const view = render(element(initial));
   return {
     onClose,
     onOpenHistory,
     onSaved,
     unmount: view.unmount,
-    /** The lead's side of a tap on a microphone. */
-    tap: () => view.rerender(element({ ...initial, open: true })),
-    /** The lead's side of any close: Back, Escape, the mask, a control. */
-    back: () => view.rerender(element({ ...initial, open: false })),
+    /** The owner's tap on the microphone. */
+    tap: () => fireEvent.click(view.getByText('a microphone')),
+    back: () => travel(() => window.history.back()),
+    forward: () => travel(() => window.history.forward()),
+    /** What every way of closing it from the interface comes to: at once, and the history a moment later. */
+    hide: async () => {
+      const arrived = arrival();
+      act(() => closeLayer('pulse'));
+      await act(() => arrived);
+    },
   };
 }
 
@@ -320,83 +388,105 @@ describe('one tap starts and one tap stops', () => {
 });
 
 describe('nobody asked for a microphone', () => {
-  it('when the sheet was already open as the page loaded', async () => {
-    mount({ open: true });
+  /** Up, at the field, with the microphone one tap away and nobody having asked for it. */
+  async function waitsAtTheField(asked = 0) {
     await title('A quick note');
-    await act(async () => undefined);
-    expect(microphone.asked()).toBe(0);
+    // Long enough for a microphone that was going to be asked for to have been.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(microphone.asked()).toBe(asked);
+    expect(microphone.released()).toBe(true);
+    expect(field()).toBeEnabled();
     expect(button('Record')).toBeEnabled();
-  });
+  }
 
-  describe('where the browser says whether a tap is fresh', () => {
-    const activation = { isActive: false };
-    beforeEach(() => {
-      Object.defineProperty(navigator, 'userActivation', { value: activation, configurable: true });
-    });
-    afterEach(() => {
-      Reflect.deleteProperty(navigator, 'userActivation');
-    });
-
-    /** Long enough for a microphone that was going to be asked for to have been. */
-    const settle = () =>
-      act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 30));
-      });
-
-    it('opens it for one that is, and not for one that is not', async () => {
-      const { tap, back } = mount();
-      activation.isActive = false;
-      tap();
-      await title('A quick note');
-      await settle();
-      expect(microphone.asked()).toBe(0);
-      back();
-
-      activation.isActive = true;
-      tap();
-      await title('Recording');
-      expect(microphone.asked()).toBe(1);
-    });
-
-    it('does not open it when Back returns to a view with the sheet up, a moment after a tap', async () => {
-      // The other view's sheet is gone; this one arrives open, with the tap that
-      // led here still counted as fresh.
-      activation.isActive = true;
-      mount({ open: true });
-      await title('A quick note');
-      await settle();
-      expect(microphone.asked()).toBe(0);
-    });
-
-    it('does not open it when the browser moves forward to it, a moment after a tap', async () => {
-      activation.isActive = true;
-      const { tap, back } = mount();
-      // As the layer store does it: opened from inside the browser's own event.
-      const onMove = () => tap();
-      window.addEventListener('popstate', onMove);
-      try {
-        act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
-      } finally {
-        window.removeEventListener('popstate', onMove);
-      }
-      await title('A quick note');
-      await settle();
-      expect(microphone.asked()).toBe(0);
-      back();
-
-      // And a tap after that is a tap.
-      tap();
-      await title('Recording');
-      expect(microphone.asked()).toBe(1);
-    });
-  });
-
-  it('but the owner can ask from inside the sheet', async () => {
-    mount({ open: true });
-    await title('A quick note');
+  async function startsOnRecord(asked: number) {
     fireEvent.click(button('Record'));
     await title('Recording');
+    expect(microphone.asked()).toBe(asked);
+  }
+
+  it('when Forward brings the sheet back, straight after a tap and a Back', async () => {
+    const view = mount();
+    view.tap();
+    await title('Recording');
+    await view.back();
+    expect(microphone.released()).toBe(true);
+
+    await view.forward();
+    await waitsAtTheField(1);
+    // As often as they go back and forth.
+    await view.back();
+    await view.forward();
+    await waitsAtTheField(1);
+    await startsOnRecord(2);
+  });
+
+  it('when something else is tapped while Forward is still bringing it up', async () => {
+    const view = mount();
+    view.tap();
+    await title('Recording');
+    await view.back();
+
+    await travel(() => {
+      window.addEventListener('popstate', () => fireEvent.click(document.body), { once: true });
+      window.history.forward();
+    });
+    await waitsAtTheField(1);
+  });
+
+  it('when the page was reloaded with the sheet up', async () => {
+    const before = mount();
+    before.tap();
+    await title('Recording');
+    // Everything of the page goes but the browser's history, which still says
+    // that the sheet was open.
+    before.unmount();
+    expect(microphone.released()).toBe(true);
+    expect(window.history.state).toEqual({ layers: ['pulse'] });
+    install();
+
+    mount({ open: true });
+    await waitsAtTheField();
+    await startsOnRecord(1);
+  });
+
+  it('when Back returns to a view that had its sheet up', async () => {
+    // The sheet that was tapped open went with its view. This one arrives open.
+    const view = mount({ open: true });
+    await waitsAtTheField();
+
+    // And a tap after that is a tap.
+    await view.back();
+    view.tap();
+    await title('Recording');
     expect(microphone.asked()).toBe(1);
+  });
+
+  it('when it is opened by anything that is not a tap', async () => {
+    mount();
+    act(() => openLayer('pulse'));
+    await waitsAtTheField();
+  });
+
+  it('when the tap came before the last closing had landed, so that it opened in the browser\'s time', async () => {
+    const view = mount({ open: true });
+    await title('A quick note');
+    await travel(() => {
+      act(() => closeLayer('pulse'));
+      view.tap();
+    });
+    await waitsAtTheField();
+  });
+
+  it('and one tap is one recording, however it is closed', async () => {
+    const view = mount();
+    view.tap();
+    await title('Recording');
+    await view.hide();
+    await view.forward();
+    await waitsAtTheField(1);
   });
 });
 
@@ -574,8 +664,8 @@ describe('the page behind it', () => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
       expect(shell).toHaveBeenCalledTimes(1);
 
-      view.back();
-      await waitFor(() => expect(microphone.released()).toBe(true));
+      await view.hide();
+      expect(microphone.released()).toBe(true);
       fireEvent.keyDown(document.body, { key: 'p' });
       expect(shell).toHaveBeenCalledTimes(2);
     } finally {
@@ -622,7 +712,7 @@ describe('throwing it away takes a decision', () => {
 
 describe('closing never destroys anything', () => {
   type View = Awaited<ReturnType<typeof record>>;
-  const ways: [string, (view: View) => void][] = [
+  const ways: [string, (view: View) => Promise<void> | void][] = [
     [
       'its own control',
       (view) => {
@@ -630,7 +720,7 @@ describe('closing never destroys anything', () => {
         expect(mask).toHaveClass('lk-away');
         fireEvent.click(cross);
         expect(view.onClose).toHaveBeenCalledTimes(1);
-        view.back();
+        return view.hide();
       },
     ],
     [
@@ -638,7 +728,7 @@ describe('closing never destroys anything', () => {
       (view) => {
         fireEvent.keyDown(button('Stop recording'), { key: 'Escape' });
         expect(view.onClose).toHaveBeenCalledTimes(1);
-        view.back();
+        return view.hide();
       },
     ],
     ['Back', (view) => view.back()],
@@ -648,7 +738,7 @@ describe('closing never destroys anything', () => {
   it.each(ways)('a recording is stopped and kept by %s', async (_case, close) => {
     const view = await record();
     microphone.recorder().lastPiece = [4];
-    close(view);
+    await close(view);
 
     expect(microphone.released()).toBe(true);
     await waitFor(async () => {
@@ -664,7 +754,7 @@ describe('closing never destroys anything', () => {
     view.tap();
     await title('Opening the microphone');
     await waitFor(() => expect(microphone.asked()).toBe(1));
-    view.back();
+    await view.back();
     prompt.allow();
     await waitFor(() => expect(microphone.streams).toHaveLength(1));
     await waitFor(() => expect(microphone.released()).toBe(true));
@@ -674,7 +764,7 @@ describe('closing never destroys anything', () => {
   it('a sheet closed before it had even asked never asks', async () => {
     const view = mount();
     view.tap();
-    view.back();
+    await view.hide();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
@@ -685,7 +775,7 @@ describe('closing never destroys anything', () => {
     const view = mount({ open: true });
     await title('A quick note');
     typeNote('the ferry left');
-    view.back();
+    await view.back();
     await waitFor(async () => expect(await listPendingCaptures()).toHaveLength(1));
     const [{ id }] = await listPendingCaptures();
 
@@ -742,7 +832,7 @@ describe('closing never destroys anything', () => {
     typeNote('the ferry left early');
     fireEvent.click(button('Save'));
     // Closed before the answer. Neither the draft nor the note is going to land.
-    view.back();
+    await view.hide();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 40));
     });
@@ -770,7 +860,7 @@ describe('closing never destroys anything', () => {
     await title('A quick note');
     typeNote('the ferry left early');
     fireEvent.click(button('Save'));
-    view.back();
+    await view.hide();
     await waitFor(() => expect(view.onSaved).toHaveBeenCalledTimes(1));
 
     view.tap();
@@ -800,7 +890,7 @@ describe('closing never destroys anything', () => {
     expect(await getPulses()).toHaveLength(1);
 
     // Once. It is not offered to the next one as well.
-    page.back();
+    await page.back();
     page.tap();
     await title('Recording');
     fireEvent.click(button('Cancel'));
@@ -811,7 +901,7 @@ describe('closing never destroys anything', () => {
     await title('A quick note');
     typeNote('the ferry left early');
     fireEvent.click(button('Save'));
-    view.back();
+    await view.hide();
     await waitFor(() => expect(view.onSaved).toHaveBeenCalledTimes(1));
     await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
 
@@ -830,7 +920,7 @@ describe('closing never destroys anything', () => {
     act(() => setVisible(true));
     typeNote('');
     await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
-    view.back();
+    await view.back();
   });
 
   it('restored words can be thrown away, in two taps', async () => {
@@ -900,7 +990,7 @@ describe('what is waiting', () => {
     const view = await recorded();
     fireEvent.click(button('Keep for later'));
     expect(view.onClose).toHaveBeenCalledTimes(1);
-    view.back();
+    await view.hide();
     // The second recording does not touch the first.
     view.tap();
     await title('Recording');
@@ -953,7 +1043,7 @@ describe('what is waiting', () => {
   it('finishes a recording that has words beside it, sound and all', async () => {
     const view = await recorded();
     typeNote('the ferry');
-    view.back();
+    await view.back();
     await waitFor(async () => expect((await listPendingCaptures())[0].text).toBe('the ferry'));
 
     view.tap();
@@ -1052,7 +1142,7 @@ describe('a recogniser the owner switched on', () => {
     FakeRecogniser.made = [];
     const second = await record();
     const next = await listening();
-    second.back();
+    await second.hide();
     await waitFor(() => expect(next.stopped).toBe(1));
     // What it says after that is kept with the recording, for next time.
     next.settle(['the ferry left early']);

@@ -10,19 +10,20 @@
  * stops, and the keyboard is one tap away throughout. Opened any other way — a
  * reload that kept the owner's place, the browser's Back or Forward — it waits
  * at the field, because nobody asked for a microphone. It has to have been on
- * the page, closed, to know the difference: mount it with the view and open it,
- * rather than mounting it open.
+ * the page, closed, to have seen the tap: mount it with the view, and open the
+ * layer `pulse` from the click itself.
  *
  * The sheet draws. `capture.ts` does the work and `machine.ts` says what may
  * happen next; nothing here decides either.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
 import { Icon } from '../components/lake/icons';
 import { Sheet } from '../components/lake/Sheet';
 import { deviceTimeZone, timeLabel } from '../lib/calendar';
+import { isLayerOpen, subscribeLayers } from '../lib/layers';
 import { createCapture } from './capture';
 import { ClipPlayer } from './ClipPlayer';
 import type { PulseSheetProps } from './contract';
@@ -34,49 +35,45 @@ import { clock } from './time';
 import { TwoTap } from './TwoTap';
 import './capture.css';
 
+/** What the shell opens this sheet as. */
+const LAYER = 'pulse';
+
 /**
- * Whether the owner's own tap is what is opening the sheet.
+ * Whether the owner's own tap is what opened the sheet.
  *
- * Open layers are kept in the browser's history, so a reload, a Back or a
- * Forward can bring the sheet up with nobody having touched a microphone. Two
- * of those can be told for certain and are asked first: a sheet that arrives
- * already open was brought by the page it came with, and one that opens while
- * the browser is moving through its history was brought by that.
+ * A microphone is opened because somebody tapped one and for no other reason,
+ * so this goes by what caused the opening and never by how lately anything was
+ * touched. The layer store tells its listeners from inside whatever opened the
+ * layer: for a tap, while the browser is still handling the click; for Forward,
+ * while it is handling a `popstate`. `window.event` is the event being handled
+ * at that moment, so it is the answer, and nothing here depends on whether a
+ * timer, a render or an effect happens to come first.
  *
- * Only then is the browser asked whether a tap is still fresh. On its own that
- * is not enough, because it stays fresh for seconds: a tap on anything at all,
- * and then Back, would have opened the microphone.
+ * What was not seen to be a tap is not one. A reload with the sheet up and a
+ * view come back to with its sheet still open were opened by nobody here, and
+ * an opening the store had to put off until the last one had closed is made in
+ * the browser's event and not in the owner's. Record is one tap away in all of
+ * them.
  */
-function useOpenedByTap(open: boolean): () => boolean {
-  const wasClosedHere = useRef(false);
-  const inHistoryMove = useRef(false);
+function useOpenedByTap(): () => boolean {
+  const byTap = useRef(false);
 
-  useEffect(() => {
-    if (!open) wasClosedHere.current = true;
-  }, [open]);
-
-  useEffect(() => {
-    let timer = 0;
-    const onMove = () => {
-      inHistoryMove.current = true;
-      window.clearTimeout(timer);
-      // Everything the move opens, it opens in this same turn.
-      timer = window.setTimeout(() => {
-        inHistoryMove.current = false;
-      }, 0);
-    };
-    // Capturing, so as to know before whoever opens the sheet on this event.
-    window.addEventListener('popstate', onMove, true);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('popstate', onMove, true);
-    };
+  // A layout effect, so that it is listening before there is a microphone on
+  // the screen to tap.
+  useLayoutEffect(() => {
+    let wasOpen = isLayerOpen(LAYER);
+    return subscribeLayers(() => {
+      const isOpen = isLayerOpen(LAYER);
+      if (isOpen !== wasOpen) byTap.current = isOpen && window.event?.type === 'click';
+      wasOpen = isOpen;
+    });
   }, []);
 
   return useCallback(() => {
-    if (!wasClosedHere.current || inHistoryMove.current) return false;
-    const activation: UserActivation | undefined = navigator.userActivation;
-    return activation === undefined || activation.isActive;
+    // Asked for once is asked for once.
+    const asked = byTap.current;
+    byTap.current = false;
+    return asked;
   }, []);
 }
 
@@ -92,7 +89,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
   const field = useRef<HTMLTextAreaElement>(null);
   /** Whatever the owner would press next in the current phase. */
   const next = useRef<HTMLButtonElement>(null);
-  const openedByTap = useOpenedByTap(open);
+  const openedByTap = useOpenedByTap();
 
   // Whoever closes the sheet — its own controls, Back, or the shell — it closes
   // here, so there is one place unfinished work is put away and one place the
