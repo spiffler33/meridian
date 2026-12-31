@@ -25,7 +25,7 @@ import { createCapture } from './capture';
 import { ClipPlayer } from './ClipPlayer';
 import type { PulseSheetProps } from './contract';
 import { leadsToKept, linesFor, titleFor } from './copy';
-import { canRecord, canSave, isBlank, showsRecorder } from './machine';
+import { canSave, isBlank, offersRecording, showsRecorder } from './machine';
 import { Suggestions } from './Suggestions';
 import { clock } from './time';
 import { TwoTap } from './TwoTap';
@@ -67,6 +67,18 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
     capture.open({ tapped: openedByTap(wasClosedHere.current) });
     return () => capture.close();
   }, [open, capture]);
+
+  // The shell's single-letter shortcuts belong to the views, and the views are
+  // behind this. Without it a stray key on a laptop leaves the page in the
+  // middle of a sentence. Escape is let through: closing is what it is for.
+  useEffect(() => {
+    if (!open) return;
+    const contain = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') event.stopPropagation();
+    };
+    document.addEventListener('keydown', contain);
+    return () => document.removeEventListener('keydown', contain);
+  }, [open]);
 
   /*
    * Focus follows the phase, because the control that ends one is gone in the
@@ -111,8 +123,10 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
   };
 
   const lines = (
-    // One region, there in every phase, so a change in it is read out.
+    // One region, there in every phase, so a change in it is read out. The
+    // title is repeated in it, unseen, because a heading changing is silent.
     <div role="status">
+      <span className="pc-hidden">{titleFor(state)}.</span>
       {(phase === 'saved' && state.note !== null
         ? [`${timeLabel(state.note.at, deviceTimeZone())} · on this device`]
         : linesFor(state)
@@ -134,7 +148,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
     <div className="pc-recorder">
       {phase === 'asking' ? (
         <span className="pc-round pc-round-idle" aria-hidden="true">
-          <Icon name="mic" size="max(26px, 7cqw)" />
+          <Icon name="mic" />
         </span>
       ) : (
         <>
@@ -147,7 +161,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
             disabled={phase !== 'recording'}
             onClick={capture.stop}
           >
-            <Icon name="square" size="max(24px, 6.2cqw)" />
+            <Icon name="square" />
           </button>
         </>
       )}
@@ -209,7 +223,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
         </button>
       ) : null}
       <div className="pc-row pc-foot">
-        {canRecord(state) ? (
+        {offersRecording(state) ? (
           <button ref={next} type="button" className="lk-option pc-act" onClick={capture.record}>
             <Icon name="mic" size="1.35em" />
             Record

@@ -8,7 +8,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { canRecord, canSave, INITIAL, isListening, isWriting, reduce, showsRecorder } from './machine';
+import {
+  canRecord,
+  canSave,
+  INITIAL,
+  isListening,
+  isWriting,
+  offersRecording,
+  reduce,
+  showsRecorder,
+} from './machine';
 import type { CaptureEvent, CaptureState } from './machine';
 
 const A = { id: 'capture-a', at: '2027-01-12T06:15:00.000Z' };
@@ -88,6 +97,13 @@ describe('recording', () => {
       expect(isWriting(state)).toBe(true);
       expect(canRecord(state)).toBe(true);
     }
+  });
+
+  it('offers the microphone again where that could end differently, and not where it could not', () => {
+    const after = (reason: 'blocked' | 'dismissed' | 'busy' | 'unsupported' | 'insecure' | 'full') =>
+      offersRecording(run(ask, { type: 'refused', id: A.id, reason }));
+    expect([after('blocked'), after('dismissed'), after('busy')]).toEqual([true, true, true]);
+    expect([after('unsupported'), after('insecure'), after('full')]).toEqual([false, false, false]);
   });
 
   it('reports an empty clip as nothing, and keeps nothing', () => {

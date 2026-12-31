@@ -52,10 +52,15 @@ export function inOrder(areas: readonly Area[]): Area[] {
  */
 const HALF_A_YEAR = 183;
 
-/** `4 January`, with the year only where the day and month alone could mean another one. */
+/**
+ * `4 January`, with the year only where the day and month alone could mean
+ * another one. The spaces inside it do not break: a line may end before a date
+ * and never in the middle of one.
+ */
 export function dateWords(day: string, today: string): string {
   const far = Math.abs(daysBetween(today, day)) > HALF_A_YEAR;
-  return formatDay(day, { day: 'numeric', month: 'long', ...(far ? { year: 'numeric' } : {}) });
+  const words = formatDay(day, { day: 'numeric', month: 'long', ...(far ? { year: 'numeric' } : {}) });
+  return words.split(' ').join('\u00a0');
 }
 
 /** The same day the way a person would say it from here: `today`, `tomorrow`, `Monday`, `4 January`. */
@@ -115,9 +120,11 @@ function onDaysWords(days: readonly number[] | undefined): string {
   return ` on ${listWords(sorted.map(day => WEEKDAYS[day - 1]))}`;
 }
 
-/** `19:00 to 22:00 on weekdays`. */
+/** `19:00 to 22:00 on weekdays`, `all day at weekends`. */
 export function windowWords(window: DayWindow): string {
-  return `${timeWords(window.startMin)} to ${timeWords(window.endMin)}${onDaysWords(window.days)}`;
+  const allDay = window.startMin === 0 && window.endMin === MINUTES_IN_DAY;
+  const times = allDay ? 'all day' : `${timeWords(window.startMin)} to ${timeWords(window.endMin)}`;
+  return `${times}${onDaysWords(window.days)}`;
 }
 
 // ============================================================================

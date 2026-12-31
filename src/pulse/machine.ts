@@ -164,6 +164,17 @@ export function canRecord(state: CaptureState): boolean {
   return state.phase === 'ready' && state.clip === null && isBlank(state.text);
 }
 
+/**
+ * The last answer was not about this attempt but about this browser, or about
+ * what is already waiting, and asking again would only repeat it.
+ */
+const NOT_WORTH_ASKING: readonly Notice[] = ['insecure', 'unsupported', 'full'];
+
+/** Whether to put the microphone in front of the owner. */
+export function offersRecording(state: CaptureState): boolean {
+  return canRecord(state) && (state.notice === null || !NOT_WORTH_ASKING.includes(state.notice));
+}
+
 export function canSave(state: CaptureState): boolean {
   return isWriting(state) && state.capture !== null && !isBlank(state.text);
 }

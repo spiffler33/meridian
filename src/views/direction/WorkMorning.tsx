@@ -17,7 +17,7 @@ import { Editor, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
 import type { WindowText } from './WindowFields';
 import { WindowFields, readWindow, windowText } from './WindowFields';
-import { windowWords } from './words';
+import { sentence, windowWords } from './words';
 
 /** What `morningPart` holds for the whole morning in one. */
 const WHOLE = 'all';
@@ -237,7 +237,7 @@ export function WorkMorning() {
       )}
       {lens !== null && !open ? (
         <div className={lens.enabled ? undefined : 'lkd-off'}>
-          <p className="lkd-name">{windowWords(lens.window)}</p>
+          <p className="lkd-name">{sentence(windowWords(lens.window))}</p>
           {asking ? (
             <ThisMorning lens={lens} morning={asking} />
           ) : lens.parts.length > 0 ? (

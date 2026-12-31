@@ -19,6 +19,7 @@ import {
 } from '../services/data';
 import { clearToken, getDeviceId, getToken, requestPersistence, setMeta, setToken } from '../lib/db';
 import { Section } from '../components/Section';
+import { CaptureSettings } from '../pulse/CaptureSettings';
 import { NewslettersSettings } from '../components/NewslettersSettings';
 import { CalendarSettings } from '../components/CalendarSettings';
 import { GITHUB_OWNER, GITHUB_REPO, isJournalDeviceId, listJournal, verifyAccess } from '../lib/github';
@@ -135,6 +136,11 @@ const AI_TONES: { value: AiTone; label: string; description: string }[] = [
  * place you go. A shortcut list that is wrong is worse than none.
  */
 const SHORTCUTS: { key: string; meaning: string }[] = [
+  { key: 'n', meaning: 'now — the lake, and today under it.' },
+  {
+    key: 'd',
+    meaning: 'direction — what the lights go by: areas, contexts, the work morning.',
+  },
   {
     key: 't',
     meaning:
@@ -153,9 +159,9 @@ const SHORTCUTS: { key: string; meaning: string }[] = [
   },
   { key: 'r', meaning: 'read — the reading pane.' },
   { key: 's', meaning: 'settings — you are here.' },
-  { key: '0', meaning: 'today.' },
-  { key: '←', meaning: 'previous day.' },
-  { key: '→', meaning: 'next day.' },
+  { key: '0', meaning: 'back to now, today.' },
+  { key: '←', meaning: 'previous day — in habits and year.' },
+  { key: '→', meaning: 'next day — in habits and year.' },
   {
     key: 'w',
     meaning:
@@ -859,6 +865,14 @@ export function SettingsView() {
             : 'pulses are read by the coder in the background. nothing to press.'}
         </div>
       </Section>
+
+      {/*
+        Capture's own settings: whether the browser's speech recogniser may be
+        used at all (off unless the owner turns it on, and described for what
+        it is), and what recordings are kept on this device. It draws its own
+        section; this page only gives it a place.
+      */}
+      <CaptureSettings />
 
       <Section label="nutrition">
         <div className="text-xs text-text-muted leading-relaxed">

@@ -17,6 +17,7 @@ import { dayKey, timeLabel } from '../lib/calendar';
 import { formatShortDate, getToday } from '../utils/dates';
 import { announceCaptureChanged } from './changes';
 import { ClipPlayer } from './ClipPlayer';
+import { WORDS_DELAY_MS } from './limits';
 import { LineEditor } from './LineEditor';
 import { isBlank } from './machine';
 import { discard, keepWords, loadSound, settle } from './pending';
@@ -24,9 +25,6 @@ import type { PendingCapture } from './pending';
 import { saveNote } from './save';
 import { TwoTap } from './TwoTap';
 import './capture.css';
-
-/** How long after the last keystroke the words are written down, as in the sheet. */
-const WORDS_DELAY_MS = 300;
 
 /** `14:05` today, `11 Jan 14:05` on any other day. */
 function whenLabel(at: string, timeZone: string): string {

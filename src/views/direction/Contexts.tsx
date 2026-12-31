@@ -77,6 +77,7 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
       ? `still true as of ${nearDayWords(dayKey(context.affirmedAtMs, timeZone), localDay)}`
       : null;
   const facts = [
+    since,
     context.strength === 'commitment' ? 'fixed' : null,
     context.pinned ? 'pinned' : null,
     context.heading ? `shown as “${context.heading}”` : null,
@@ -85,10 +86,7 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
   return (
     <li>
       <p className="lkd-name">{context.label}</p>
-      <p className="lk-small lkd-dates">
-        {sentence(spanWords(context, localDay))}
-        {since === null ? null : <span className="lkd-plain"> · {since}</span>}
-      </p>
+      <p className="lk-small lkd-dates">{sentence(spanWords(context, localDay))}</p>
       <p className="lk-small">
         {sentence(effectWords(context.effect, context.areas.length > 0))}{' '}
         {context.areas.length > 0 ? <AreaNames areas={context.areas} /> : null}
@@ -207,9 +205,11 @@ function Fading() {
   const { open, show, hide, opener } = useInlineEditor();
   if (open) return <FadeEditor onDone={hide} />;
   return (
-    <p className="lk-small lkd-fading">
-      An open-ended context fades after {daysWords(snapshot.profile.preferences.openContextFadeDays)}, unless you say it
-      is still true.{' '}
+    <div className="lkd-said">
+      <p className="lk-small">
+        An open-ended context fades after {daysWords(snapshot.profile.preferences.openContextFadeDays)}, unless you say
+        it is still true.
+      </p>
       <button
         ref={opener}
         type="button"
@@ -219,7 +219,7 @@ function Fading() {
       >
         Change
       </button>
-    </p>
+    </div>
   );
 }
 

@@ -67,8 +67,8 @@ export function linesFor(state: CaptureState): string[] {
   }
   const lines: string[] = [];
   if (state.notice !== null) lines.push(NOTICE_TEXT[state.notice]);
-  if (state.clip !== null) {
-    if (state.notice === null) lines.push('Kept on this device.');
+  if (state.clip !== null && state.notice === null) lines.push('Kept on this device.');
+  if (state.clip !== null || state.heardBy !== null) {
     const words = wordsLine(state);
     if (words !== null) lines.push(words);
   }

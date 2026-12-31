@@ -82,11 +82,42 @@ describe('the caption', () => {
     expect(view({ ...undone, calendar: calendar() }).caption).toBe('Seed list done');
   });
 
-  it('says "now" of an anchor less than a minute away', () => {
+  it('counts the last minute as a minute', () => {
     const gym = event('Gym', '2027-01-12 16:00', '2027-01-12 17:00', ['health']);
     const shown = view({ commitments: [item], lastCommand: command, calendar: calendar([gym]) }, '2027-01-12 15:59:20');
-    expect(shown.caption).toBe('Seed list done · Gym now');
-    expect(shown.pill.text).toBe('Gym · now');
+    expect(shown.caption).toBe('Seed list done · Gym in 1m');
+  });
+});
+
+describe('the last minute before an anchor', () => {
+  const gym = event('Gym', '2027-01-12 16:00', '2027-01-12 17:00', ['health']);
+
+  // "now" is only ever said once the clock beside it says 16:00.
+  it.each([
+    ['15:58:59', 'in 2m', 'in 2 minutes', false],
+    ['15:59:00', 'in 1m', 'in 1 minute', false],
+    ['15:59:30', 'in 1m', 'in 1 minute', false],
+    ['15:59:59', 'in 1m', 'in 1 minute', false],
+    ['16:00:00', 'now', 'now', true],
+  ])('at %s reads "%s" on the pill, on the row and aloud', (time, label, spoken, ongoing) => {
+    const shown = view({ calendar: calendar([gym]) }, `2027-01-12 ${time}`);
+    expect(shown.pill).toEqual({
+      time: '16:00',
+      text: `Gym · ${label}`,
+      ariaLabel: `16:00 Gym, ${spoken}. Expand Field Journal`,
+    });
+    expect(shown.agenda).toHaveLength(1);
+    expect(shown.agenda[0]).toMatchObject({ isNext: true, ongoing, interval: ongoing ? 'Now' : `In ${label.slice(3)}` });
+    // The sky turns at the same instant the water does.
+    expect(shown.headline).toBe(ongoing ? 'Gym' : 'Open until 16:00');
+  });
+
+  it('is looked at again exactly when the anchor starts, even if that is not on a whole minute', () => {
+    const next = (time: string, start = '16:00') =>
+      project(input(`2027-01-12 ${time}`, { calendar: calendar([event('Gym', `2027-01-12 ${start}`, '2027-01-12 17:00')]) })).reevaluateAtMs;
+    for (const time of ['15:59:00', '15:59:30', '15:59:59']) expect(next(time)).toBe(sgt('2027-01-12 16:00'));
+    expect(next('16:00:00')).toBe(sgt('2027-01-12 16:01'));
+    expect(next('16:00:00', '16:00:20')).toBe(sgt('2027-01-12 16:00:20'));
   });
 });
 
