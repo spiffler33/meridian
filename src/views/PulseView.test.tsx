@@ -581,6 +581,37 @@ describe('correcting a line', () => {
     await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
   });
 
+  it('leaves the page where it is for an older line, and follows the next new one', async () => {
+    const { editor } = await withLine();
+    // Something said since, so the one being corrected is not at the foot.
+    const box = screen.getByLabelText('capture a pulse');
+    fireEvent.change(box, { target: { value: 'the tide is out' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await screen.findByText('the tide is out');
+    await waitFor(() => expect(codedTimes('the tide is out')).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    fireEvent.change(editor, { target: { value: RIGHT } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByLabelText(/^correct the pulse at/)).toBeNull());
+    await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(scrolled).not.toHaveBeenCalled();
+
+    // Everyone looking again and finding nothing new is not a reason either.
+    announceCaptureChanged();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(scrolled).not.toHaveBeenCalled();
+
+    fireEvent.change(box, { target: { value: 'and turning' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await screen.findByText('and turning');
+    expect(scrolled).toHaveBeenCalled();
+    scrolled.mockRestore();
+    await waitFor(() => expect(codedTimes('and turning')).toBe(1));
+  });
+
   it('leaves the line exactly as it was on escape', async () => {
     const { id, editor } = await withLine();
     fireEvent.change(editor, { target: { value: RIGHT } });
