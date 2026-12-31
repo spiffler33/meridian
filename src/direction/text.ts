@@ -87,22 +87,24 @@ export function dateLabel(day: string): string {
  *
  * Rounded up, so that for the whole of 14:15 a 16:00 event is 1h 45m away —
  * the difference between the two times on the screen — and the number moves
- * exactly when the minute does.
+ * exactly when the minute does. It is zero only once the instant has come: for
+ * the whole of 15:59 a 16:00 event is a minute away, because "now" beside a
+ * clock that says 15:59 reads as one of the two being wrong.
  */
 function minutesUntil(nowMs: number, atMs: number): number {
-  return Math.ceil((atMs - nowMs) / MINUTE_MS);
+  return Math.max(0, Math.ceil((atMs - nowMs) / MINUTE_MS));
 }
 
-/** `now`, `in 45m`, `in 1h 45m`, `in 2h`. Never negative: what has begun is now. */
+/** `in 1m`, `in 45m`, `in 1h 45m`, `in 2h`, and `now` from the moment it begins. */
 export function intervalLabel(nowMs: number, atMs: number): string {
-  if (atMs - nowMs < MINUTE_MS) return 'now';
-  return `in ${compactMinutes(minutesUntil(nowMs, atMs))}`;
+  const minutes = minutesUntil(nowMs, atMs);
+  return minutes === 0 ? 'now' : `in ${compactMinutes(minutes)}`;
 }
 
 /** The same interval, said aloud: `in 1 hour 45 minutes`. */
 export function intervalSpoken(nowMs: number, atMs: number): string {
-  if (atMs - nowMs < MINUTE_MS) return 'now';
-  return `in ${spokenMinutes(minutesUntil(nowMs, atMs))}`;
+  const minutes = minutesUntil(nowMs, atMs);
+  return minutes === 0 ? 'now' : `in ${spokenMinutes(minutes)}`;
 }
 
 /** `45m`, `1h 45m`, `2h`. */

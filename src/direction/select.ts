@@ -31,10 +31,10 @@ import {
 } from './commitments';
 import { headingOf, isEased } from './contexts';
 import type { ActiveContext } from './contexts';
-import { cadenceMetBy, compareGoals, countedToward, goalRef, inForce } from './goals';
+import { cadenceMetBy, compareGoals, countedToward, goalRef, inForce, isCounted } from './goals';
 import { roomMs } from './horizon';
 import { morningCoverage, standingStance } from './lights';
-import type { Moment } from './moment';
+import type { DatedReport, Moment } from './moment';
 import { labelOf } from './moment';
 import { inAreaOrder } from './normalise';
 import { joinFacts, shorten, titleOf } from './text';
@@ -142,14 +142,17 @@ function choiceBetween(a: Choice, b: Choice): Direction {
 }
 
 /**
- * Whether something due can still be done once a fixed context lets go.
+ * Whether something due can still be done once a fixed context lets go; or,
+ * for something to show up to, whether it is not until then.
  *
  * True as well when the question has no arithmetic — no estimate — or no
  * longer has a point, because the due time has already passed.
  */
 function fitsAfterwards(moment: Moment, held: ActiveContext, item: Commitment): boolean {
-  if (item.estimateMin === undefined || item.dueMs === undefined || item.dueMs <= moment.nowMs) return true;
-  return roomMs(releasedAt(moment, held), item.dueMs, moment.horizon.taken) >= needMs(item);
+  if (item.dueMs === undefined || item.dueMs <= moment.nowMs) return true;
+  const released = releasedAt(moment, held);
+  if (item.isEvent) return item.dueMs >= released;
+  return item.estimateMin === undefined || roomMs(released, item.dueMs, moment.horizon.taken) >= needMs(item);
 }
 
 /** When a context in force stops holding this stretch of today. */
@@ -299,9 +302,10 @@ function inProgress(moment: Moment): Direction | null {
 /**
  * A broad direction for time that is known to be open, or null to leave it so.
  *
- * Only what the owner put into words: a context's own heading first, then an
- * unmet commitment or wish, then a context that leans somewhere without saying
- * more. Which light is lowest is never asked.
+ * Only what the owner put into words: a context's own heading first, then a
+ * commitment or wish that is unmet or that something else they said points at,
+ * then a context that leans somewhere without saying more. Which light is
+ * lowest is never asked.
  */
 function steer(moment: Moment): Direction | null {
   if (!moment.horizon.reliable) return null;
@@ -314,12 +318,14 @@ function steer(moment: Moment): Direction | null {
   const goal = nextGoal(moment, leaning);
   if (goal !== undefined) {
     const { anchor } = moment.horizon;
+    // What pointed at it is part of the ground: the asking, or the leaning.
+    const because = askedFor(moment, goal.area)?.ref ?? leaning.find(active => active.areas.includes(goal.area))?.ref;
     return {
       kind: 'intention',
       title: goal.text.trim(),
       detail: anchor === undefined ? undefined : openUntil(moment, anchor.startMs),
       areas: [goal.area],
-      reasonRefs: anchor === undefined ? [goalRef(goal.id)] : [goalRef(goal.id), anchor.ref],
+      reasonRefs: [goalRef(goal.id), because, anchor?.ref].filter(ref => ref !== undefined),
     };
   }
 
@@ -338,17 +344,20 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
   // They said they are resting. For the rest of the day the app has nothing to add.
   if (moment.reports.some(report => report.stance === 'rest' && report.day === moment.today)) return undefined;
 
-  const asked = (goal: Goal) => standingStance(moment, goal.area).stance === 'need';
-  const leaned = (goal: Goal) => leaning.some(active => active.areas.includes(goal.area));
-  const rank = (goal: Goal) => [
-    asked(goal) ? 0 : 1,
-    leaned(goal) ? 0 : 1,
-    goal.window !== undefined ? 0 : 1,
-    goal.kind === 'commitment' ? 0 : 1,
+  /** What the owner has said that points at this goal now, most telling first. */
+  const pointers = (goal: Goal) => [
+    askedFor(moment, goal.area) !== undefined,
+    leaning.some(active => active.areas.includes(goal.area)),
+    goal.window !== undefined,
   ];
+  // A goal with a number speaks while the number is unmet. One without cannot
+  // be unmet, and would stand in the sky every open hour with no way to be
+  // done, so it speaks only when something else they said points at it.
+  const hasGround = (goal: Goal) => (isCounted(goal) ? !isMetForNow(moment, goal) : pointers(goal).includes(true));
+
   return moment.profile.goals
-    .filter(goal => maySuggest(moment, goal))
-    .map(goal => ({ goal, rank: rank(goal) }))
+    .filter(goal => maySuggest(moment, goal) && hasGround(goal))
+    .map(goal => ({ goal, rank: [...pointers(goal), goal.kind === 'commitment'].map(said => (said ? 0 : 1)) }))
     .sort((a, b) => {
       const at = a.rank.findIndex((value, index) => value !== b.rank[index]);
       return at === -1 ? compareGoals(a.goal, b.goal) : a.rank[at] - b.rank[at];
@@ -357,13 +366,20 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
 
 function maySuggest(moment: Moment, goal: Goal): boolean {
   if (goal.kind === 'limit' || !inForce(goal, moment.today)) return false;
-  if (isEased(moment.contexts, goal.area) || !areaIsAsking(moment, goal.area)) return false;
-  if (!rightTimeFor(moment, goal) || hasTimeAhead(moment, goal.area)) return false;
-  if (cadenceMetBy(moment, goal) !== null) return false;
-  // Once today is enough for today, however far the week has got. A goal with
-  // no number was met when something counted toward it at all this week.
-  const since = goal.cadence === undefined ? moment.week[0] : moment.today;
-  return goal.cadence?.per === 'day' || countedToward(moment, goal, since).length === 0;
+  if (isEased(moment.contexts, goal.area) || !hasRoomFor(moment, goal.area)) return false;
+  return rightTimeFor(moment, goal) && !hasTimeAhead(moment, goal.area);
+}
+
+/** Met, or for a weekly cadence begun today: once today is enough for today, however far the week has got. */
+function isMetForNow(moment: Moment, goal: Goal): boolean {
+  if (cadenceMetBy(moment, goal) !== null) return true;
+  return goal.cadence?.per === 'week' && countedToward(moment, goal, moment.today).length > 0;
+}
+
+/** The owner's standing request for attention to an area, if their latest word on it is one. */
+function askedFor(moment: Moment, area: Area): DatedReport | undefined {
+  const { stance, reports } = standingStance(moment, area);
+  return stance === 'need' && reports[0]?.stance === 'attention' ? reports[0] : undefined;
 }
 
 /**
@@ -371,10 +387,9 @@ function maySuggest(moment: Moment, goal: Goal): boolean {
  * "Enough" and "rest" do not. Neither does strain: the answer to "work is a
  * strain" is not more work, and the light already carries it.
  */
-function areaIsAsking(moment: Moment, area: Area): boolean {
-  const { stance, reports } = standingStance(moment, area);
-  if (stance === 'settled') return false;
-  return stance !== 'need' || reports[0]?.stance !== 'strain';
+function hasRoomFor(moment: Moment, area: Area): boolean {
+  const { stance } = standingStance(moment, area);
+  return stance === null || stance === 'eased' || askedFor(moment, area) !== undefined;
 }
 
 /**

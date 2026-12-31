@@ -1,10 +1,14 @@
 /**
- * Local days and times of day, as Direction handles them.
+ * Local days and times of day, as this screen's fields hold them.
  *
- * A local day is a label, `YYYY-MM-DD`, not an instant: nothing here turns one
- * into the other, and nothing here has a clock. Counting is done on the
- * calendar in UTC, where no day is ever 23 or 25 hours long, so a daylight
- * saving change between two dates cannot lose one of them.
+ * The rules of a day — where it starts in a zone, which weekday it is, what
+ * comes after it — belong to `direction/`, and are used from there. This is the
+ * edge: what a native input holds, whether it is a date at all, and how one is
+ * formatted.
+ *
+ * A local day is a label, `YYYY-MM-DD`, not an instant, and nothing here has a
+ * clock. Counting is done on the calendar in UTC, where no day is ever 23 or 25
+ * hours long, so a clock change between two dates cannot lose one of them.
  */
 
 const UTC_DAY_MS = 86_400_000;
@@ -25,18 +29,6 @@ export function isDay(value: string): boolean {
 /** How many dates `to` is after `from`. Negative when it is before; NaN when either is not a date. */
 export function daysBetween(from: string, to: string): number {
   return dayIndex(to) - dayIndex(from);
-}
-
-export function addDaysTo(day: string, count: number): string {
-  const index = dayIndex(day);
-  if (!Number.isFinite(index)) return day;
-  return new Date((index + count) * UTC_DAY_MS).toISOString().slice(0, 10);
-}
-
-/** ISO weekday: 1 = Monday … 7 = Sunday. */
-export function weekdayOf(day: string): number {
-  // 1970-01-01, index 0, was a Thursday.
-  return ((((dayIndex(day) + 3) % 7) + 7) % 7) + 1;
 }
 
 export function yearOf(day: string): number {

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { SEEDS } from './dev/seeds';
-import { button, fill, forgetLayers, sheetGone, showDirection, tap, turn } from './testing';
+import { button, fill, forgetLayers, sheetGone, showDirection, tap, turn, wordsOf } from './testing';
 
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
@@ -59,7 +59,7 @@ describe('the preview', () => {
     await preview(TEXT);
 
     const [changes, ignored] = sheet().getAllByRole('list');
-    expect(within(changes).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    expect(within(changes).getAllByRole('listitem').map(wordsOf)).toEqual([
       // `health` is in the file and says what is already true, so it is not here.
       'Area name, BuildBuild →  becomes Workshop',
       'Open-ended contexts fade after7 days →  becomes 10 days',
@@ -168,7 +168,7 @@ describe('applying it', () => {
     await tap(button('Undo the import'));
 
     expect((await now()).profile).toEqual(before.profile);
-    expect(section().getByRole('status')).toHaveTextContent('Undone. Everything is as it was before the import.');
+    expect(section().getByRole('status')).toHaveTextContent('The import is undone. Anything you changed after it stays as you left it.');
     expect(screen.queryByRole('button', { name: 'Undo the import' })).toBeNull();
     expect(gateway.fake.writes()).toEqual(['applyImport', 'undoImport']);
   });

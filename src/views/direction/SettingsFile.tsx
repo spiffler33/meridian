@@ -228,28 +228,27 @@ function handToBrowser(json: string, name: string): void {
 export function SettingsFile() {
   const { gateway, snapshot } = useDirection();
   const importing = useLayer('sheet:direction:import');
-  const { failed, run } = useWrite();
+  const exporting = useWrite();
+  const undoing = useWrite();
   const [said, setSaid] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [spent, setSpent] = useState(false);
 
-  const exportFile = async () => {
-    setProblem(null);
-    setSaid(null);
+  const exportFile = () => {
     const name = `meridian-settings-${snapshot.localDay}.json`;
-    try {
+    setSaid(null);
+    void exporting.run(async () => {
       handToBrowser(await gateway.exportSettings(), name);
       setSaid(`Handed to the browser as ${name}.`);
-    } catch {
-      setProblem('The file could not be made. Try again.');
-    }
+    });
   };
 
   const undo = () => {
-    setProblem(null);
-    void run(async () => {
+    setSaid(null);
+    void undoing.run(async () => {
       const undone = await gateway.undoImport();
-      if (undone) setSaid('Undone. Everything is as it was before the import.');
-      else setProblem('That import can no longer be undone: something it touched has changed since.');
+      setSpent(!undone);
+      // True whether all of it went back or something had been changed since.
+      if (undone) setSaid('The import is undone. Anything you changed after it stays as you left it.');
     });
   };
 
@@ -263,7 +262,7 @@ export function SettingsFile() {
         <button type="button" className="lk-link" onClick={importing.show}>
           Import settings
         </button>
-        <button type="button" className="lk-link" onClick={() => void exportFile()}>
+        <button type="button" className="lk-link" onClick={exportFile}>
           Export settings
         </button>
         {snapshot.canUndoImport ? (
@@ -272,9 +271,12 @@ export function SettingsFile() {
           </button>
         ) : null}
       </div>
-      {said === null ? null : <Outcome>{said}</Outcome>}
-      {problem === null ? null : <Problem>{problem}</Problem>}
-      {failed ? <Problem>It was not undone. Nothing has changed; try again.</Problem> : null}
+      <Outcome>{said}</Outcome>
+      {exporting.failed ? <Problem>The file could not be made. Try again.</Problem> : null}
+      {undoing.failed ? <Problem>It was not undone. Nothing has changed; try again.</Problem> : null}
+      {spent ? (
+        <Problem>That import can no longer be undone: something it touched has changed since.</Problem>
+      ) : null}
 
       <Sheet
         open={importing.open}
@@ -286,7 +288,7 @@ export function SettingsFile() {
         <ImportFlow
           onCancel={importing.hide}
           onApplied={scope => {
-            setProblem(null);
+            setSpent(false);
             setSaid(scope === 'device' ? 'Imported, on this device only.' : 'Imported, into your journal.');
             importing.hide();
           }}

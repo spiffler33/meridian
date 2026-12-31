@@ -76,7 +76,19 @@ export function presentNow(
       };
     }),
     action,
+    earlierUndo: earlierUndoOf(projection),
   };
+}
+
+/**
+ * The undo that stays once the next priority has taken the check's place.
+ * Offered only then: while the check itself is the undo, there is one way to
+ * take the thing back and it is beside the headline.
+ */
+function earlierUndoOf({ direction, undo }: NowProjection): NowViewModel['earlierUndo'] {
+  if (direction.actionRef === undefined || undo === null) return null;
+  const title = titleOf(undo);
+  return { label: `Undo ${shorten(title, DONE_TITLE_MAX)}`, ariaLabel: `Undo ${title}` };
 }
 
 function isAhead(anchor: Anchor, nowMs: number): boolean {

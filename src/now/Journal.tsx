@@ -7,7 +7,7 @@
  * its whole title, and that is all it can do.
  */
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { Icon } from '../components/lake/icons';
 import type { IconName } from '../components/lake/icons';
@@ -97,7 +97,8 @@ export const Journal = memo(function Journal({
   pageRef,
   foldRef,
 }: JournalProps) {
-  const { action, agenda, allDay, calendarNote, choices, ready } = view;
+  const { action, agenda, allDay, calendarNote, choices, earlierUndo, ready } = view;
+  const check = useRef<HTMLButtonElement>(null);
 
   // Whether there is more below the last line on screen. Kept on the element
   // rather than in state: it changes with every scroll, and nothing in the
@@ -120,14 +121,19 @@ export const Journal = memo(function Journal({
       page.removeEventListener('scroll', mark);
       sizes.disconnect();
     };
-  }, [pageRef, agenda.length, choices.length, ready]);
+  }, [pageRef, agenda.length, choices.length, earlierUndo, ready]);
 
   return (
     <section ref={paperRef} id={id} className="now-paper" aria-label="Field Journal" inert={!open}>
-      <button ref={foldRef} type="button" className="now-fold" onClick={onFold}>
+      <button
+        ref={foldRef}
+        type="button"
+        className="now-fold"
+        aria-label={`${ready ? `${view.dateLabel}. ` : ''}Collapse Field Journal and return to Lakeside`}
+        onClick={onFold}
+      >
         <span className="now-kicker now-date">{ready ? view.dateLabel : ''}</span>
         <span className="now-fold-text">
-          <span className="now-sr">Collapse Field Journal and return to </span>
           Lakeside
           <Icon name="chevron-down" />
         </span>
@@ -144,11 +150,36 @@ export const Journal = memo(function Journal({
                 {view.caption ? <span className="now-caption">{view.caption}</span> : null}
               </div>
               {action ? (
-                <button type="button" className="now-act" aria-label={action.ariaLabel} onClick={() => commands.act()}>
+                <button
+                  ref={check}
+                  type="button"
+                  className="now-act"
+                  aria-label={action.ariaLabel}
+                  onClick={() => commands.act()}
+                >
                   <Icon name={action.kind === 'complete' ? 'check' : 'undo-2'} />
                 </button>
               ) : null}
             </div>
+
+            {/* The last thing done, once the next has taken its place in the
+                sky. It belongs with the heading rather than with the day. */}
+            {earlierUndo ? (
+              <div className="now-earlier">
+                <button
+                  type="button"
+                  aria-label={earlierUndo.ariaLabel}
+                  onClick={event => {
+                    commands.undo();
+                    // It goes when it is used. A key that was on it moves to the
+                    // check, which is there whenever this is.
+                    if (event.detail === 0) check.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  {earlierUndo.label}
+                </button>
+              </div>
+            ) : null}
 
             {choices.length === 2 ? (
               <div className="now-choices" role="group" aria-label={view.headline}>

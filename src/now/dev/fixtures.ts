@@ -20,6 +20,8 @@ export interface Fixture {
   view: NowViewModel;
   /** What the view becomes when its action is taken, for scenarios where one is. */
   after?: NowViewModel;
+  /** And when the earlier one is taken back. */
+  takenBack?: NowViewModel;
   explain: Explanation | null;
   lightDetail: (area: Area) => LightDetail | null;
 }
@@ -75,6 +77,7 @@ const REFERENCE: NowViewModel = {
   calendarNote: null,
   lights: REFERENCE_LIGHTS,
   action: { kind: 'complete', ariaLabel: 'Mark Project sign-off done' },
+  earlierUndo: null,
   backupFailing: false,
 };
 
@@ -83,6 +86,23 @@ const DONE: NowViewModel = {
   headline: 'Open until 16:00',
   caption: `Project sorted${DOT}Gym in 1h 45m`,
   action: { kind: 'undo', ariaLabel: 'Undo Project sign-off' },
+  earlierUndo: null,
+};
+
+/** One thing done, and the next already in its place: the first can still be taken back. */
+const SECOND: NowViewModel = {
+  ...REFERENCE,
+  headline: 'Harbour survey',
+  caption: `30 min${DOT}Due by 18:00`,
+  action: { kind: 'complete', ariaLabel: 'Mark Harbour survey done' },
+  earlierUndo: { label: 'Undo Seed list', ariaLabel: 'Undo Seed list' },
+};
+
+const SEED_LIST: NowViewModel = {
+  ...REFERENCE,
+  headline: 'Seed list',
+  caption: `15 min${DOT}Due by 17:00`,
+  action: { kind: 'complete', ariaLabel: 'Mark Seed list done' },
 };
 
 const NEUTRAL: NowViewModel = {
@@ -97,6 +117,7 @@ const NEUTRAL: NowViewModel = {
   calendarNote: 'calendar not connected',
   lights: AREAS.map(area => light(area, 'unknown')),
   action: null,
+  earlierUndo: null,
   backupFailing: false,
 };
 
@@ -138,6 +159,7 @@ const CONFLICT: NowViewModel = {
     { ref: 'tower:kite', title: 'Collect the kite before the shop shuts' },
   ],
   action: null,
+  earlierUndo: null,
 };
 
 const BACKUP_FAILING: NowViewModel = { ...REFERENCE, backupFailing: true };
@@ -214,6 +236,7 @@ const nothing = () => null;
 export const FIXTURES = {
   reference: { view: REFERENCE, after: DONE, explain: EXPLAIN, lightDetail: detailFor },
   done: { view: DONE, after: REFERENCE, explain: EXPLAIN, lightDetail: detailFor },
+  second: { view: SECOND, takenBack: SEED_LIST, explain: EXPLAIN, lightDetail: detailFor },
   neutral: { view: NEUTRAL, explain: null, lightDetail: nothing },
   waiting: { view: WAITING, explain: null, lightDetail: nothing },
   long: { view: LONG, after: DONE, explain: EXPLAIN, lightDetail: detailFor },

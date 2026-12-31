@@ -10,8 +10,7 @@
  * of the composition, and `N * var(--u)` is what the specimen writes as Ncqw.
  *
  * How the composition meets a real screen is set out at the top of
- * NowView.tsx; the arithmetic for it is the one block of custom properties on
- * `.now-frame` below.
+ * NowView.tsx; the arithmetic for it is the one block of measures below.
  */
 
 /* ── The stage: whatever the screen is ────────────────────────────────────── */
@@ -68,7 +67,32 @@
   /* Outside the painting: more of its own sky above, its own water below. */
   background: linear-gradient(var(--lk-sky) 50%, var(--now-water) 50%);
   isolation: isolate;
+}
 
+/*
+ * The measures. Everything drawn in the frame is placed with these, and they
+ * are the whole of how the composition meets a screen it was not drawn for.
+ *
+ * Registered as lengths, so that each is worked out once, here, and what is
+ * below inherits a number of pixels. `--travel` changes on every frame of the
+ * motion, and without this every element that uses it would work through the
+ * arithmetic again each time. A browser that cannot register them gets the
+ * same picture and does the work.
+ */
+@property --u { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --c { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --h { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --short { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --spare { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --sky { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --tight { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --mark-y { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --paper { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --pan { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --lift { syntax: '<length>'; inherits: true; initial-value: 0px; }
+
+.now-comp,
+.now-paper {
   /* One hundredth of the composition's width: the specimen's cqw. */
   --u: 1cqw;
   /* The composition is 393 × 852, whatever the screen is. */
@@ -131,6 +155,15 @@
 
 :where(.now-comp, .now-paper) button:active {
   opacity: 0.75;
+}
+
+/* `--travel` is inherited, and it changes on every frame. Nothing inside these
+   reads it, so here it stops, and a frame costs the few boxes that move. */
+.now-brand > *,
+.now-overview > *,
+.now-paper > *,
+.now-frame > .lk-mask {
+  --travel: 0;
 }
 
 /* An icon is its control's type size unless its place says otherwise. Sized
@@ -361,6 +394,15 @@
   font: 400 calc(var(--lk-scale) * max(12px, 3.77 * var(--u))) / 1.4 var(--lk-sans);
 }
 
+/* One supporting line in the sky, whatever it says: a second would run into
+   the landmarks. The paper has room for all of it, and so does Why now. */
+.now-hero .now-caption {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ── The landmarks ────────────────────────────────────────────────────────── */
 
 .now-frame .now-place {
@@ -532,13 +574,16 @@
 
 /* ── The next anchor, and the microphone ──────────────────────────────────── */
 
-/* Centres a control that is 64% wide until its words need more. */
+/* Centres a control that is 64% wide until its words need more, and lets one
+   that needs a second line grow both ways. */
 .now-later-row {
   position: absolute;
   top: calc(77.7% - 0.6 * var(--tight));
   right: 4%;
   left: 4%;
   display: flex;
+  height: max(44px, 5.8%);
+  align-items: center;
   justify-content: center;
 }
 
@@ -757,6 +802,24 @@
   border-radius: 50%;
   background: #e6f1e6;
   color: #24704d;
+}
+
+/* Taking back the last thing done. One quiet line under the words it follows,
+   and a thumb's height to press: the rest of that height lies over the line
+   above and the space below, where there is nothing else to press. */
+.now-earlier {
+  display: flex;
+  height: calc(var(--lk-scale) * 5.6 * var(--u));
+  align-items: center;
+  margin-top: calc(1.2 * var(--u));
+}
+
+.now-paper .now-earlier button {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: flex-start;
+  color: var(--lk-blue);
+  font: 700 calc(var(--lk-scale) * max(12px, 3.4 * var(--u))) / 1.2 var(--lk-sans);
 }
 
 /* Two things that cannot both be met: one short choice. */
@@ -1074,7 +1137,8 @@
 /* VERY SHORT, about 5:8 and under — a small phone in a browser. There is no
    more water to draw in, so the pill and the microphone share a row. */
 @container now-stage (min-aspect-ratio: 62 / 100) and (max-aspect-ratio: 70 / 100) {
-  .now-frame {
+  .now-comp,
+  .now-paper {
     --row: calc(16 * var(--u));
     --grow: 0px;
     --paper: min(0.477 * var(--c), 0.57 * var(--h));
@@ -1123,13 +1187,17 @@
    covers none of the lake here, so the lake has no need to move for it. */
 @container now-stage (min-aspect-ratio: 115 / 100) and (max-height: 539.98px) {
   .now-frame {
+    background: var(--now-calm);
+  }
+
+  .now-comp,
+  .now-paper {
     --u: calc(min(100cqh, 46cqw) / 100);
     --sky: calc(53.2 * var(--u));
     --tight: 0px;
     --pan: 0px;
     --lift: 0px;
     --side: calc(100 * var(--u));
-    background: var(--now-calm);
   }
 
   .now-comp {
@@ -1141,7 +1209,7 @@
   }
 
   .now-lights {
-    top: calc(61.7% - 13.2 * var(--u));
+    top: calc(61.7% - 13.2 * var(--u) - max(0px, var(--inset-bottom) - 8px));
     left: max(3.6%, var(--inset-left));
   }
 
@@ -1180,6 +1248,8 @@
   .now-dock {
     height: calc(18 * var(--u));
     min-height: 60px;
+    margin-right: calc(-1 * var(--inset-right));
+    padding-right: calc(4.6% + var(--inset-right));
     padding-bottom: max(1 * var(--u), var(--inset-bottom) - 12px);
   }
 

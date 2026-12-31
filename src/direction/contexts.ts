@@ -21,7 +21,7 @@
  */
 
 import { compareCodeUnits } from '../lib/order';
-import { dayLabel, joinFacts } from './text';
+import { dayLabel, joinFacts, titleOf } from './text';
 import {
   addDays,
   isoWeekday,
@@ -135,6 +135,11 @@ function breadth(context: Context): number {
 /** Whether a context asks for less of an area right now. No nudge and no "attention" gets past one. */
 export function isEased(contexts: readonly ActiveContext[], area: Area): boolean {
   return contexts.some(active => active.context.effect === 'ease' && active.areas.includes(area));
+}
+
+/** What to call a context when it has to be named, in a sentence or a list. */
+export function nameOf(context: Context): string {
+  return titleOf({ title: context.label });
 }
 
 /** The direction a context gives, in the owner's words, or null when they left none. */

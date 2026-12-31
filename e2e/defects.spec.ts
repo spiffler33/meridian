@@ -12,51 +12,16 @@
  * reproduced on every run.
  */
 
-import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
-
+import { walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
-import { REPO_ROOT } from './support/origin'
-import { appReady, jumpTo, launch, queuedEvents, readStore, seed, startClock } from './support/seed'
+import { deployBehind } from './support/origin'
+import { sceneReady } from './support/scene'
+import { appReady, holdStore, launch, queuedEvents, readStore, seed } from './support/seed'
 import { expect, test } from './support/test'
 
 const AFTERNOON = sgt('2027-01-12', '14:15')
-
-for (const route of ['/#view=tower', '/#view=pulse', '/#view=direction', '/#/read']) {
-  test(`Q1: Back leaves the app when it was opened at ${route}`, async ({ page, baseURL }) => {
-    test.fail(true, 'the address is rewritten to its long form as a new entry, and Back lands on the short one again')
-    await page.goto('/boot.js')
-    await page.goto(route)
-    await appReady(page)
-    // Two, because a rewritten address costing one extra Back would be a flaw
-    // and not a trap. The trap never lets go.
-    await page.goBack()
-    await page.goBack({ timeout: 3_000 }).catch(() => null)
-    await expect(page).toHaveURL(`${baseURL}/boot.js`, { timeout: 2_000 })
-  })
-}
-
-test('Q3: an app left open over New Year opens Habits on the new day', async ({ page }) => {
-  test.fail(true, 'the selected date is read once, when the app opens')
-  await startClock(page, sgt('2026-12-31', '23:59'))
-  await launch(page)
-  await jumpTo(page, sgt('2027-01-01', '00:01'))
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await page.keyboard.press('h')
-  await expect(page.getByText('1 January 2027')).toBeVisible({ timeout: 2_000 })
-})
-
-test('Q3: and Year on the new year', async ({ page }) => {
-  test.fail(true, 'the selected year is read once, when the app opens')
-  await startClock(page, sgt('2026-12-31', '23:59'))
-  await launch(page)
-  await jumpTo(page, sgt('2027-01-01', '00:01'))
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await page.keyboard.press('y')
-  await expect(page.getByText('2027', { exact: true })).toBeVisible({ timeout: 2_000 })
-})
 
 test('Q4: something expected today is due today at seven in the morning', async ({ page, wire }) => {
   test.fail(true, 'the label compares a local date with the UTC one, so until 08:00 in Singapore it says tomorrow')
@@ -102,18 +67,6 @@ test('Q6: two open tabs back an edit up once', async ({ context, page, wire }) =
   expect(wire.github.repeatedEventIds()).toEqual([])
 })
 
-test('Q7: the arrow keys do nothing on the lake', async ({ page }) => {
-  test.fail(true, 'they step a date that Now does not show, one history entry at a time')
-  await startClock(page, AFTERNOON)
-  await launch(page)
-  const entries = await page.evaluate(() => history.length)
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('h')
-  await expect(page.getByText('12 January 2027')).toBeVisible({ timeout: 2_000 })
-  expect(await page.evaluate(() => history.length)).toBe(entries + 1)
-})
-
 test('Q8: typing in a drop-down chooses an option and does not change view', async ({ page }) => {
   test.fail(true, 'the shortcut handler exempts inputs and text areas, not selects')
   await launch(page, '/#view=settings')
@@ -122,36 +75,6 @@ test('Q8: typing in a drop-down chooses an option and does not change view', asy
   await page.getByRole('combobox').first().focus()
   await page.keyboard.press('w')
   await expect(page.getByRole('heading', { name: 'settings' })).toBeVisible({ timeout: 2_000 })
-})
-
-test('Q9: an update that lands while the owner is typing does not take the words', async ({ page, origin }) => {
-  test.fail(true, 'the page reloads the moment the new worker is active, whatever is on it')
-  await page.goto(`${origin.url}/#view=tower`)
-  await appReady(page)
-  await workerInControl(page)
-
-  const next = path.join(REPO_ROOT, 'e2e/.artifacts/next-build')
-  rmSync(next, { recursive: true, force: true })
-  cpSync(path.join(REPO_ROOT, 'dist'), next, { recursive: true })
-  const worker = path.join(next, 'sw.js')
-  const source = readFileSync(worker, 'utf8')
-  const marker = '{url:"index.html",revision:"'
-  const at = source.indexOf(marker) + marker.length
-  writeFileSync(worker, `${source.slice(0, at)}00000000${source.slice(at + 8)}`)
-  await origin.deploy(next)
-
-  // The new worker cannot finish installing until the owner has started.
-  const finish = origin.hold('/index.html')
-  await page.reload()
-  await appReady(page)
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill('half a sentence, not yet')
-  await expect(box).toHaveValue('half a sentence, not yet')
-  const reloaded = page.waitForEvent('domcontentloaded', { timeout: 10_000 }).catch(() => null)
-  finish()
-  await reloaded
-  await appReady(page)
-  await expect(box).toHaveValue('half a sentence, not yet', { timeout: 2_000 })
 })
 
 test('Q10: a licence can be read at its address once the app is installed', async ({ page, origin }) => {
@@ -163,22 +86,37 @@ test('Q10: a licence can be read at its address once the app is installed', asyn
   await expect(page.getByText('SIL OPEN FONT LICENSE').first()).toBeVisible({ timeout: 2_000 })
 })
 
-test('Q11: Settings lists the keys for Now and Direction', async ({ page }) => {
-  test.fail(true, 'the list was written before either existed')
-  await launch(page, '/#view=settings')
-  await expect(page.getByText(/^now\b/i)).toBeVisible({ timeout: 2_000 })
-  await expect(page.getByText(/^direction\b/i)).toBeVisible({ timeout: 2_000 })
+test('Q15: a sentence sent while an update is waiting is saved before the page goes', async ({ context, page, origin }) => {
+  test.fail(true, 'Enter switches the field off, which ends the wait, and the page reloads before the write has landed')
+  await page.goto(`${origin.url}/#view=tower`)
+  await appReady(page)
+  await workerInControl(page)
+  const finish = await deployBehind(origin)
+  await page.reload()
+  await appReady(page)
+  const box = page.getByPlaceholder('what needs doing?')
+  await box.fill('Order the blue enamel paint')
+  finish()
+  await page.waitForTimeout(3_000)
+
+  // Storage that takes a second and a half, so that this does not depend on
+  // who wins a race. On an idle machine the same thing happened one time in five.
+  const other = await context.newPage()
+  await other.goto(`${origin.url}/boot.js`)
+  await holdStore(other, 'meta', 1_500)
+  await box.press('Enter')
+  await page.waitForTimeout(3_500)
+  await appReady(page)
+  expect((await queuedEvents(page)).map(event => event.fields?.text)).toEqual(['Order the blue enamel paint'])
 })
 
-test('Q12: one thing added to Tower is one row', async ({ page }) => {
-  test.fail(true, 'the re-read after a write already has it, and then the write appends it again')
-  await launch(page, '/#view=tower')
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill('Wind the clock')
-  await box.press('Enter')
-  await expect(page.getByText('Wind the clock').first()).toBeVisible()
-  await page.waitForTimeout(500)
-  // Only the screen is wrong: one event was written, and a reload shows one.
-  expect(await queuedEvents(page)).toHaveLength(1)
-  await expect(page.getByText('Wind the clock')).toHaveCount(1, { timeout: 2_000 })
+test('Q16: a sheet on a phone held sideways has a phone\'s type', async ({ page, wire }) => {
+  test.fail(true, 'its units are a share of the whole 852 px frame, so a title is 61 px and the field is below the fold')
+  await page.setViewportSize({ width: 852, height: 393 })
+  await seed(page, wire, walkthroughB())
+  const { pulse, sheet } = await sceneReady(page)
+  await pulse.click()
+  const title = sheet.getByRole('heading', { level: 2 })
+  await expect(title).toBeVisible()
+  expect(await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(36)
 })

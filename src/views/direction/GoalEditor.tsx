@@ -13,7 +13,7 @@ import type { Area, Goal } from '../../direction/types';
 import { yearOf } from './days';
 import type { GoalDraft } from './gateway';
 import { Keeping } from './Keeping';
-import { Editor, Field, Pill, PillGroup, Tick } from './parts';
+import { Editor, Field, MAX_SENTENCE, Pill, PillGroup, Tick } from './parts';
 import { useDirection, useWrite } from './useDirection';
 import { areaLabel } from './words';
 
@@ -22,6 +22,9 @@ const KINDS: { kind: Goal['kind']; label: string; hint: string }[] = [
   { kind: 'wish', label: 'A wish', hint: 'Good when there is room. Nothing is owed.' },
   { kind: 'limit', label: 'A limit', hint: 'A ceiling, never something to reach.' },
 ];
+
+/** What is stored reads back only up to here. */
+const MOST_TIMES = 1000;
 
 interface GoalEditorProps {
   area: Area;
@@ -50,8 +53,8 @@ export function GoalEditor({ area, goal, onDone }: GoalEditorProps) {
   const number = count.trim() === '' ? NaN : Number(count);
   const textError = text.trim() === '' ? 'Write a few words first.' : null;
   const countError =
-    counting && !(Number.isInteger(number) && number >= least)
-      ? `A whole number, ${least} or more.`
+    counting && !(Number.isInteger(number) && number >= least && number <= MOST_TIMES)
+      ? `A whole number, ${least} to ${MOST_TIMES}.`
       : null;
   const asked = attempt > 0;
 
@@ -90,6 +93,7 @@ export function GoalEditor({ area, goal, onDone }: GoalEditorProps) {
             className="lk-field"
             rows={2}
             autoFocus
+            maxLength={MAX_SENTENCE}
             value={text}
             onChange={event => setText(event.target.value)}
           />
@@ -151,7 +155,7 @@ export function GoalEditor({ area, goal, onDone }: GoalEditorProps) {
         )}
       </div>
 
-      {goal ? <Keeping kind="goal" id={goal.id} scope={goal.scope} always /> : null}
+      {goal ? <Keeping kind="goal" record={goal} name={goal.text} always /> : null}
     </Editor>
   );
 }

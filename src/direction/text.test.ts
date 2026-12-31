@@ -27,15 +27,21 @@ const MINUTE = 60_000;
 
 describe('intervals', () => {
   it.each([
+    [-5 * MINUTE, 'now', 'now'],
+    [-1, 'now', 'now'],
     [0, 'now', 'now'],
-    [59_999, 'now', 'now'],
+    [1, 'in 1m', 'in 1 minute'],
+    [30_000, 'in 1m', 'in 1 minute'],
+    [59_999, 'in 1m', 'in 1 minute'],
     [1 * MINUTE, 'in 1m', 'in 1 minute'],
+    [1 * MINUTE + 1, 'in 2m', 'in 2 minutes'],
     [45 * MINUTE, 'in 45m', 'in 45 minutes'],
+    [59 * MINUTE, 'in 59m', 'in 59 minutes'],
+    [59 * MINUTE + 1, 'in 1h', 'in 1 hour'],
     [60 * MINUTE, 'in 1h', 'in 1 hour'],
     [61 * MINUTE, 'in 1h 1m', 'in 1 hour 1 minute'],
     [105 * MINUTE, 'in 1h 45m', 'in 1 hour 45 minutes'],
     [120 * MINUTE, 'in 2h', 'in 2 hours'],
-    [-5 * MINUTE, 'now', 'now'],
   ])('%i ms ahead is "%s"', (ahead, label, spoken) => {
     expect(intervalLabel(0, ahead)).toBe(label);
     expect(intervalSpoken(0, ahead)).toBe(spoken);
@@ -98,6 +104,17 @@ describe('shorten', () => {
 
   it('cuts inside one long word rather than showing almost none of it', () => {
     expect(shorten('Lighthousekeeping rota', 12)).toBe('Lighthousek…');
+  });
+
+  it('still cuts by whole characters on an engine without a segmenter', () => {
+    const { Segmenter } = Intl;
+    try {
+      Object.assign(Intl, { Segmenter: undefined });
+      expect(shorten('Team call with the harbour', 12)).toBe('Team call…');
+      expect(shorten('🌲🌲🌲🌲', 3)).toBe('🌲🌲…');
+    } finally {
+      Object.assign(Intl, { Segmenter });
+    }
   });
 
   it('never cuts through a character made of several code points', () => {

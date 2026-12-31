@@ -1,0 +1,167 @@
+/**
+ * Defects that were found from outside, fixed, and have to stay fixed.
+ *
+ * Each was reproduced here first and watched to fail. The numbers are the
+ * entries in docs/meridian-2027/review/qa/README.md.
+ */
+
+import type { Page } from '@playwright/test'
+
+import { walkthroughB } from './fixtures/scenarios'
+import { workerInControl } from './support/assets'
+import { sgt } from './support/instants'
+import { deployBehind } from './support/origin'
+import { sceneReady, settled } from './support/scene'
+import { appReady, jumpTo, launch, queuedEvents, seed, startClock } from './support/seed'
+import { expect, test } from './support/test'
+
+const AFTERNOON = sgt('2027-01-12', '14:15')
+
+for (const route of ['/#view=tower', '/#view=pulse', '/#view=direction', '/#view=now', '/#/read', '/#/read/raw/a-made-up-entry']) {
+  test(`Q1: one Back leaves the app when it was opened at ${route}`, async ({ page, baseURL }) => {
+    await page.goto('/boot.js')
+    await page.goto(route)
+    await appReady(page)
+    await page.goBack()
+    await expect(page).toHaveURL(`${baseURL}/boot.js`)
+    // And Forward comes back to the same place, from which Back leaves again.
+    await page.goForward()
+    await appReady(page)
+    await page.goBack()
+    await expect(page).toHaveURL(`${baseURL}/boot.js`)
+  })
+}
+
+test.describe('Q3: an app left open over New Year', () => {
+  const overMidnight = async (page: Page, route = '/') => {
+    await startClock(page, sgt('2026-12-31', '23:59'))
+    await launch(page, route)
+    await jumpTo(page, sgt('2027-01-01', '00:01'))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  }
+
+  test('opens Habits on the new day and Year on the new year', async ({ page }) => {
+    await overMidnight(page)
+    await page.keyboard.press('h')
+    await expect(page.getByText('1 January 2027')).toBeVisible()
+    await page.keyboard.press('y')
+    await expect(page.getByText('2027', { exact: true })).toBeVisible()
+  })
+
+  test('a tick made after midnight belongs to the new day', async ({ page }) => {
+    await overMidnight(page, '/#view=habits')
+    await expect(page.getByText('1 January 2027')).toBeVisible()
+    await page.getByText('0/10 habits completed').waitFor()
+    await page.locator('main button', { hasText: /^[○●]$/ }).first().click()
+    await expect.poll(async () => (await queuedEvents(page)).map(event => event.fields?.date)).toEqual(['2027-01-01'])
+  })
+
+  test('keeps a clean address on Now, and adds nothing to the history', async ({ page, baseURL }) => {
+    await startClock(page, sgt('2026-12-31', '23:59'))
+    await launch(page)
+    const before = await page.evaluate(() => history.length)
+    await jumpTo(page, sgt('2027-01-01', '00:01'))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.getByText('Friday, 1 January').first()).toBeVisible()
+    await expect(page).toHaveURL(`${baseURL}/`)
+    expect(await page.evaluate(() => history.length)).toBe(before)
+  })
+
+  test('a day the owner chose stays chosen', async ({ page }) => {
+    await overMidnight(page, '/#view=habits&date=2026-12-24&year=2026')
+    await expect(page.getByText('24 December 2026')).toBeVisible()
+    await page.clock.runFor(60_000)
+    await expect(page.getByText('24 December 2026')).toBeVisible()
+  })
+})
+
+test('Q5: the date is set the way the design sets it, whatever the engine thinks', async ({ page }) => {
+  await startClock(page, AFTERNOON)
+  await launch(page)
+  await expect(page.getByText('Tuesday, 12 January').first()).toBeVisible()
+})
+
+test('Q7: the arrow keys do nothing on the lake', async ({ page }) => {
+  await startClock(page, AFTERNOON)
+  await launch(page)
+  const before = await page.evaluate(() => history.length)
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  expect(await page.evaluate(() => history.length)).toBe(before)
+  await page.keyboard.press('h')
+  await expect(page.getByText('12 January 2027')).toBeVisible()
+})
+
+test('Q9: an update waits for the owner to finish typing, and then happens', async ({ page, origin }) => {
+  await page.goto(`${origin.url}/#view=tower`)
+  await appReady(page)
+  await workerInControl(page)
+  const finish = await deployBehind(origin)
+  await page.reload()
+  await appReady(page)
+  let loads = 0
+  page.on('domcontentloaded', () => (loads += 1))
+
+  const box = page.getByPlaceholder('what needs doing?')
+  await box.fill('half a sentence, not yet')
+  finish()
+  await page.waitForTimeout(3_000)
+  await expect(box).toHaveValue('half a sentence, not yet')
+  expect(loads, 'held while the field has the cursor').toBe(0)
+
+  // Put down unsaved, the field lets go, and the update comes in once.
+  await box.fill('')
+  await box.blur()
+  await expect.poll(() => loads).toBe(1)
+  await appReady(page)
+  await page.waitForTimeout(1_500)
+  expect(loads).toBe(1)
+})
+
+test('Q11: Settings lists the keys for Now and Direction', async ({ page }) => {
+  await launch(page, '/#view=settings')
+  // The bar across the top has a "now" of its own, without the dash.
+  await expect(page.getByText(/^now — /)).toBeVisible()
+  await expect(page.getByText(/^direction — /)).toBeVisible()
+})
+
+test('Q12: one thing added to Tower is one row', async ({ page }) => {
+  await launch(page, '/#view=tower')
+  const box = page.getByPlaceholder('what needs doing?')
+  for (const text of ['Wind the clock', 'Post the seed order']) {
+    await box.fill(text)
+    await box.press('Enter')
+    await expect(page.getByText(text)).toHaveCount(1)
+  }
+  await page.waitForTimeout(500)
+  await expect(page.getByText('Wind the clock')).toHaveCount(1)
+  await expect(page.getByText('Post the seed order')).toHaveCount(1)
+  expect(await queuedEvents(page)).toHaveLength(2)
+})
+
+test.describe('Q13: a double tap', () => {
+  for (const gapMs of [80, 180, 300, 500]) {
+    test(`on the check is one completion, ${gapMs} ms apart`, async ({ page, wire }) => {
+      await seed(page, wire, walkthroughB())
+      const { pill, heading, markDone, undo } = await sceneReady(page)
+      await pill.click()
+      await settled(page, 'open')
+      const box = (await markDone('Project sign-off').boundingBox())!
+      const at = [box.x + box.width / 2, box.y + box.height / 2] as const
+      await page.mouse.click(...at)
+      await page.waitForTimeout(gapMs)
+      await page.mouse.click(...at)
+      await page.waitForTimeout(900)
+      expect((await queuedEvents(page)).map(event => event.fields?.status)).toEqual(['done'])
+      await expect(heading).toHaveText('Open until 16:00')
+
+      // The way back still works, and is as deaf to a second tap.
+      await undo.click()
+      await page.waitForTimeout(gapMs)
+      await page.mouse.click(...at)
+      await page.waitForTimeout(900)
+      expect((await queuedEvents(page)).map(event => event.fields?.status)).toEqual(['done', 'active'])
+      await expect(heading).toHaveText('Project sign-off')
+    })
+  }
+})

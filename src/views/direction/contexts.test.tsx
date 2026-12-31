@@ -53,12 +53,14 @@ describe('the list', () => {
       'Moving the workshop',
     ]);
     expect(row('Break with guests')).toHaveTextContent('31 December through 4 January');
-    expect(row('Break with guests')).toHaveTextContent('Protecting this time for FamilySelf');
+    expect(row('Break with guests')).toHaveTextContent('Protecting this time for Family Self');
     expect(row('Break with guests')).toHaveTextContent('Pinned · shown as “Time together”');
     expect(row('Lantern release')).toHaveTextContent('28 December through 8 January');
     expect(row('Lantern release')).toHaveTextContent('Leaning toward Build');
-    expect(row('Evening study')).toHaveTextContent('From 20 December, open-ended · still true as of 30 December');
+    expect(row('Evening study')).toHaveTextContent('From 20 December, open-ended');
     expect(row('Evening study')).toHaveTextContent('Leaning toward Self 19:00 to 21:00 on weekdays');
+    // Seven days on from the 30th, when it was last said to be true.
+    expect(row('Evening study')).toHaveTextContent('Fades after 6 January');
   });
 
   it('separates what is coming, and what ended lately, from what is in force', async () => {
@@ -69,8 +71,9 @@ describe('the list', () => {
       .map(heading => heading.textContent);
     expect(headings).toEqual(['Coming up', 'Recently ended']);
     expect(row('Back to training')).toHaveTextContent('From 5 January, open-ended');
-    expect(row('Moving the workshop')).toHaveTextContent('10 December through 29 December · ended 27 December');
-    expect(row('Moving the workshop')).toHaveTextContent('Going easy on WorkBuild');
+    expect(row('Moving the workshop')).toHaveTextContent('10 December through 29 December');
+    expect(row('Moving the workshop')).toHaveTextContent('Going easy on Work Build');
+    expect(row('Moving the workshop')).toHaveTextContent('Ended 27 December');
   });
 
   it('lets one that ended a while ago go', async () => {
@@ -138,8 +141,9 @@ describe('adding one', () => {
     expect(context).toMatchObject({ label: 'Slow mornings', effect: 'ease', areas: [] });
     expect(context.endDay).toBeUndefined();
     expect(context.endMs).toBeUndefined();
-    expect(row('Slow mornings')).toHaveTextContent('From 12 January, open-ended · still true as of today');
+    expect(row('Slow mornings')).toHaveTextContent('From 12 January, open-ended');
     expect(row('Slow mornings')).toHaveTextContent('Going easy on everything');
+    expect(row('Slow mornings')).toHaveTextContent('Fades after 22 January');
   });
 
   it('collects the rest of it behind More', async () => {
@@ -220,6 +224,15 @@ describe('adding one', () => {
     expect(gateway.fake.writes()).toEqual([]);
   });
 
+  it('holds a name to the length a settings file will read back', async () => {
+    await showDirection(SEEDS.empty);
+    await tap(button('Add a context'));
+    await tap(button('More'));
+
+    expect(screen.getByLabelText('Name')).toHaveAttribute('maxlength', '60');
+    expect(screen.getByLabelText('Shown in the sky as')).toHaveAttribute('maxlength', '60');
+  });
+
   it('keeps every field as it was typed when the write is refused', async () => {
     const { gateway } = await showDirection(SEEDS.empty);
     await tap(button('Add a context'));
@@ -297,7 +310,7 @@ describe('changing one', () => {
     await tap(within(row('Lantern release')).getByRole('button', { name: 'End Lantern release' }));
 
     expect(labels()).toEqual(order);
-    expect(row('Lantern release')).toHaveTextContent('28 December through 8 January · ended today');
+    expect(row('Lantern release')).toHaveTextContent('Ended today');
     const undo = within(row('Lantern release')).getByRole('button', { name: 'Undo ending Lantern release' });
     expect(undo).toHaveFocus();
     const others = (list: typeof before.profile.contexts) => list.filter(context => context.id !== 'c-release');
@@ -313,11 +326,11 @@ describe('changing one', () => {
     // Ended on the 27th, though it was to run to the 29th; brought back on the 28th.
     seed.nowMs = Date.parse('2026-12-28T09:00:00+08:00');
     await showDirection(seed);
-    expect(row('Moving the workshop')).toHaveTextContent('ended yesterday');
+    expect(row('Moving the workshop')).toHaveTextContent('Ended yesterday');
 
     await tap(within(row('Moving the workshop')).getByRole('button', { name: 'Undo ending Moving the workshop' }));
 
-    expect(row('Moving the workshop')).not.toHaveTextContent('ended');
+    expect(row('Moving the workshop')).not.toHaveTextContent('Ended');
     expect(within(row('Moving the workshop')).getByRole('button', { name: 'End Moving the workshop' })).toBeInTheDocument();
   });
 
@@ -329,9 +342,47 @@ describe('changing one', () => {
     expect((await now()).profile.contexts.find(context => context.id === 'c-study')?.affirmedAtMs).toBe(
       SEEDS.break.nowMs
     );
-    expect(row('Evening study')).toHaveTextContent('still true as of today');
+    expect(row('Evening study')).toHaveTextContent('Fades after 8 January');
+    expect(within(row('Evening study')).getByRole('status')).toHaveTextContent('Noted: still true today.');
     // A dated one has its own end and needs no such thing.
     expect(within(row('Break with guests')).queryByRole('button', { name: /^Still true/ })).toBeNull();
+  });
+
+  it('says when one has faded, and one tap brings it back', async () => {
+    const seed = structuredClone(SEEDS.break);
+    const study = seed.contexts.find(context => context.id === 'c-study');
+    if (study) study.affirmedAtMs = Date.parse('2026-12-20T20:00:00+08:00');
+    // A Friday evening, when it would otherwise be what the moment is about.
+    seed.nowMs = Date.parse('2027-01-01T19:30:00+08:00');
+    const { now } = await showDirection(seed);
+    expect(row('Evening study')).toHaveTextContent('Faded after 27 December');
+    expect((await now()).influences.map(influence => influence.label)).not.toContain('Evening study');
+
+    await tap(button('Still true: Evening study'));
+
+    expect(row('Evening study')).toHaveTextContent('Fades after 8 January');
+    expect((await now()).influences.map(influence => influence.label)).toContain('Evening study');
+  });
+
+  it('gives an open-ended one its last day whole, and says faded only from the next', async () => {
+    const seed = structuredClone(SEEDS.break);
+    seed.nowMs = Date.parse('2027-01-06T10:00:00+08:00');
+    const { unmount } = await showDirection(seed);
+    // In the morning, outside its hours, it influences nothing and has still not faded.
+    expect(row('Evening study')).toHaveTextContent('Fades after 6 January');
+    unmount();
+
+    seed.nowMs = Date.parse('2027-01-07T10:00:00+08:00');
+    await showDirection(seed);
+    expect(row('Evening study')).toHaveTextContent('Faded after 6 January');
+  });
+
+  it('does not ask whether something that has not begun is still true', async () => {
+    await showDirection(SEEDS.break);
+
+    expect(row('Back to training')).toHaveTextContent('From 5 January, open-ended');
+    expect(row('Back to training')).not.toHaveTextContent('Fades');
+    expect(screen.queryByRole('button', { name: 'Still true: Back to training' })).toBeNull();
   });
 
   it('removes one in two taps', async () => {
@@ -349,7 +400,7 @@ describe('changing one', () => {
     const { now } = await showDirection(SEEDS.break);
     expect(row('Evening study')).toHaveTextContent('Only on this device.');
 
-    await tap(within(row('Evening study')).getByRole('button', { name: 'Keep on all my devices' }));
+    await tap(within(row('Evening study')).getByRole('button', { name: 'Keep on all my devices: Evening study' }));
 
     expect((await now()).profile.contexts.find(context => context.id === 'c-study')?.scope).toBe('journal');
     expect(row('Evening study')).not.toHaveTextContent('Only on this device.');
@@ -378,7 +429,7 @@ describe('how long an open-ended one lasts', () => {
     fill(screen.getByLabelText('Days until it fades'), '0');
     await tap(button('Save'));
     expect(screen.getByLabelText('Days until it fades')).toHaveAccessibleDescription(
-      'A whole number of days, 1 or more.'
+      'A whole number of days, 1 to 366.'
     );
     fill(screen.getByLabelText('Days until it fades'), '1');
     await tap(button('Save'));

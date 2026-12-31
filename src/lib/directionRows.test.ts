@@ -187,6 +187,16 @@ describe('preferences', () => {
     expect(prefs).not.toHaveProperty('somethingNew');
   });
 
+  it('keeps a part of the morning only if it has a name of its own', async () => {
+    const parts = [{ id: 'a', label: 'Replies' }, { id: 'a', label: 'Again' }, { id: 'b', label: ' ' }, { label: 'No id' }, 'c'];
+    await seed(line(ENTITY.directionPrefs, DIRECTION_PREFS_ID, { workMorning: { window: { startMin: 1, endMin: 2 }, parts } }));
+    expect(readDirectionPrefsRow()?.workMorning).toEqual({
+      enabled: false,
+      window: { startMin: 1, endMin: 2 },
+      parts: [{ id: 'a', label: 'Replies' }],
+    });
+  });
+
   it('carries a label named like a prototype as the data it is', async () => {
     const fields = '{"mapActivities":{"__proto__":["health"],"constructor":["work"]}}';
     seq += 1;
@@ -218,6 +228,16 @@ describe('goals', () => {
       line(ENTITY.goal, 'g-deleted', { active: false })
     );
     expect(readGoalRows().map((row) => row.id)).toEqual(['g-good']);
+  });
+
+  it('never lets two devices\' edits meet as a ceiling with a target on it', async () => {
+    await seed(
+      line(ENTITY.goal, 'g-1', GOAL),
+      // One device makes it a limit; the other, offline, raises the cadence.
+      line(ENTITY.goal, 'g-1', { kind: 'limit', cadence: null, limit: { max: 2, per: 'week' } }),
+      line(ENTITY.goal, 'g-1', { cadence: { count: 5, per: 'week' } })
+    );
+    expect(readGoalRows()[0]).toMatchObject({ kind: 'limit', cadence: null, limit: { max: 2, per: 'week' } });
   });
 
   it('reads a malformed field as absent and leaves its neighbours alone', async () => {

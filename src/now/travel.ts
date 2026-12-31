@@ -55,8 +55,12 @@ export interface TravelCommands {
 export interface Travel {
   /** Start listening. Returns the undoing of it. */
   attach: (parts: TravelParts, commands: TravelCommands) => () => void;
-  /** The layer changed: go to where it says. */
-  follow: (open: boolean) => void;
+  /**
+   * The layer changed: go to where it says. `atOnce` when the owner has just
+   * watched the browser make the change itself — an edge swipe Back slides the
+   * old page away, and travelling the same way again would be seeing it twice.
+   */
+  follow: (open: boolean, atOnce?: boolean) => void;
 }
 
 interface Drag {
@@ -131,12 +135,18 @@ export function createTravel(initiallyOpen: boolean): Travel {
     frameRequest = requestAnimationFrame(step);
   }
 
-  function follow(open: boolean): void {
+  function follow(open: boolean, atOnce = false): void {
     const to = open ? 1 : 0;
     if (drag) {
       // Back, or Escape, under a finger that is still down. The layer wins.
       swallowClick = swallowClick || drag.taken;
       drag = null;
+    }
+    if (atOnce) {
+      stop();
+      goal = to;
+      place(to);
+      return;
     }
     // A drag that committed is already carrying the scene there.
     if (goal === to && (frameRequest !== 0 || travel === to)) return;

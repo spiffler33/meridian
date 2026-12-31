@@ -98,7 +98,7 @@ export async function photograph(page: Page): Promise<Picture> {
 }
 
 /** WCAG relative luminance, 0 black to 1 white. */
-function luminance(r: number, g: number, b: number): number {
+export function luminance(r: number, g: number, b: number): number {
   const linear = (value: number) => {
     const part = value / 255
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4

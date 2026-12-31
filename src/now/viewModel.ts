@@ -85,6 +85,16 @@ export interface NowViewModel {
   /** Always five, in the fixed order. */
   lights: LightVM[];
   action: NowActionVM;
+  /**
+   * The last completion, still able to be taken back, while `action` is taken
+   * up by the next thing to finish. Null when `action` is itself that undo, or
+   * when there is nothing to take back.
+   *
+   * PLAN §4: the undo for that exact action stays even if the next priority
+   * has already surfaced. It is a quiet second affordance in the journal, and
+   * is never drawn on the lake at rest. `commands.undo` performs it.
+   */
+  earlierUndo: { label: string; ariaLabel: string } | null;
   /** True while a backup has failed and needs the owner. The detail lives in BackupStatus. */
   backupFailing: boolean;
 }
@@ -92,6 +102,12 @@ export interface NowViewModel {
 export interface NowCommands {
   /** Performs `view.action` — complete, or undo. A second call while one is in flight does nothing. */
   act: () => void;
+  /**
+   * Takes back the last completion, whatever `view.action` is at the moment.
+   * It is what `view.earlierUndo` offers. Does nothing when there is nothing
+   * to take back, or while another command is in flight.
+   */
+  undo: () => void;
   /** Resolves a conflict toward one of `view.choices`. */
   choose: (ref: string) => void;
   goDirection: () => void;

@@ -3,8 +3,8 @@
  *
  * Out: what is shared is exactly what was shown and left in, word for word, and
  * the outcome claimed is the one the platform reported. In: nothing is taken
- * without a tick, and a duplicate, a stale, an expired or an echoed item has no
- * tick to give.
+ * without a tick, and a duplicate, a stale, an expired, an echoed or an
+ * unreadable item has no tick to give.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -237,12 +237,23 @@ describe('bringing something in', () => {
     expect(gateway.fake.writes()).toEqual(['applyInbound']);
   });
 
-  it('never offers a tick on those four, whatever the gateway says', async () => {
+  it('loses only the entry it could not read, and says which field was wrong with it', async () => {
+    await showDirection(SEEDS.empty);
+    await bring({ items: [{ id: 'nameless-1', rev: 1 }, ...FIRST.items] });
+    const dialog = sheet('Bring something in');
+
+    expect(dialog.getAllByRole('checkbox')).toHaveLength(2);
+    expect(dialog.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'Entry 1Could not be read · summary is missing.',
+    ]);
+  });
+
+  it('never offers a tick on those five, whatever the gateway says', async () => {
     const { gateway } = await showDirection(SEEDS.empty);
     vi.spyOn(gateway, 'previewInbound').mockResolvedValue({
       ok: true,
       token: 't',
-      items: (['duplicate', 'stale', 'expired', 'echo'] as const).map(verdict => ({
+      items: (['duplicate', 'stale', 'expired', 'echo', 'unreadable'] as const).map(verdict => ({
         id: verdict,
         summary: verdict,
         verdict,
@@ -270,16 +281,28 @@ describe('bringing something in', () => {
     expect(gateway.fake.writes()).toEqual([]);
   });
 
-  it('keeps the ticks when accepting is refused', async () => {
+  it('looks again when accepting is refused, and keeps the ticks that still mean something', async () => {
     const { gateway } = await showDirection(SEEDS.empty);
     await bring(FIRST);
+    await tap(sheet('Bring something in').getByLabelText('Lantern paper arrives'));
     await tap(sheet('Bring something in').getByLabelText('Kite festival tickets'));
+
+    // The other device takes one of the two first.
+    const elsewhere = await gateway.previewInbound(JSON.stringify(FIRST));
+    if (!elsewhere.ok) throw new Error('the preview was refused');
+    await gateway.applyInbound(elsewhere.token, ['lantern-1']);
     gateway.fake.failNext('applyInbound');
     await tap(sheet('Bring something in').getByRole('button', { name: 'Apply' }));
 
-    expect(sheet('Bring something in').getByRole('alert')).toHaveTextContent('Nothing was accepted. Try again.');
-    expect(sheet('Bring something in').getByLabelText('Kite festival tickets')).toBeChecked();
-    expect(gateway.fake.writes()).toEqual([]);
+    const dialog = sheet('Bring something in');
+    expect(dialog.getByRole('alert')).toHaveTextContent(/^Nothing was accepted\./);
+    expect(dialog.getAllByRole('checkbox')).toHaveLength(1);
+    expect(dialog.getByLabelText('Kite festival tickets')).toBeChecked();
+    expect(dialog.getByRole('listitem')).toHaveTextContent('Lantern paper arrivesAlready here');
+
+    await tap(dialog.getByRole('button', { name: 'Apply' }));
+    await sheetGone();
+    expect(section().getByRole('status')).toHaveTextContent('One item accepted.');
   });
 
   it('writes nothing when it is cancelled', async () => {
@@ -290,6 +313,6 @@ describe('bringing something in', () => {
     await sheetGone();
 
     expect(gateway.fake.writes()).toEqual([]);
-    expect(section().queryByRole('status')).toBeNull();
+    expect(section().getByRole('status')).toBeEmptyDOMElement();
   });
 });

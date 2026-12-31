@@ -6,10 +6,10 @@
  * native radio or checkbox underneath, a field whose error belongs to it.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 import type { Area } from '../../direction/types';
-import { AREA_COLORS } from '../../direction/types';
+import { AREAS, AREA_COLORS } from '../../direction/types';
 import { useDirection } from './useDirection';
 import { areaLabel, inOrder } from './words';
 
@@ -44,8 +44,12 @@ export function Problem({ id, children }: { id?: string; children: React.ReactNo
   );
 }
 
-/** What just happened, said once and politely. */
-export function Outcome({ children }: { children: React.ReactNode }) {
+/**
+ * What just happened, said once and politely. Always in the page, empty until
+ * there is something to say: a live region that arrives with its words already
+ * in it is one that several screen readers never read out.
+ */
+export function Outcome({ children }: { children: string | null }) {
   return (
     <p role="status" className="lk-small lkd-outcome">
       {children}
@@ -72,14 +76,16 @@ export function Dot({ area }: { area: Area }) {
 export function AreaNames({ areas }: { areas: readonly Area[] }) {
   const { snapshot } = useDirection();
   return (
-    <span className="lkd-areas">
+    <>
       {inOrder(areas).map(area => (
-        <span key={area} className="lkd-area">
-          <Dot area={area} />
-          {areaLabel(snapshot.profile.preferences.labels, area)}
-        </span>
+        <Fragment key={area}>
+          <span className="lkd-area">
+            <Dot area={area} />
+            {areaLabel(snapshot.profile.preferences.labels, area)}
+          </span>{' '}
+        </Fragment>
       ))}
-    </span>
+    </>
   );
 }
 
@@ -135,6 +141,13 @@ export function Remove({ what, onRemove }: RemoveProps) {
 // ============================================================================
 // Fields
 // ============================================================================
+
+/**
+ * The longest a name and a sentence can be. The same as the settings file's, so
+ * that nothing written here is refused when it is exported and read back.
+ */
+export const MAX_NAME = 60;
+export const MAX_SENTENCE = 500;
 
 export interface FieldWiring {
   id: string;
@@ -231,20 +244,19 @@ export function PillGroup({ legend, hint, children }: PillGroupProps) {
 export function AreaPills({
   legend,
   hint,
+  labels,
   value,
   onChange,
 }: {
   legend: string;
   hint?: React.ReactNode;
+  labels: Readonly<Record<Area, string>>;
   value: readonly Area[];
   onChange: (areas: Area[]) => void;
 }) {
-  const { snapshot } = useDirection();
-  const { labels } = snapshot.profile.preferences;
-  const all = Object.keys(AREA_COLORS) as Area[];
   return (
     <PillGroup legend={legend} hint={hint}>
-      {inOrder(all).map(area => (
+      {AREAS.map(area => (
         <Pill
           key={area}
           type="checkbox"
@@ -265,14 +277,13 @@ interface TickProps {
   type?: 'radio' | 'checkbox';
   name?: string;
   checked: boolean;
-  disabled?: boolean;
   onChange: (checked: boolean) => void;
   hint?: React.ReactNode;
   children: React.ReactNode;
 }
 
 /** One line of a list of choices: a native box, the words, and optionally a quieter line under them. */
-export function Tick({ type = 'checkbox', name, checked, disabled, onChange, hint, children }: TickProps) {
+export function Tick({ type = 'checkbox', name, checked, onChange, hint, children }: TickProps) {
   const id = useId();
   return (
     <div className="lkd-tick">
@@ -281,7 +292,6 @@ export function Tick({ type = 'checkbox', name, checked, disabled, onChange, hin
           type={type}
           name={name}
           checked={checked}
-          disabled={disabled}
           aria-describedby={hint ? id : undefined}
           onChange={event => onChange(event.target.checked)}
         />

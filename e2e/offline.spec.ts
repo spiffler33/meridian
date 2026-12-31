@@ -13,13 +13,11 @@
  * storage, which needs the phone.
  */
 
-import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import type { Page } from '@playwright/test'
 
 import { facesSettled, workerInControl } from './support/assets'
 import { sgt } from './support/instants'
-import { REPO_ROOT } from './support/origin'
+import { nextBuild } from './support/origin'
 import { appReady, queuedEvents, startClock } from './support/seed'
 import { expect, test } from './support/test'
 
@@ -89,22 +87,6 @@ test('what is written offline is there after an offline reload, once', async ({ 
   await expect(page.getByText('Return the borrowed ladder')).toHaveCount(1)
   expect((await queuedEvents(page)).map(event => event.fields?.text)).toEqual(['Return the borrowed ladder'])
 })
-
-/** The current build with a mark on it, and a worker that knows its page has changed. */
-function nextBuild(): string {
-  const next = path.join(REPO_ROOT, 'e2e/.artifacts/next-build')
-  rmSync(next, { recursive: true, force: true })
-  cpSync(path.join(REPO_ROOT, 'dist'), next, { recursive: true })
-  const page = path.join(next, 'index.html')
-  writeFileSync(page, readFileSync(page, 'utf8').replace('</head>', '<meta name="e2e-build" content="next"></head>'))
-  const worker = path.join(next, 'sw.js')
-  const source = readFileSync(worker, 'utf8')
-  const marker = '{url:"index.html",revision:"'
-  const at = source.indexOf(marker) + marker.length
-  if (at < marker.length) throw new Error('the worker no longer lists index.html the way this reads it')
-  writeFileSync(worker, `${source.slice(0, at)}00000000${source.slice(at + 8)}`)
-  return next
-}
 
 test('a new build takes over once, and what was queued survives it', async ({ page, origin }) => {
   await startClock(page, AT)

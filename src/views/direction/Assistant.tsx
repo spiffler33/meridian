@@ -136,9 +136,9 @@ function HandoffFlow({ onDone }: { onDone: () => void }) {
               )}
             </Field>
           ) : null}
-          {outcome === 'shared' || outcome === 'copied' || outcome === 'cancelled' ? (
-            <Outcome>{SHARE_WORDS[outcome]}</Outcome>
-          ) : null}
+          <Outcome>
+            {outcome === 'shared' || outcome === 'copied' || outcome === 'cancelled' ? SHARE_WORDS[outcome] : null}
+          </Outcome>
           <div className="lkd-buttons">
             <button type="button" className="lk-option lk-primary" onClick={share}>
               Share
@@ -158,7 +158,7 @@ function HandoffFlow({ onDone }: { onDone: () => void }) {
 // ============================================================================
 
 /** These can never be ticked, whatever the gateway says about them. */
-const NEVER: readonly InboundItem['verdict'][] = ['duplicate', 'stale', 'expired', 'echo'];
+const NEVER: readonly InboundItem['verdict'][] = ['duplicate', 'stale', 'expired', 'echo', 'unreadable'];
 
 function canAccept(item: InboundItem): boolean {
   return item.acceptable && !NEVER.includes(item.verdict);
@@ -185,7 +185,9 @@ function InboundFlow({ onAccepted, onCancel }: { onAccepted: (count: number) => 
     try {
       const next = await gateway.previewInbound(text);
       setPreview(next);
-      setTicked([]);
+      // Kept across a second look, for whatever is still there to be ticked.
+      const offered = next.ok ? next.items.filter(canAccept).map(item => item.id) : [];
+      setTicked(ids => ids.filter(id => offered.includes(id)));
       if (!next.ok) setProblem(next.error);
     } catch {
       setPreview(null);
@@ -203,6 +205,9 @@ function InboundFlow({ onAccepted, onCancel }: { onAccepted: (count: number) => 
       }
       setProblem(null);
       if (await run(() => gateway.applyInbound(preview.token, [...ticked]))) onAccepted(ticked.length);
+      // Refused whole. The list may have been overtaken — by the other device,
+      // by the clock — so what is on screen is judged again before a second try.
+      else await look();
     };
     return (
       <div className="lkd-editor">
@@ -238,7 +243,12 @@ function InboundFlow({ onAccepted, onCancel }: { onAccepted: (count: number) => 
           </div>
         ) : null}
         {problem === null ? null : <Problem>{problem}</Problem>}
-        {failed ? <Problem>Nothing was accepted. Try again.</Problem> : null}
+        {failed ? (
+          <Problem>
+            Nothing was accepted. A correction needs the item it corrects: if that is in the list, tick it too. This is
+            the list as it stands now.
+          </Problem>
+        ) : null}
         <div className="lkd-buttons">
           {open.length > 0 ? (
             <button type="button" className="lk-option lk-primary" onClick={() => void accept()}>
@@ -321,9 +331,9 @@ function Exchange() {
           Bring something in
         </button>
       </div>
-      {accepted === null ? null : (
-        <Outcome>{accepted === 1 ? 'One item accepted.' : `${accepted} items accepted.`}</Outcome>
-      )}
+      <Outcome>
+        {accepted === null ? null : accepted === 1 ? 'One item accepted.' : `${accepted} items accepted.`}
+      </Outcome>
 
       <Sheet
         open={handoff.open}

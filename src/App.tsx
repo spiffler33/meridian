@@ -25,6 +25,7 @@ import type { NowFrame } from './now/useNow';
 import type { CaptureSuggestion } from './pulse/contract';
 import { PulseSheet } from './pulse/PulseSheet';
 import { createLiveGateway } from './services/directionGateway';
+import { createManualExchange } from './services/exchangeBridge';
 import { DirectionView } from './views/DirectionView';
 import TowerView from './views/TowerView';
 import { PulseView } from './views/PulseView';
@@ -146,7 +147,11 @@ function AppContent() {
    * different screen to it — and handed the calendar whenever the mirror or
    * its freshness changes, so it reads the mirror as it is now.
    */
-  const [direction] = useState(() => createLiveGateway());
+  const [direction] = useState(() =>
+    // The assistant exchange is the manual one: the owner pastes in, and shares
+    // or copies out. Nothing here reaches a network; no relay is constructed.
+    createLiveGateway({ exchange: ports => createManualExchange(ports) })
+  );
   const { mirror, loaded, configured, error: calendarError, stale } = calendar;
   useEffect(() => {
     direction.setCalendar({ mirror, loaded, configured, error: calendarError, stale });
@@ -179,7 +184,7 @@ function AppContent() {
       case 'tower':
         return <TowerView mirror={calendar.mirror} />;
       case 'pulse':
-        return <PulseView />;
+        return <PulseView onCapture={capture} />;
       case 'habits':
         return (
           <HabitsView

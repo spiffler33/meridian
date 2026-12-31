@@ -17,11 +17,12 @@
  * not as a crash on the path that paints the day.
  */
 
-import { AREAS, isArea } from '../direction/types';
+import { isArea } from '../direction/types';
 import type { Area, DayWindow, Goal, Provenance, Stance } from '../direction/types';
+import { canonicalAreas, isFields, isLocalDay, isTimeZone, oneOf } from '../exchange/reading';
+import type { Fields } from '../exchange/reading';
 import { deviceTimeZone, dayKey } from './calendar';
 import { ENTITY, recordsOf } from './entities';
-import { zoneFormat } from './intlParts';
 
 /** The fixed id of the `directionPrefs` singleton. Never derived or resolved. */
 export const DIRECTION_PREFS_ID = 'direction';
@@ -164,56 +165,35 @@ export type ExchangeRow = {
 // ============================================================================
 
 /*
- * Exact checks of formats a machine writes. Each one answers "is this exactly
- * that thing", and none of them reads language: a value that is nearly right
- * is not right.
+ * Exact checks of formats a machine writes. The ones a value from outside is
+ * held to as well live with the rest of that reading, in `exchange/reading.ts`,
+ * and are passed on from here so a row has one place to ask.
  */
+export { canonicalAreas, isFields, isLocalDay, isTimeZone, oneOf };
+export type { Fields };
 
-const DAY_LENGTH = 10;
 const MINUTES_PER_DAY = 1440;
 const DAYS_PER_WEEK = 7;
 
+/*
+ * What the services accept, what a settings file may hold, and what an export
+ * therefore writes. One list, because they are one promise: anything the owner
+ * can save here can be exported and read back.
+ */
+
 /** The longest a soft context may be asked to linger. A year is already "never fades". */
-const MAX_FADE_DAYS = 366;
-
+export const MAX_FADE_DAYS = 366;
 /** No cadence or limit a person means is larger than this per day or week. */
-const MAX_RATE = 1000;
-
-/**
- * Exactly a calendar date, `YYYY-MM-DD`.
- *
- * By round trip rather than by a pattern, for the reason `entities.ts` gives
- * over its own copy: `Date.parse` rolls `2026-02-30` into March, and only
- * formatting the answer back out catches that.
- */
-export function isLocalDay(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length !== DAY_LENGTH) return false;
-  const wall = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(wall) && new Date(wall).toISOString().slice(0, DAY_LENGTH) === value;
-}
-
-/**
- * A zone this runtime can compute a local day in.
- *
- * Asked of `Intl` itself, because it is the thing that throws: a journal line
- * naming a zone this browser has never heard of would otherwise take down
- * every view that asks what day it is.
- */
-export function isTimeZone(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0) return false;
-  try {
-    zoneFormat(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The valid areas in a stored list: known ones only, once each, in display order. */
-export function canonicalAreas(value: unknown): Area[] {
-  if (!Array.isArray(value)) return [];
-  return AREAS.filter((area) => value.includes(area));
-}
+export const MAX_RATE = 1000;
+export const MIN_YEAR = 1900;
+export const MAX_YEAR = 2200;
+/** An area's name, a context's label or heading, a part of a morning. */
+export const MAX_NAME = 60;
+/** A goal, in the owner's words. */
+export const MAX_WORDS = 500;
+/** Room for `exchange:<origin>:<originId>` at its longest, which is the id an accepted constraint is kept under. */
+export const MAX_RECORD_ID = 200;
+export const MAX_MORNING_PARTS = 12;
 
 function isWhole(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
@@ -253,9 +233,6 @@ export function exchangeRowId(origin: string, originId: string): string {
 // Field readers
 // ============================================================================
 
-/** A record's fields are whatever the journal said they were: check each one. */
-export type Fields = Readonly<Record<string, unknown>>;
-
 /** Stands in for a missing timestamp, exactly as `entities.ts` does it. */
 const EPOCH_FLOOR = new Date(0).toISOString();
 
@@ -268,18 +245,15 @@ export const STRENGTHS: readonly ContextRow['strength'][] = ['soft', 'commitment
 export const STANCES: readonly Stance[] = ['ease', 'strain', 'attention', 'enough', 'rest'];
 const EXCHANGE_STATUSES: readonly ExchangeRow['status'][] = ['applied', 'dismissed', 'cancelled'];
 
-export function isFields(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** One of a closed set, or undefined. */
-export function oneOf<T extends string>(value: unknown, options: readonly T[]): T | undefined {
-  return options.find((option) => option === value);
-}
-
 function text(fields: Fields, key: string): string | null {
   const value = fields[key];
   return typeof value === 'string' ? value : null;
+}
+
+/** Text that says something. A blank name is no name: nobody could see it, or tell it from its neighbour. */
+function words(fields: Fields, key: string): string | null {
+  const value = text(fields, key);
+  return value === null || value.trim().length === 0 ? null : value;
 }
 
 /** An ISO instant that parses, or null. */
@@ -328,9 +302,9 @@ function workMorningOf(value: unknown): DirectionPrefsRow['workMorning'] {
   const parts: { id: string; label: string }[] = [];
   for (const part of Array.isArray(value.parts) ? value.parts : []) {
     if (!isFields(part)) continue;
-    const { id, label } = part;
-    if (typeof id !== 'string' || id.length === 0 || typeof label !== 'string') continue;
-    if (parts.some((known) => known.id === id)) continue;
+    const id = words(part, 'id');
+    const label = words(part, 'label');
+    if (id === null || label === null || parts.some((known) => known.id === id)) continue;
     parts.push({ id, label });
   }
   return { enabled: value.enabled === true, window, parts };
@@ -427,22 +401,26 @@ export function toDirectionPrefsRow(id: string, record: Fields): DirectionPrefsR
  * was lost and read as a wish would be shown as something to do more of, which
  * is the one mistake a limit must never make. It is also what an edit landing
  * after a delete leaves behind — a record holding one field and no goal.
+ *
+ * A limit carries no cadence and nothing else carries a limit, whatever the
+ * record holds. Each field is merged on its own, so one device turning a wish
+ * into a limit while another edits its target leaves both behind.
  */
 export function toGoalRow(id: string, record: Fields): GoalRow | null {
   const area = record.area;
   const kind = oneOf(record.kind, GOAL_KINDS);
-  const words = text(record, 'text');
-  if (!isArea(area) || kind === undefined || words === null) return null;
+  const said = words(record, 'text');
+  if (!isArea(area) || kind === undefined || said === null) return null;
   return {
     id,
     area,
     kind,
-    text: words,
-    cadence: toCadence(record.cadence),
-    limit: toLimit(record.limit),
+    text: said,
+    cadence: kind === 'limit' ? null : toCadence(record.cadence),
+    limit: kind === 'limit' ? toLimit(record.limit) : null,
     window: toDayWindow(record.window),
     counts: toCounts(record.counts),
-    intentionYear: isWhole(record.intentionYear, 1, 9999) ? record.intentionYear : null,
+    intentionYear: isWhole(record.intentionYear, MIN_YEAR, MAX_YEAR) ? record.intentionYear : null,
     active: record.active !== false,
     source: oneOf(record.source, SOURCES) ?? 'direction',
     sourceRef: text(record, 'sourceRef'),
@@ -462,7 +440,7 @@ export function toGoalRow(id: string, record: Fields): GoalRow | null {
  * fixed commitment that can conflict with a real one.
  */
 export function toContextRow(id: string, record: Fields): ContextRow | null {
-  const label = text(record, 'label');
+  const label = words(record, 'label');
   const startAt = instant(record, 'startAt');
   const effect = oneOf(record.effect, EFFECTS);
   if (label === null || startAt === null || effect === undefined) return null;
@@ -473,7 +451,7 @@ export function toContextRow(id: string, record: Fields): ContextRow | null {
   return {
     id,
     label,
-    heading: text(record, 'heading'),
+    heading: words(record, 'heading'),
     startAt,
     endAt,
     zone,

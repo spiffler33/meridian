@@ -15,7 +15,7 @@ import type { Context } from '../../direction/types';
 import { isDay } from './days';
 import type { ContextDraft } from './gateway';
 import { Keeping } from './Keeping';
-import { AreaPills, Editor, Field, Tick } from './parts';
+import { AreaPills, Editor, Field, MAX_NAME, Tick } from './parts';
 import { useDirection, useWrite } from './useDirection';
 import { WindowFields, readWindow, windowText } from './WindowFields';
 import { daysWords } from './words';
@@ -115,6 +115,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
             className="lk-field"
             autoFocus
             autoComplete="off"
+            maxLength={MAX_NAME}
             value={label}
             onChange={event => setLabel(event.target.value)}
           />
@@ -154,6 +155,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
 
       <AreaPills
         legend="Areas"
+        labels={snapshot.profile.preferences.labels}
         hint={areas.length === 0 ? 'None picked means the whole day.' : undefined}
         value={areas}
         onChange={setAreas}
@@ -184,6 +186,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
                 type="text"
                 className="lk-field"
                 autoComplete="off"
+                maxLength={MAX_NAME}
                 value={heading}
                 onChange={event => setHeading(event.target.value)}
               />
@@ -246,7 +249,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
         </button>
       )}
 
-      {context ? <Keeping kind="context" id={context.id} scope={context.scope} always /> : null}
+      {context ? <Keeping kind="context" record={context} name={context.label} always /> : null}
     </Editor>
   );
 }
