@@ -19,6 +19,9 @@
  *   4. and after a wait for (2), a fresh calm second, because the end of one
  *      write is often the start of the next.
  *
+ * A page that was busy is looked at again every few seconds, and at once (plus
+ * the calm second) whenever anything happens on it.
+ *
  * Hidden is not an exception. Putting the app away the moment after pressing
  * Enter is ordinary, and the write is no further along for the page being out
  * of sight.
@@ -37,6 +40,8 @@ export interface QuietReloadDeps {
   whenQueuesIdle: () => Promise<void>;
   /** How long nothing must have happened. */
   calmMs?: number;
+  /** How soon to look again at a page that was busy. */
+  recheckMs?: number;
   setTimer?: (run: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
@@ -54,9 +59,11 @@ export interface QuietReload {
 }
 
 export const CALM_MS = 1000;
+export const RECHECK_MS = 5000;
 
 export function createQuietReload(deps: QuietReloadDeps): QuietReload {
   const calmMs = deps.calmMs ?? CALM_MS;
+  const recheckMs = deps.recheckMs ?? RECHECK_MS;
   const setTimer = deps.setTimer ?? ((run: () => void, ms: number) => globalThis.setTimeout(run, ms));
   const clearTimer = deps.clearTimer ?? ((handle: unknown) => globalThis.clearTimeout(handle as number));
 
@@ -89,10 +96,17 @@ export function createQuietReload(deps: QuietReloadDeps): QuietReload {
       return;
     }
 
-    // Nothing is being written. Is anything being held? If so, the next nudge
-    // asks again — there is always one: leaving a field, closing a sheet and
-    // putting the app away are all nudges.
-    if (deps.isBusy()) return;
+    // Nothing is being written. Is anything being held? If so, ask again
+    // shortly, as well as at the next nudge. Leaving a field, closing a sheet
+    // and putting the app away are all nudges, but they are not the only way a
+    // page stops being busy: a sheet closed in the same instant the app was put
+    // away finishes leaving with nobody touching anything, and a box
+    // re-enables itself when its save lands. Without this the update simply
+    // waited for the next visit.
+    if (deps.isBusy()) {
+      timer = setTimer(settle, recheckMs);
+      return;
+    }
 
     reloaded = true;
     deps.reload();

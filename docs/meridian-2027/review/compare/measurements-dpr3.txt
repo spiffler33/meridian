@@ -1,0 +1,28 @@
+scripts/reference/compare.mjs, DPR 3. Offsets are scene minus reference in CSS px, lower edges aligned.
+Only boxes more than 0.5px apart are listed. The two paper widths differ on purpose: the scene keeps
+the words clear of the check.
+
+chromium-393x852-rest: worst box 0.02px (headline); pixels differing >1% 0.035%, >4% 0.001%, >10% 0.000%; MAE 71.3186 (0.00108825)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+chromium-393x852-open: worst box 0.02px (headline); pixels differing >1% 0.040%, >4% 0.016%, >10% 0.006%; MAE 37.6213 (0.000574064)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+chromium-393x793-rest: worst box 0.02px (headline); pixels differing >1% 0.037%, >4% 0.002%, >10% 0.000%; MAE 69.4338 (0.00105949)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+chromium-393x793-open: worst box 0.02px (headline); pixels differing >1% 0.038%, >4% 0.015%, >10% 0.004%; MAE 31.1954 (0.000476011)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+webkit-393x852-rest: worst box 0.03px (Later today); pixels differing >1% 0.101%, >4% 0.082%, >10% 0.082%; MAE 5.22695 (7.97581e-05)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+webkit-393x852-open: worst box 0.03px (Later today); pixels differing >1% 0.029%, >4% 0.022%, >10% 0.019%; MAE 5.38247 (8.21313e-05)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+webkit-393x793-rest: worst box 0.03px (Later today); pixels differing >1% 0.067%, >4% 0.046%, >10% 0.046%; MAE 3.76964 (5.7521e-05)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00
+webkit-393x793-open: worst box 0.03px (Later today); pixels differing >1% 0.032%, >4% 0.024%, >10% 0.021%; MAE 5.84249 (8.91507e-05)
+   paper headline       dx    0.01  dy    0.01  dw  -63.03  dh   -0.01
+   paper caption        dx    0.00  dy    0.02  dw  -56.58  dh    0.00

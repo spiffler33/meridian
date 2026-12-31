@@ -239,22 +239,28 @@
   opacity: 1;
 }
 
-/* The sheet's own Lakeside surface: what `cqw` is measured against inside it. */
+/*
+ * The sheet's own Lakeside surface: what `cqw` is measured against inside it.
+ *
+ * Never wider than a phone, wherever it is drawn. Over a legacy view the mask
+ * is the viewport; inside the scene the mask is the scene's own boundary, and
+ * on a phone held sideways that boundary is 852px across. Measured against
+ * that, every size in the sheet doubled: a 61px title, and the capture field
+ * below the fold. So the limit belongs to the frame, not to one kind of mask.
+ */
 .lk-frame {
   position: relative;
   display: flex;
   width: 100%;
+  max-width: 480px;
   height: 100%;
+  margin-inline: auto;
   align-items: flex-end;
   pointer-events: none;
 }
 
 .lk-frame > .lk-sheet {
   pointer-events: auto;
-}
-
-.lk-mask-viewport .lk-frame {
-  max-width: 480px;
 }
 
 .lk-away {

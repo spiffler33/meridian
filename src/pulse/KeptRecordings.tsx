@@ -69,6 +69,7 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
     if (!typing) return;
     return () => {
       window.clearTimeout(timer.current);
+      timer.current = 0;
       const text = unwritten.current;
       unwritten.current = null;
       if (text === null) return;
@@ -78,7 +79,6 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
   }, [typing, id, at, heardBy]);
 
   const write = (text: string) => {
-    window.clearTimeout(timer.current);
     if (wordsOnly && isBlank(text)) {
       // Cleared to be typed again. Writing that down would leave nothing in
       // this capture, and the next look would tidy it away mid-sentence. The
@@ -87,8 +87,12 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
       return;
     }
     unwritten.current = text;
+    // One on its way takes the latest with it, so steady typing cannot put it off.
+    if (timer.current !== 0) return;
     timer.current = window.setTimeout(() => {
-      void keepWords({ id, at }, { text, heardBy }).catch(() => undefined);
+      timer.current = 0;
+      const latest = unwritten.current;
+      if (latest !== null) void keepWords({ id, at }, { text: latest, heardBy }).catch(() => undefined);
     }, WORDS_DELAY_MS);
   };
 
@@ -102,6 +106,7 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
     // Safe now, so its sound can go. Anything still on its way to be kept is
     // dropped with it.
     window.clearTimeout(timer.current);
+    timer.current = 0;
     unwritten.current = null;
     void settle(id).catch(() => undefined);
     return true;

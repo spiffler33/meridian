@@ -34,5 +34,9 @@ export const PIECE_MS = 1_000;
  */
 export const MUTE_GRACE_MS = 1_000;
 
-/** How long after the last keystroke words are written down. Long enough not to write per letter. */
+/**
+ * How far behind the keyboard the device may be. Counted from the first thing
+ * not yet written down and not from the last, or someone typing steadily would
+ * have nothing written at all until they paused.
+ */
 export const WORDS_DELAY_MS = 300;

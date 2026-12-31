@@ -27,6 +27,7 @@ import {
   setState,
   setToken,
   updatePendingCapture,
+  upsertPendingCapture,
 } from './db'
 import type { PendingCaptureRecord } from './db'
 
@@ -492,6 +493,19 @@ describe('pending captures', () => {
     expect(await listPendingCaptures()).toEqual([
       capture('a', { bytes: 7, state: 'waiting', text: 'the gate is open' }),
     ])
+  })
+
+  it('begins a record where there is none, and otherwise changes only what it was given', async () => {
+    await upsertPendingCapture(capture('a', { text: 'the' }), { text: 'the' })
+    expect(await listPendingCaptures()).toEqual([capture('a', { text: 'the' })])
+
+    await appendPendingAudio('a', 0, piece(1, 2), { bytes: 2, durationMs: 1000 })
+    await upsertPendingCapture(capture('a', { text: 'the gate' }), { text: 'the gate' })
+    // The recording it found there is not reset to the one it would have begun.
+    expect(await listPendingCaptures()).toEqual([
+      capture('a', { text: 'the gate', bytes: 2, durationMs: 1000 }),
+    ])
+    expect(bytesOf(await getPendingAudio('a'))).toEqual([[1, 2]])
   })
 
   it('stores neither the piece nor the new totals when the write fails', async () => {

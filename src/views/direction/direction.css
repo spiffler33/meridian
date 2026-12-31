@@ -62,6 +62,11 @@
   padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
 }
 
+/* Tabbing back up the page must not end with the focus underneath the bar. */
+.lkd-body :is(button, input, textarea, [tabindex]) {
+  scroll-margin-block: 68px 24px;
+}
+
 /* ── Sections ─────────────────────────────────────────────────────────────── */
 
 .lkd-first {
@@ -260,7 +265,6 @@
   column-gap: 12px;
 }
 
-
 .lkd-problem {
   margin: 4px 0;
   color: var(--lk-ink);
@@ -354,6 +358,11 @@
   gap: 12px;
 }
 
+/* One label may run to a second line; the controls under them still line up. */
+.lkd-count {
+  align-items: end;
+}
+
 .lkd-pills {
   display: flex;
   flex-wrap: wrap;
@@ -365,7 +374,7 @@
   display: inline-flex;
 }
 
-/* Unseen and out of the way: it is the label around it that is pressed. */
+/* Unseen, and over the whole of its face: what is pressed is the real control. */
 .lkd-pill input {
   position: absolute;
   inset: 0;
@@ -373,7 +382,6 @@
   height: 100%;
   margin: 0;
   opacity: 0;
-  pointer-events: none;
 }
 
 .lkd-pill-face,

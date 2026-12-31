@@ -34,9 +34,9 @@ vi.mock('../lib/db', async (importOriginal) => {
       if (device.full) throw new actual.DbError('transaction', 'QuotaExceededError: the device is full');
       return actual.appendPendingAudio(...args);
     },
-    updatePendingCapture: async (...args: Parameters<typeof actual.updatePendingCapture>) => {
+    upsertPendingCapture: async (...args: Parameters<typeof actual.upsertPendingCapture>) => {
       if (device.refusesDrafts) throw new actual.DbError('transaction', 'QuotaExceededError: the device is full');
-      return actual.updatePendingCapture(...args);
+      return actual.upsertPendingCapture(...args);
     },
     listPendingCaptures: async () => {
       if (device.unreadable) throw new actual.DbError('open', 'another tab is in the way');
@@ -701,6 +701,22 @@ describe('closing never destroys anything', () => {
     await title('Saved');
     expect(await getPulses()).toEqual([{ id, text: 'the ferry left early', at: NOW.toISOString() }]);
     await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+  });
+
+  it('typed words are written down while they are being typed, not only once the typing stops', async () => {
+    mount({ open: true });
+    await title('A quick note');
+    const said = 'the ferry left early and nobody was on the quay';
+    let written = '';
+    // Steadily, with never a pause long enough to look like the end.
+    for (let end = 1; end <= said.length && written === ''; end += 1) {
+      typeNote(said.slice(0, end));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      written = (await listPendingCaptures())[0]?.text ?? '';
+    }
+    expect(written.length).toBeGreaterThan(0);
+    expect(written.length).toBeLessThan(said.length);
+    expect(said.startsWith(written)).toBe(true);
   });
 
   it('typed words survive a page that goes without closing anything', async () => {

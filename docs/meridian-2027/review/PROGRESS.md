@@ -11,13 +11,43 @@ Synthetic data only. No personal details belong in this file.
 |---|---|
 | Baseline at `91771e8` — 716 tests, tsc, lint, build, asset hashes | clean, recorded below |
 | Foundation: routes, layers, Lakeside tokens, locked assets in the build | done |
-| Lakeside + Field Journal scene | in progress |
-| Direction logic (projection, contexts, evidence, lights) | in progress |
-| Voice-first Pulse | in progress |
-| Persistence, config import, exchange, Worker proof | in progress |
-| Browser QA harness | in progress |
-| Integration: real state into Now, Direction screen | pending |
-| Review folder: REPORT, screenshots, motion recording | pending |
+| Lakeside + Field Journal scene, gestures, sheets, the earlier undo | done |
+| Direction logic (projection, contexts, evidence, lights) | done — 271 tests of its own |
+| Voice-first Pulse (typed, kept recordings, opt-in browser recogniser) | done; capture's store is moving to its own database for rollback |
+| Persistence, settings import, exchange, disabled Worker proof | done |
+| Direction screen, ten sections, live gateway | done |
+| Assistant exchange wired by hand into Direction | done |
+| A commitment recorded on a Tower item (`when?`) | done |
+| Browser QA harness, both engines, production build | running: matrix and regression table to come |
+| Review folder: REPORT, screenshots, motion recording | in progress |
+| Final gates on a quiet machine | pending |
+
+## What review found, and what was done about it
+
+Found by the independent browser pass against the production build, in two engines:
+
+| | What | State |
+|---|---|---|
+| Q1 | Back from an address the owner arrived on was a trap | fixed, regression test |
+| Q3 | The day did not roll over at midnight while the app was open | fixed, regression test |
+| Q7 | Arrow keys stepped a date that was not on screen | fixed |
+| Q9 | The page reloaded onto a new build seconds after launch, whatever was in hand | fixed: the reload waits for quiet |
+| Q12 | A Tower row doubled after a completion from Now | fixed, regression test |
+| Q13 | A natural double tap completed and then undid | fixed: 700 ms settle |
+| Q14 | "now" in the last minute before something starts | fixed: time left rounds up |
+| Q15 | **Data loss**: a sentence sent while an update was waiting could vanish | fixed: no reload while any write is queued or a field is mid-save |
+| Q16 | Sheets drawn at twice the size on a phone held sideways | fixed |
+| Q17 | Forward could start a recording nobody asked for | with the capture worker |
+
+Found by the lead while integrating:
+
+- Nothing in the app let the owner record a due time on one of his own items, so the sky could only ever hold a
+  fixture's commitment. Tower now asks `when?`.
+- Tower's hoped-for day (`expects_by`) came back after an absence as something that "was due" and raised a light.
+  It is now carried only while that day is today or ahead.
+- The undo for one completion vanished when the next priority took the check. It stays, as a quiet line.
+- The main database's version had been raised for capture, which would have made a deploy impossible to roll back
+  on a device. Capture's records are moving to a database of their own.
 
 ## Baseline (before any change)
 
