@@ -242,6 +242,16 @@ describe('not knowing', () => {
     });
   });
 
+  it('does not say nothing is recorded directly above a context that is in force', () => {
+    // A context that only leans steers nothing without a calendar to rest on,
+    // so the direction is still unknown. It is in force all the same.
+    const leaning = context('Quiet fortnight', '2027-01-10', '2027-01-20', { effect: 'ease', areas: ['self'] });
+    const said = at({ calendar: noCalendar(), profile: profile({ contexts: [leaning] }) });
+    expect(said.confidence).toBe('none');
+    expect(said.influences.map(influence => influence.label)).toEqual(['Quiet fortnight']);
+    expect(said.reason).toBe('Quiet fortnight is in force, and nothing else is recorded for this moment.');
+  });
+
   it('names an entry that takes the whole day', () => {
     const trip = event('Island trip', '2027-01-11 18:00', '2027-01-14 12:00');
     expect(at({ calendar: calendar([trip]) }).reason).toBe('Island trip is on the calendar all day.');

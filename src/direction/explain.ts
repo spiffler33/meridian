@@ -223,13 +223,25 @@ function roomClause(moment: Moment): string | undefined {
   return empty ? undefined : 'nothing else is on the calendar today';
 }
 
+/**
+ * Not knowing, said plainly — and never in the same breath as its opposite.
+ *
+ * A context that only leans or eases can be in force while the direction is
+ * still unknown: with no calendar to rest on it steers nothing. It is listed
+ * under the reason all the same, so "Nothing is recorded for this moment."
+ * directly above it read as a contradiction. The sentence names what is in
+ * force first, and then says what is true of everything else.
+ */
 function unknownGround(moment: Moment): Ground {
   const { covering, ongoing, reliable } = moment.horizon;
+  const names = moment.contexts.map(active => nameOf(active.context));
+  const nothing =
+    names.length === 0
+      ? 'Nothing is recorded for this moment.'
+      : `${joinWords(names)} ${names.length === 1 ? 'is' : 'are'} in force, and nothing else is recorded for this moment.`;
   return {
     reason:
-      covering !== undefined && !ongoing && reliable
-        ? `${titleOf({ title: covering })} is on the calendar all day.`
-        : 'Nothing is recorded for this moment.',
+      covering !== undefined && !ongoing && reliable ? `${titleOf({ title: covering })} is on the calendar all day.` : nothing,
     confidence: 'none',
     restsOnCalendar: true,
   };
