@@ -49,7 +49,8 @@ export const CLEAN: Audit = {
 
 /** Audit everything live inside `within`. */
 export async function audit(page: Page, within: Locator = page.locator('body')): Promise<Audit> {
-  return within.evaluate(root => {
+  return within.evaluate(async root => {
+    const twoFrames = () => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     const words = (element: Element) =>
       (element.getAttribute('aria-label') ?? ((element as HTMLElement).innerText || element.tagName))
         .trim()
@@ -97,7 +98,17 @@ export async function audit(page: Page, within: Locator = page.locator('body')):
     const covered: string[] = []
     for (const control of real) {
       const target = targetOf(control)
-      if (!inView(target.getBoundingClientRect())) bring(target)
+      // In view is not enough: it may be half under a header that stays put.
+      const first = target.getBoundingClientRect()
+      const under = [first.top + 1, first.bottom - 1].some(edge => {
+        const hit = document.elementFromPoint(first.left + first.width / 2, edge)
+        return hit !== null && !target.contains(hit) && hit.closest('label') !== target
+      })
+      if (!inView(first) || under) {
+        bring(target)
+        // WebKit answers for where things were until it has drawn them where they are.
+        await twoFrames()
+      }
       const box = target.getBoundingClientRect()
       const left = Math.max(box.left, 0)
       const right = Math.min(box.right, innerWidth)
@@ -126,7 +137,8 @@ export async function audit(page: Page, within: Locator = page.locator('body')):
       }
       const wide = reach(-1, 0) + reach(1, 0) + 1
       const tall = reach(0, -1) + reach(0, 1) + 1
-      if (wide < 43 || tall < 43) small.push(`${words(control)} ${wide}x${tall}`)
+      // Counted in whole pixels from a middle that may lie between two: up to two are lost.
+      if (wide < 42 || tall < 42) small.push(`${words(control)} ${wide}x${tall}`)
     }
     for (const [scroller, top] of scrolled) scroller.scrollTop = top
 

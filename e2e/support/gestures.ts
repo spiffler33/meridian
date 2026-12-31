@@ -100,7 +100,12 @@ export async function touchDrag(page: Page, from: Point, to: Point, options: Dra
     session.send('Input.dispatchTouchEvent', { type, touchPoints: points })
   try {
     await send('touchStart', [from])
-    for (const point of along(from, to, moves)) await send('touchMove', [point])
+    for (const point of along(from, to, moves)) {
+      await send('touchMove', [point])
+      // A frame each. Faster than any finger, Chromium takes it for a fling and
+      // withholds the click of the next tap, whatever the page does.
+      await page.waitForTimeout(16)
+    }
     if (holdMs > 0) await page.waitForTimeout(holdMs)
     await beforeRelease?.()
     await send('touchEnd', [])
