@@ -105,14 +105,21 @@ function stanceSentence(moment: Moment, report: DatedReport): string | undefined
 }
 
 function notedSentence(facts: readonly DatedFact[]): string {
-  const times = facts.length;
-  if (times === 0) return 'Nothing noted this week.';
+  const count = facts.length;
+  if (count === 0) return 'Nothing noted this week.';
   const days = new Set(facts.map(fact => fact.day)).size;
-  const estimated = facts.filter(fact => fact.kind === 'estimated').length;
-  const guessed = estimated === 0 ? '' : times === 1 ? ', as an estimate' : `, ${estimated} of them estimated`;
-  if (times === 1) return `Noted once this week${guessed}.`;
-  if (days === 1) return `Noted ${times} times this week, all on one day${guessed}.`;
-  return times === days ? `Noted on ${days} days this week${guessed}.` : `Noted ${times} times on ${days} days this week${guessed}.`;
+  const guessed = estimatedClause(count, facts.filter(fact => fact.kind === 'estimated').length);
+  if (count === 1) return `Noted once this week${guessed}.`;
+  const times = count === 2 ? 'twice' : `${count} times`;
+  if (days === 1) return `Noted ${times} this week, on one day${guessed}.`;
+  return count === days ? `Noted on ${days} days this week${guessed}.` : `Noted ${times} on ${days} days this week${guessed}.`;
+}
+
+/** How much of what was noted is somebody's figure rather than a plain fact. */
+function estimatedClause(count: number, estimated: number): string {
+  if (estimated === 0) return '';
+  if (count === 1) return ', as an estimate';
+  return estimated === count ? ', all of it estimated' : `, ${estimated} of them estimated`;
 }
 
 function dueSentence(moment: Moment, due: readonly Commitment[]): string {

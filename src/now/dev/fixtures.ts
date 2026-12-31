@@ -75,6 +75,7 @@ const REFERENCE: NowViewModel = {
   calendarNote: null,
   lights: REFERENCE_LIGHTS,
   action: { kind: 'complete', ariaLabel: 'Mark Project sign-off done' },
+  earlierUndo: null,
   backupFailing: false,
 };
 
@@ -83,6 +84,7 @@ const DONE: NowViewModel = {
   headline: 'Open until 16:00',
   caption: `Project sorted${DOT}Gym in 1h 45m`,
   action: { kind: 'undo', ariaLabel: 'Undo Project sign-off' },
+  earlierUndo: null,
 };
 
 const NEUTRAL: NowViewModel = {
@@ -97,6 +99,7 @@ const NEUTRAL: NowViewModel = {
   calendarNote: 'calendar not connected',
   lights: AREAS.map(area => light(area, 'unknown')),
   action: null,
+  earlierUndo: null,
   backupFailing: false,
 };
 
@@ -138,6 +141,7 @@ const CONFLICT: NowViewModel = {
     { ref: 'tower:kite', title: 'Collect the kite before the shop shuts' },
   ],
   action: null,
+  earlierUndo: null,
 };
 
 const BACKUP_FAILING: NowViewModel = { ...REFERENCE, backupFailing: true };

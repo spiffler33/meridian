@@ -100,6 +100,7 @@ function Harness() {
           calls.push('act');
           setActed(was => !was);
         },
+        undo: () => calls.push('undo'),
         choose: ref => calls.push(`choose ${ref}`),
         goDirection: go('direction'),
         goRead: go('read'),

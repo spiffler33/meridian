@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './styles/lakeside.css'
 import App from './App.tsx'
+import { queuedWork, whenQueuesIdle } from './lib/async'
 import { openLayers, subscribeLayers } from './lib/layers'
+import { createQuietReload, pageIsBusy } from './lib/quietReload'
 import { registerSW } from 'virtual:pwa-register'
 
 createRoot(document.getElementById('root')!).render(
@@ -23,47 +25,37 @@ createRoot(document.getElementById('root')!).render(
  * the page reloads onto the build it serves.
  *
  * That reload arrives a second or two after launch, whatever is on screen,
- * and until Meridian 2027 that was safe unannounced: every write was durable
- * before it could happen. A voice note being recorded, or a sentence half
- * typed into a sheet, is not durable yet. So the reload WAITS while the owner
- * is in the middle of something — capture open, a sheet up, a field in use —
- * and happens the moment they are not, or the moment the app is put away.
- * (`onNeedReload` is the hook for this; in auto-update mode the plugin never
- * calls `onNeedRefresh`, which is what this file used to pass.)
+ * and a reload destroys whatever is not yet durable: a voice note being
+ * recorded, a sentence half typed into a sheet — and a write that has been
+ * started and has not landed. So the reload WAITS until it is quiet, and what
+ * quiet means is in `lib/quietReload.ts`: a calm second, nothing queued or
+ * being written anywhere, nothing in the owner's hands. Being hidden is not an
+ * exception. (`onNeedReload` is the hook for this; in auto-update mode the
+ * plugin never calls `onNeedRefresh`, which is what this file used to pass.)
  *
- * Guarded so one bad worker cannot put the page in a reload loop: a refresh
- * only ever happens once per load.
+ * One bad worker cannot put the page in a reload loop: the reload is asked for
+ * at most once per load.
  */
-let reloadWanted = false
-let refreshing = false
+const quiet = createQuietReload({
+  reload: () => window.location.reload(),
+  isBusy: () => pageIsBusy(document, openLayers),
+  queuedWork,
+  whenQueuesIdle,
+})
 
-function inTheMiddleOfSomething(): boolean {
-  const active = document.activeElement
-  const typing =
-    active instanceof HTMLElement &&
-    (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
-  if (typing) return true
-  return openLayers().some(id => id === 'pulse' || id.startsWith('sheet:'))
-}
-
-function reloadWhenQuiet(): void {
-  if (!reloadWanted || refreshing) return
-  // Hidden is always quiet enough: capture keeps what it has when the page is
-  // put away, and there is nobody watching for the flash.
-  if (document.visibilityState === 'visible' && inTheMiddleOfSomething()) return
-  refreshing = true
-  window.location.reload()
-}
-
-document.addEventListener('visibilitychange', reloadWhenQuiet)
-// `focusout` fires before the next element takes focus; ask again once it has.
-window.addEventListener('focusout', () => window.setTimeout(reloadWhenQuiet, 0))
-subscribeLayers(reloadWhenQuiet)
+// Every one of these is a moment after which the page may have become quiet.
+// Each restarts the calm second; none of them reloads anything by itself.
+document.addEventListener('visibilitychange', quiet.nudge)
+window.addEventListener('focusout', quiet.nudge)
+window.addEventListener('pointerdown', quiet.nudge, { capture: true, passive: true })
+window.addEventListener('keydown', quiet.nudge, { capture: true, passive: true })
+window.addEventListener('popstate', quiet.nudge)
+window.addEventListener('hashchange', quiet.nudge)
+subscribeLayers(quiet.nudge)
 
 registerSW({
   immediate: true,
   onNeedReload() {
-    reloadWanted = true
-    reloadWhenQuiet()
+    quiet.want()
   },
 })

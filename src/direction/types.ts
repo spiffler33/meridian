@@ -312,6 +312,8 @@ export type CalendarInput = {
   /** The local days the mirror says it covers, inclusive. */
   coversFromDay?: string;
   coversToDay?: string;
+  /** When the mirror was last written, where it says. A stale note can then say how old it is. */
+  syncedAtMs?: number;
   /** Timed events touching today or tomorrow, cancelled ones already removed. */
   events: CalendarAnchor[];
   /** All-day entries for today: context, never a countdown. */

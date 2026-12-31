@@ -9,14 +9,14 @@
 import { useState } from 'react';
 
 import { Icon } from '../../components/lake/icons';
+import { localDay as localDayOf, openContextLastDay } from '../../direction';
 import type { Context } from '../../direction/types';
-import { dayKey } from '../../lib/calendar';
 import { ContextEditor } from './ContextEditor';
 import { daysBetween } from './days';
 import { Keeping } from './Keeping';
-import { AreaNames, Editor, Field, Problem, Remove, Section } from './parts';
+import { AreaNames, Editor, Field, Outcome, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
-import { daysWords, effectWords, nearDayWords, sentence, spanWords, windowWords } from './words';
+import { dateWords, daysWords, effectWords, nearDayWords, sentence, spanWords, windowWords } from './words';
 
 // ============================================================================
 // Where a context is in its life
@@ -35,10 +35,11 @@ function phaseOf(context: Context, nowMs: number): Phase {
 
 /** The local day it stopped: the one the owner ended it on, or its own last day. */
 function lastDayOf(context: Context, timeZone: string): string {
-  if (context.endedAtMs !== undefined) return dayKey(context.endedAtMs, timeZone);
+  if (context.endedAtMs !== undefined) return localDayOf(context.endedAtMs, timeZone);
   return context.endDay ?? context.startDay;
 }
 
+/** Open-ended and soft: it lasts for as long as the owner keeps saying it is true. */
 function fades(context: Context): boolean {
   return context.endDay === undefined && context.strength === 'soft';
 }
@@ -59,6 +60,7 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
   const { gateway, snapshot } = useDirection();
   const { failed, run } = useWrite();
   const { open, show, hide, opener } = useInlineEditor();
+  const [affirmed, setAffirmed] = useState(false);
   const { localDay, timeZone } = snapshot;
 
   if (open) {
@@ -70,12 +72,13 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
   }
 
   const byHand = context.endedAtMs !== undefined;
-  const fading = phase !== 'ended' && fades(context);
+  // The review horizon: how far this one runs if nothing more is said about it.
+  const horizon = phase === 'active' ? openContextLastDay(context, snapshot.profile.preferences, timeZone) : null;
   const since = byHand
     ? `ended ${nearDayWords(lastDayOf(context, timeZone), localDay)}`
-    : fading
-      ? `still true as of ${nearDayWords(dayKey(context.affirmedAtMs, timeZone), localDay)}`
-      : null;
+    : horizon === null
+      ? null
+      : `${localDay > horizon ? 'faded' : 'fades'} after ${dateWords(horizon, localDay)}`;
   const facts = [
     since,
     context.strength === 'commitment' ? 'fixed' : null,
@@ -93,15 +96,20 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
         {context.window ? ` ${windowWords(context.window)}` : null}
       </p>
       {facts.length > 0 ? <p className="lk-small">{sentence(facts.join(' · '))}</p> : null}
-      <Keeping kind="context" id={context.id} scope={context.scope} />
+      <Keeping kind="context" record={context} name={context.label} />
 
       <div className="lkd-actions">
-        {fading ? (
+        {horizon !== null ? (
           <button
             type="button"
             className="lk-link"
             aria-label={`Still true: ${context.label}`}
-            onClick={() => void run(() => gateway.affirmContext(context.id))}
+            onClick={() =>
+              void run(async () => {
+                await gateway.affirmContext(context.id);
+                setAffirmed(true);
+              })
+            }
           >
             Still true
           </button>
@@ -150,6 +158,8 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
         />
       </div>
       {failed ? <Problem>That did not go through. Nothing has changed; try again.</Problem> : null}
+      {/* Said on the day it was already said, it moves no date: the tap still has to be answered. */}
+      <Outcome>{affirmed && horizon !== null ? 'Noted: still true today.' : null}</Outcome>
     </li>
   );
 }
@@ -158,6 +168,9 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
 // The review horizon
 // ============================================================================
 
+/** A year of saying nothing. What is stored reads back only up to here. */
+const MAX_FADE_DAYS = 366;
+
 function FadeEditor({ onDone }: { onDone: () => void }) {
   const { gateway, snapshot } = useDirection();
   const { failed, run } = useWrite();
@@ -165,7 +178,8 @@ function FadeEditor({ onDone }: { onDone: () => void }) {
   const [attempt, setAttempt] = useState(0);
 
   const days = text.trim() === '' ? NaN : Number(text);
-  const error = Number.isInteger(days) && days >= 1 ? null : 'A whole number of days, 1 or more.';
+  const error =
+    Number.isInteger(days) && days >= 1 && days <= MAX_FADE_DAYS ? null : `A whole number of days, 1 to ${MAX_FADE_DAYS}.`;
 
   const save = async () => {
     if (error !== null) {

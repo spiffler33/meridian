@@ -136,9 +136,9 @@ function HandoffFlow({ onDone }: { onDone: () => void }) {
               )}
             </Field>
           ) : null}
-          {outcome === 'shared' || outcome === 'copied' || outcome === 'cancelled' ? (
-            <Outcome>{SHARE_WORDS[outcome]}</Outcome>
-          ) : null}
+          <Outcome>
+            {outcome === 'shared' || outcome === 'copied' || outcome === 'cancelled' ? SHARE_WORDS[outcome] : null}
+          </Outcome>
           <div className="lkd-buttons">
             <button type="button" className="lk-option lk-primary" onClick={share}>
               Share
@@ -158,7 +158,7 @@ function HandoffFlow({ onDone }: { onDone: () => void }) {
 // ============================================================================
 
 /** These can never be ticked, whatever the gateway says about them. */
-const NEVER: readonly InboundItem['verdict'][] = ['duplicate', 'stale', 'expired', 'echo'];
+const NEVER: readonly InboundItem['verdict'][] = ['duplicate', 'stale', 'expired', 'echo', 'unreadable'];
 
 function canAccept(item: InboundItem): boolean {
   return item.acceptable && !NEVER.includes(item.verdict);
@@ -321,9 +321,9 @@ function Exchange() {
           Bring something in
         </button>
       </div>
-      {accepted === null ? null : (
-        <Outcome>{accepted === 1 ? 'One item accepted.' : `${accepted} items accepted.`}</Outcome>
-      )}
+      <Outcome>
+        {accepted === null ? null : accepted === 1 ? 'One item accepted.' : `${accepted} items accepted.`}
+      </Outcome>
 
       <Sheet
         open={handoff.open}

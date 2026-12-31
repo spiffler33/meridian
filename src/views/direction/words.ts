@@ -9,10 +9,11 @@
  * reach, as something remaining, or as a count so far.
  */
 
+import { isoWeekday } from '../../direction';
 import type { Area, Context, DayWindow, Goal, Provenance } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import type { InboundVerdict, ShareOutcome } from './gateway';
-import { MINUTES_IN_DAY, daysBetween, formatDay, timeOfMinutes, weekdayOf } from './days';
+import { MINUTES_IN_DAY, daysBetween, formatDay, isDay, timeOfMinutes } from './days';
 
 // ============================================================================
 // Small joins
@@ -58,6 +59,7 @@ const HALF_A_YEAR = 183;
  * and never in the middle of one.
  */
 export function dateWords(day: string, today: string): string {
+  if (!isDay(day)) return day;
   const far = Math.abs(daysBetween(today, day)) > HALF_A_YEAR;
   const words = formatDay(day, { day: 'numeric', month: 'long', ...(far ? { year: 'numeric' } : {}) });
   return words.split(' ').join('\u00a0');
@@ -69,7 +71,7 @@ export function nearDayWords(day: string, today: string): string {
   if (away === 0) return 'today';
   if (away === 1) return 'tomorrow';
   if (away === -1) return 'yesterday';
-  if (away > 1 && away < 7) return WEEKDAYS[weekdayOf(day) - 1];
+  if (away > 1 && away < 7) return WEEKDAYS[isoWeekday(day) - 1];
   return dateWords(day, today);
 }
 
@@ -191,6 +193,7 @@ export const VERDICT_WORDS: Readonly<Record<InboundVerdict, string>> = {
   echo: 'came from Meridian',
   cancelled: 'withdrawn',
   ambiguous: 'needs a choice',
+  unreadable: 'could not be read',
 };
 
 /** What happened to a summary. Never "sent": nothing here can know that. */

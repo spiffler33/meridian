@@ -20,6 +20,9 @@ import { createFakeGateway } from './fakeGateway';
 // on is usually doing something else. A slow answer is not a wrong one.
 vi.setConfig({ testTimeout: 20_000 });
 
+// jsdom has no page to scroll and says so loudly each time it is asked.
+window.scrollTo = vi.fn();
+
 /** Let everything already under way finish. */
 export async function turn(): Promise<void> {
   await act(async () => {
@@ -36,6 +39,11 @@ export async function tap(element: HTMLElement): Promise<void> {
 
 export function fill(element: HTMLElement, value: string): void {
   fireEvent.change(element, { target: { value } });
+}
+
+/** What an element says, as it reads: the spaces that keep a date on one line are still spaces. */
+export function wordsOf(element: HTMLElement): string {
+  return (element.textContent ?? '').split('\u00a0').join(' ');
 }
 
 /** By role and exact accessible name, which is how the owner's screen reader finds it. */

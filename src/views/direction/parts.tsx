@@ -44,8 +44,12 @@ export function Problem({ id, children }: { id?: string; children: React.ReactNo
   );
 }
 
-/** What just happened, said once and politely. */
-export function Outcome({ children }: { children: React.ReactNode }) {
+/**
+ * What just happened, said once and politely. Always in the page, empty until
+ * there is something to say: a live region that arrives with its words already
+ * in it is one that several screen readers never read out.
+ */
+export function Outcome({ children }: { children: string | null }) {
   return (
     <p role="status" className="lk-small lkd-outcome">
       {children}
@@ -137,6 +141,13 @@ export function Remove({ what, onRemove }: RemoveProps) {
 // ============================================================================
 // Fields
 // ============================================================================
+
+/**
+ * The longest a name and a sentence can be. The same as the settings file's, so
+ * that nothing written here is refused when it is exported and read back.
+ */
+export const MAX_NAME = 60;
+export const MAX_SENTENCE = 500;
 
 export interface FieldWiring {
   id: string;

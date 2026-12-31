@@ -248,7 +248,8 @@ export function SettingsFile() {
     setProblem(null);
     void run(async () => {
       const undone = await gateway.undoImport();
-      if (undone) setSaid('Undone. Everything is as it was before the import.');
+      // True whether all of it went back or something had been changed since.
+      if (undone) setSaid('The import is undone. Anything you changed after it stays as you left it.');
       else setProblem('That import can no longer be undone: something it touched has changed since.');
     });
   };
@@ -272,7 +273,7 @@ export function SettingsFile() {
           </button>
         ) : null}
       </div>
-      {said === null ? null : <Outcome>{said}</Outcome>}
+      <Outcome>{said}</Outcome>
       {problem === null ? null : <Problem>{problem}</Problem>}
       {failed ? <Problem>It was not undone. Nothing has changed; try again.</Problem> : null}
 

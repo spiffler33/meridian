@@ -13,7 +13,7 @@
 
 import { explain, localDay, minuteOfDay, isoWeekday, presentNow, project } from '../direction';
 import { AREAS } from '../direction/types';
-import type { Area, LightState, Scope } from '../direction/types';
+import type { Area, LightState, ProjectionInput, Scope } from '../direction/types';
 import { subscribeSession } from '../lib/entities';
 import { scheduleFlush } from '../lib/sync';
 import { LIGHT_STATE_WORDS } from '../now/viewModel';
@@ -22,9 +22,7 @@ import type {
   DirectionGateway,
   DirectionSnapshot,
   GoalDraft,
-  HandoffDraft,
   ImportPreview,
-  InboundPreview,
   MorningState,
   ReportInput,
   ShareOutcome,
@@ -49,6 +47,7 @@ import {
 import type { PreferencesPatch } from './direction';
 import { buildProjectionInput } from './directionInput';
 import type { CalendarSnapshot } from './directionInput';
+import type { ManualExchange } from './exchangeBridge';
 import {
   applySettings,
   exportSettings,
@@ -63,13 +62,12 @@ export interface LiveGatewayDeps {
   /**
    * The assistant exchange, when this build has one wired. Absent, the screen
    * says so in one sentence and offers no dead buttons.
+   *
+   * A factory, because the exchange reads the same facts the screen does: it
+   * is handed the gateway's own reader, calendar included, and so can never
+   * summarise a different day from the one on screen.
    */
-  exchange?: {
-    buildHandoff: (range: 'day' | 'week') => Promise<HandoffDraft>;
-    shareHandoff: (text: string) => Promise<ShareOutcome>;
-    previewInbound: (text: string) => Promise<InboundPreview>;
-    applyInbound: (token: string, acceptedIds: string[]) => Promise<void>;
-  };
+  exchange?: (ports: { input: () => Promise<ProjectionInput> }) => ManualExchange;
 }
 
 /** How many previews are remembered. A token older than that no longer names anything. */
@@ -90,6 +88,7 @@ const NO_CALENDAR: CalendarSnapshot = { mirror: null, loaded: false, configured:
 
 export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
   let calendar: CalendarSnapshot = NO_CALENDAR;
+  const exchange = deps.exchange?.({ input: () => buildProjectionInput({ nowMs: Date.now(), calendar }) });
   const listeners = new Set<() => void>();
   const tell = () => {
     for (const listener of Array.from(listeners)) listener();
@@ -184,7 +183,7 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
         lights,
         morning,
         canUndoImport: lastImport !== null,
-        exchangeReady: deps.exchange !== undefined,
+        exchangeReady: exchange !== undefined,
       };
     },
 
@@ -367,25 +366,25 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
     // ── The assistant ──────────────────────────────────────────────────────
 
     async buildHandoff(range) {
-      if (deps.exchange === undefined) throw new Error('the exchange is not set up on this build');
-      return deps.exchange.buildHandoff(range);
+      if (exchange === undefined) throw new Error('the exchange is not set up on this build');
+      return exchange.buildHandoff(range);
     },
 
     shareHandoff(text) {
       // Not async, and nothing awaited before the call: a share sheet will not
       // open unless it is reached synchronously from the owner's tap.
-      if (deps.exchange === undefined) return Promise.resolve<ShareOutcome>('failed');
-      return deps.exchange.shareHandoff(text);
+      if (exchange === undefined) return Promise.resolve<ShareOutcome>('failed');
+      return exchange.shareHandoff(text);
     },
 
     async previewInbound(text) {
-      if (deps.exchange === undefined) return { ok: false, error: 'The exchange is not set up on this build.' };
-      return deps.exchange.previewInbound(text);
+      if (exchange === undefined) return { ok: false, error: 'The exchange is not set up on this build.' };
+      return exchange.previewInbound(text);
     },
 
     async applyInbound(token, acceptedIds) {
-      if (deps.exchange === undefined) throw new Error('the exchange is not set up on this build');
-      await deps.exchange.applyInbound(token, acceptedIds);
+      if (exchange === undefined) throw new Error('the exchange is not set up on this build');
+      await exchange.applyInbound(token, acceptedIds);
       wrote();
     },
   };

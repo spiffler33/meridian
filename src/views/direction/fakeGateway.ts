@@ -4,9 +4,9 @@
  * For tests and the dev harness only; nothing the app ships imports it. A write
  * changes what the next `load()` returns and tells every subscriber, a refused
  * write changes nothing, a preview writes nothing, and an import can be taken
- * back exactly until something else touches the profile. What it does NOT do is
- * stand in for the projection: its sky and its lights are the smallest rule
- * that lets the screen be seen reacting.
+ * back exactly until something else touches the profile. Which contexts are in
+ * force is the domain's own answer; its sky and its lights are not, and are the
+ * smallest rule that lets the screen be seen reacting.
  *
  * Everything a seed holds is fictional.
  */
@@ -21,12 +21,18 @@ import type {
   Scope,
   WorkMorning,
 } from '../../direction/types';
+import {
+  activeContexts,
+  addDays,
+  endOfThroughDay,
+  isoWeekday,
+  localDay,
+  minuteOfDay,
+  startOfDayMs,
+} from '../../direction';
 import { AREAS, DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, isArea } from '../../direction/types';
-import { dayKey } from '../../lib/calendar';
-import { zoneFormat, partsOf } from '../../lib/intlParts';
-import { startOfLocalDayMs } from '../../lib/ledger';
 import { LIGHT_STATE_WORDS } from '../../now/viewModel';
-import { addDaysTo, daysBetween, formatDay, isDay, weekdayOf, yearOf } from './days';
+import { formatDay, isDay, yearOf } from './days';
 import type {
   ContextDraft,
   DirectionGateway,
@@ -94,9 +100,9 @@ export function instantsOf(
   zone: string
 ): { startMs: number; endMs: number | undefined } {
   return {
-    startMs: startOfLocalDayMs(days.startDay, zone),
+    startMs: startOfDayMs(days.startDay, zone),
     // Exclusive: the midnight after the last included day.
-    endMs: days.endDay === undefined ? undefined : startOfLocalDayMs(addDaysTo(days.endDay, 1), zone),
+    endMs: days.endDay === undefined ? undefined : endOfThroughDay(days.endDay, zone),
   };
 }
 
@@ -226,7 +232,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
     minted += 1;
     return `${kind}-${minted}`;
   };
-  const today = () => dayKey(nowMs, timeZone);
+  const today = () => localDay(nowMs, timeZone);
   const announce = () => {
     for (const listener of [...listeners]) listener();
   };
@@ -256,35 +262,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
 
   // ── What the moment looks like ───────────────────────────────────────────
 
-  function minuteOfDay(): number {
-    const parts = zoneFormat(timeZone).formatToParts(new Date(nowMs));
-    return Number(partsOf(parts, 'hour')) * 60 + Number(partsOf(parts, 'minute'));
-  }
-
-  function inWindow(window: Context['window']): boolean {
-    if (window === undefined) return true;
-    const minute = minuteOfDay();
-    if (window.days !== undefined && !window.days.includes(weekdayOf(today()))) return false;
-    return minute >= window.startMin && minute < window.endMin;
-  }
-
-  function influencing(): Context[] {
-    const active = profile.contexts.filter(context => {
-      if (context.endedAtMs !== undefined) return false;
-      if (nowMs < context.startMs || (context.endMs !== undefined && nowMs >= context.endMs)) return false;
-      const fades = context.endDay === undefined && context.strength === 'soft';
-      const quietFor = daysBetween(dayKey(context.affirmedAtMs, timeZone), today());
-      if (fades && quietFor >= profile.preferences.openContextFadeDays) return false;
-      return inWindow(context.window);
-    });
-    const rank = (context: Context) =>
-      (context.strength === 'commitment' ? 4 : 0) +
-      (context.pinned ? 2 : 0) +
-      (context.areas.length > 0 || context.window !== undefined ? 1 : 0);
-    return active.sort(
-      (a, b) => rank(b) - rank(a) || b.affirmedAtMs - a.affirmedAtMs || (a.id < b.id ? -1 : 1)
-    );
-  }
+  const influencing = () => activeContexts(profile, nowMs).map(active => active.context);
 
   function sky(strongest: Context | undefined): DirectionSnapshot['heading'] {
     if (seed.heading) return { ...seed.heading };
@@ -322,8 +300,10 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
     if (lens === null || !lens.enabled) return null;
     const made = reports.filter(entry => entry.morningPart !== undefined && entry.day === today());
     const parts = made.map(entry => entry.morningPart ?? '');
+    const minute = minuteOfDay(nowMs, timeZone);
+    const { startMin, endMin, days } = lens.window;
     return {
-      inWindow: inWindow(lens.window),
+      inWindow: (days?.includes(isoWeekday(today())) ?? true) && minute >= startMin && minute < endMin,
       covered: parts.includes('all') ? ['all', ...lens.parts.map(part => part.id)] : [...new Set(parts)],
       reports: made.map(entry => ({ id: entry.id, part: entry.morningPart ?? '' })),
     };
@@ -431,7 +411,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
     const given = seed.handoff?.[range];
     if (given) return structuredClone(given);
     const day = today();
-    const monday = addDaysTo(day, 1 - weekdayOf(day));
+    const monday = addDays(day, 1 - isoWeekday(day));
     const long: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long' };
     const lines = [
       range === 'day'
@@ -456,8 +436,19 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
   }
 
   /** `{ "items": [{ "id", "rev", "summary", "detail", "origin", "expires", "withdrawn", "unclear" }] }` */
-  function judge(row: Json): InboundItem {
+  function judge(row: Json, position: number): InboundItem {
     const id = textOf(row.id);
+    // Entry by entry: one that is not an item says which field is missing, and loses only itself.
+    const missing = ['id', 'summary'].find(field => textOf(row[field]) === '');
+    if (missing !== undefined) {
+      return {
+        id: `entry-${position + 1}`,
+        summary: `Entry ${position + 1}`,
+        detail: `${missing} is missing.`,
+        verdict: 'unreadable',
+        acceptable: false,
+      };
+    }
     const rev = typeof row.rev === 'number' ? row.rev : 1;
     const withdrawn = row.withdrawn === true;
     const known = accepted.get(id);
@@ -693,7 +684,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
     async previewInbound(text) {
       await gate('previewInbound');
       const file = readJson(text);
-      const items = file === null ? [] : rows(file.items).filter(row => textOf(row.id) !== '');
+      const items = file === null ? [] : rows(file.items);
       if (items.length === 0) {
         return { ok: false, error: 'There is nothing here Meridian can read. It expects the assistant’s exchange format.' };
       }

@@ -14,7 +14,7 @@ import type { Area, Goal } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import { GoalEditor } from './GoalEditor';
 import { Keeping } from './Keeping';
-import { Dot, Editor, Field, Problem, Remove, Section } from './parts';
+import { Dot, Editor, Field, MAX_SENTENCE, Outcome, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
 import { KIND_WORDS, areaLabel, countWords, sentence, windowWords } from './words';
 
@@ -36,6 +36,8 @@ function GoalRow({ goal }: { goal: Goal }) {
   }
 
   const facts = [
+    // Only a settings file pauses one. It is still the owner's, so it is still shown.
+    goal.active ? null : 'paused',
     KIND_WORDS[goal.kind],
     countWords(goal),
     goal.window ? windowWords(goal.window) : null,
@@ -46,7 +48,7 @@ function GoalRow({ goal }: { goal: Goal }) {
     <li>
       <p className="lk-text lkd-own">{goal.text}</p>
       <p className="lk-small">{sentence(facts.join(' · '))}</p>
-      <Keeping kind="goal" id={goal.id} scope={goal.scope} />
+      <Keeping kind="goal" record={goal} name={goal.text} />
       <div className="lkd-actions">
         <button
           ref={opener}
@@ -67,7 +69,8 @@ function GoalRow({ goal }: { goal: Goal }) {
 function Enough({ area }: { area: Area }) {
   const { snapshot } = useDirection();
   const { open, show, hide, opener } = useInlineEditor();
-  const goals = snapshot.profile.goals.filter(goal => goal.area === area && goal.active);
+  const { labels } = snapshot.profile.preferences;
+  const goals = snapshot.profile.goals.filter(goal => goal.area === area);
 
   return (
     <>
@@ -83,7 +86,13 @@ function Enough({ area }: { area: Area }) {
       {open ? (
         <GoalEditor area={area} onDone={hide} />
       ) : (
-        <button ref={opener} type="button" className="lk-link lkd-add" onClick={show}>
+        <button
+          ref={opener}
+          type="button"
+          className="lk-link lkd-add"
+          aria-label={`Add to ${areaLabel(labels, area)}`}
+          onClick={show}
+        >
           <Icon name="plus" />
           Add
         </button>
@@ -114,6 +123,7 @@ interface Said {
 function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid: (said: Said | null) => void }) {
   const { gateway } = useDirection();
   const { failed, run } = useWrite();
+  const heading = useId();
   const [note, setNote] = useState<string | null>(null);
 
   const say = (stance: Saying, label: string) => {
@@ -130,14 +140,15 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
 
   return (
     <>
-      <h4 className="lk-kicker lkd-sub">How it is</h4>
-      <div className="lkd-pills">
+      <h4 id={heading} className="lk-kicker lkd-sub">
+        How it is
+      </h4>
+      <div className="lkd-pills" role="group" aria-labelledby={heading}>
         {SAYINGS.map(({ stance, label }) => (
           <button
             key={stance}
             type="button"
             className="lkd-say"
-            aria-pressed={said?.stance === stance}
             onClick={() => say(stance, label)}
           >
             {label}
@@ -145,11 +156,9 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
         ))}
       </div>
       {failed ? <Problem>That did not go through. Nothing was recorded; try again.</Problem> : null}
-      {said ? (
-        <div className="lkd-said">
-          <span className="lk-small" role="status">
-            Noted: {said.label.toLowerCase()}.
-          </span>
+      <div className="lkd-said">
+        <Outcome>{said ? `Noted: ${said.label.toLowerCase()}.` : null}</Outcome>
+        {said ? (
           <button
             type="button"
             className="lk-link"
@@ -163,8 +172,8 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
           >
             Undo
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {note === null ? (
         <button type="button" className="lk-link lkd-add" onClick={() => setNote('')}>
           With a note
@@ -177,6 +186,7 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
               className="lk-field"
               rows={2}
               autoFocus
+              maxLength={MAX_SENTENCE}
               value={note}
               onChange={event => setNote(event.target.value)}
             />
@@ -263,7 +273,10 @@ function AreaRow({ area }: { area: Area }) {
         >
           <Dot area={area} />
           <span className="lkd-row-words">
-            <span className="lkd-name">{areaLabel(snapshot.profile.preferences.labels, area)}</span>
+            <span className="lkd-name">
+              {areaLabel(snapshot.profile.preferences.labels, area)}
+              <span className="lkd-aside">, </span>
+            </span>
             <span className="lk-small">{snapshot.lights[area].words}</span>
           </span>
           <Icon name={open ? 'chevron-up' : 'chevron-down'} />

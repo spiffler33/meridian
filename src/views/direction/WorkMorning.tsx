@@ -13,7 +13,7 @@ import { Icon } from '../../components/lake/icons';
 import type { MorningPart, WorkMorning as Lens } from '../../direction/types';
 import { randomToken } from '../../lib/random';
 import type { MorningState } from './gateway';
-import { Editor, Problem, Remove, Section } from './parts';
+import { Editor, MAX_NAME, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
 import type { WindowText } from './WindowFields';
 import { WindowFields, readWindow, windowText } from './WindowFields';
@@ -35,6 +35,9 @@ const SUGGESTED: { window: WindowText; parts: MorningPart[] } = {
     { id: 'piece', label: 'One real piece of work' },
   ],
 };
+
+/** More than this is a list of tasks, and the settings file reads no more. */
+const MAX_PARTS = 12;
 
 /** Bytes of hex in a part's id where the browser mints no UUIDs. A part is only told from its siblings. */
 const PART_ID_BYTES = 8;
@@ -90,6 +93,7 @@ function LensEditor({ lens, onDone }: { lens: Lens | null; onDone: () => void })
               aria-label={`Part ${index + 1}`}
               autoComplete="off"
               autoFocus={part.id === added}
+              maxLength={MAX_NAME}
               value={part.label}
               onChange={event =>
                 setParts(parts.map(entry => (entry === part ? { ...part, label: event.target.value } : entry)))
@@ -105,19 +109,21 @@ function LensEditor({ lens, onDone }: { lens: Lens | null; onDone: () => void })
             </button>
           </div>
         ))}
-        <button
-          type="button"
-          className="lk-link lkd-add"
-          onClick={() => {
-            // Never the id of one taken out earlier: today's report about that one is not about this.
-            const id = randomToken(PART_ID_BYTES) ?? `part-${Date.now()}`;
-            setParts([...parts, { id, label: '' }]);
-            setAdded(id);
-          }}
-        >
-          <Icon name="plus" />
-          Add a part
-        </button>
+        {parts.length < MAX_PARTS ? (
+          <button
+            type="button"
+            className="lk-link lkd-add"
+            onClick={() => {
+              // Never the id of one taken out earlier: today's report about that one is not about this.
+              const id = randomToken(PART_ID_BYTES) ?? `part-${Date.now()}`;
+              setParts([...parts, { id, label: '' }]);
+              setAdded(id);
+            }}
+          >
+            <Icon name="plus" />
+            Add a part
+          </button>
+        ) : null}
         {parts.length === 0 ? <p className="lk-small">With none, one tap covers the whole morning.</p> : null}
       </div>
     </Editor>
@@ -129,34 +135,45 @@ function LensEditor({ lens, onDone }: { lens: Lens | null; onDone: () => void })
 // ============================================================================
 
 interface CoverProps {
-  /** What the chip says before it is covered, and after. */
+  /** What there is to cover: `The whole morning`, or a part in the owner's words. */
   label: string;
-  coveredLabel: string;
   part: string;
   covered: boolean;
-  wide?: boolean;
   /** The reports that can be taken back. None when it is known some other way. */
   reportIds: string[];
 }
 
-function Cover({ label, coveredLabel, part, covered, wide = false, reportIds }: CoverProps) {
+function Cover({ label, part, covered, reportIds }: CoverProps) {
   const { gateway } = useDirection();
   const { failed, run } = useWrite();
+  // Pressed from here, so what replaces the pressed control takes its focus.
+  const [pressed, setPressed] = useState(false);
+  const whole = part === WHOLE;
+
+  const act = (write: () => Promise<unknown>) => {
+    setPressed(true);
+    void run(write);
+  };
+
   return (
-    <div className={wide ? 'lkd-cover lkd-wide' : 'lkd-cover'}>
+    <div className={whole ? 'lkd-cover lkd-wide' : 'lkd-cover'}>
       {covered ? (
         <span className="lkd-covered">
           <span className="lkd-covered-words" role="status">
             <Icon name="check" />
-            {coveredLabel}
+            <span>
+              {label}
+              {whole ? ' is covered' : <span className="lkd-aside"> is covered</span>}
+            </span>
           </span>
           {reportIds.length > 0 ? (
             <button
               type="button"
               className="lk-link"
-              aria-label={`Undo ${coveredLabel}`}
+              aria-label={`Undo covering ${whole ? 'the whole morning' : label}`}
+              autoFocus={pressed}
               onClick={() =>
-                void run(async () => {
+                act(async () => {
                   for (const id of reportIds) await gateway.retractReport(id);
                 })
               }
@@ -169,7 +186,8 @@ function Cover({ label, coveredLabel, part, covered, wide = false, reportIds }: 
         <button
           type="button"
           className="lkd-say"
-          onClick={() => void run(() => gateway.report({ areas: ['work'], morningPart: part }))}
+          autoFocus={pressed}
+          onClick={() => act(() => gateway.report({ areas: ['work'], morningPart: part }))}
         >
           {label}
         </button>
@@ -183,16 +201,9 @@ function ThisMorning({ lens, morning }: { lens: Lens; morning: MorningState }) {
   const reportsOf = (part: string) => morning.reports.filter(report => report.part === part).map(report => report.id);
   const whole = morning.covered.includes(WHOLE);
   return (
-    <>
-      <h3 className="lk-kicker lkd-sub">Tap what is covered</h3>
-      <Cover
-        label="The whole morning"
-        coveredLabel="The whole morning is covered"
-        part={WHOLE}
-        covered={whole}
-        reportIds={reportsOf(WHOLE)}
-        wide
-      />
+    <div className="lkd-morning">
+      {whole ? null : <h3 className="lk-kicker lkd-sub">Tap what is covered</h3>}
+      <Cover label="The whole morning" part={WHOLE} covered={whole} reportIds={reportsOf(WHOLE)} />
       {/* The whole contains its parts: once it is covered there is nothing left to say about them. */}
       {whole ? null : (
         <div className="lkd-pills lkd-covers">
@@ -200,7 +211,6 @@ function ThisMorning({ lens, morning }: { lens: Lens; morning: MorningState }) {
             <Cover
               key={part.id}
               label={part.label}
-              coveredLabel={part.label}
               part={part.id}
               covered={morning.covered.includes(part.id)}
               reportIds={reportsOf(part.id)}
@@ -208,7 +218,7 @@ function ThisMorning({ lens, morning }: { lens: Lens; morning: MorningState }) {
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -249,13 +259,24 @@ export function WorkMorning() {
       {open ? (
         <LensEditor lens={lens} onDone={hide} />
       ) : lens === null ? (
-        <button ref={opener} type="button" className="lk-link lkd-add" onClick={show}>
+        <button
+          ref={opener}
+          type="button"
+          className="lk-link lkd-add"
+          aria-label="Set one up: a work morning"
+          onClick={show}
+        >
           <Icon name="plus" />
           Set one up
         </button>
       ) : (
         <div className="lkd-actions">
-          <button type="button" className="lk-link" onClick={() => switchTo(!lens.enabled)}>
+          <button
+            type="button"
+            className="lk-link"
+            aria-label={`${lens.enabled ? 'Turn off' : 'Turn on'} the work morning`}
+            onClick={() => switchTo(!lens.enabled)}
+          >
             {lens.enabled ? 'Turn off' : 'Turn on'}
           </button>
           <button ref={opener} type="button" className="lk-link" aria-label="Edit the work morning" onClick={show}>

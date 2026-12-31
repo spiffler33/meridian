@@ -40,20 +40,20 @@ describe('setting one up', () => {
   it('keeps nothing it suggested until it is turned on', async () => {
     const { gateway, now } = await showDirection(SEEDS.empty);
 
-    await tap(button('Set one up'));
+    await tap(button('Set one up: a work morning'));
     expect(section().getByLabelText('Starts')).toHaveValue('09:00');
     expect(section().getByLabelText('Part 1')).toHaveValue('Replies that matter');
     await tap(button('Cancel'));
 
     expect(gateway.fake.writes()).toEqual([]);
     expect((await now()).profile.preferences.workMorning).toBeNull();
-    expect(button('Set one up')).toHaveFocus();
+    expect(button('Set one up: a work morning')).toHaveFocus();
   });
 
   it('takes the window, the days and the parts as they were left', async () => {
     const { now } = await showDirection(SEEDS.empty);
 
-    await tap(button('Set one up'));
+    await tap(button('Set one up: a work morning'));
     fill(section().getByLabelText('Starts'), '08:30');
     fill(section().getByLabelText('Cutoff'), '11:45');
     await tap(section().getByLabelText('Friday'));
@@ -76,7 +76,7 @@ describe('setting one up', () => {
 
   it('says so when the cutoff is before the start', async () => {
     const { gateway } = await showDirection(SEEDS.empty);
-    await tap(button('Set one up'));
+    await tap(button('Set one up: a work morning'));
     fill(section().getByLabelText('Cutoff'), '08:00');
     await tap(button('Turn on'));
 
@@ -89,13 +89,13 @@ describe('setting one up', () => {
   it('turns off without forgetting, back on as it was, and is forgotten only on purpose', async () => {
     const { now } = await showDirection(SEEDS.populated);
 
-    await tap(button('Turn off'));
+    await tap(button('Turn off the work morning'));
     expect((await now()).profile.preferences.workMorning).toEqual({ ...LANTERN_MORNING, enabled: false });
     expect(section().getByText(/^Off\./)).toBeInTheDocument();
-    await tap(button('Turn on'));
+    await tap(button('Turn on the work morning'));
     expect((await now()).profile.preferences.workMorning).toEqual(LANTERN_MORNING);
 
-    await tap(button('Turn off'));
+    await tap(button('Turn off the work morning'));
     await tap(button('Remove the work morning'));
     await tap(button('Remove for good'));
     expect((await now()).profile.preferences.workMorning).toBeNull();
@@ -129,8 +129,9 @@ describe('covering a morning', () => {
     expect(section().getByRole('status')).toHaveTextContent('The whole morning is covered');
     // Nothing is left to tap but the way back: this is not a list to finish.
     expect(buttons()).toEqual(['Undo', 'Turn off', 'Edit']);
+    expect(section().queryByText('Tap what is covered')).toBeNull();
 
-    await tap(button('Undo The whole morning is covered'));
+    await tap(button('Undo covering the whole morning'));
     expect((await now()).morning).toEqual({ inWindow: true, covered: [], reports: [] });
     expect(button('The whole morning')).toBeInTheDocument();
   });
@@ -141,22 +142,25 @@ describe('covering a morning', () => {
     await tap(button('Direction for the team'));
 
     expect((await now()).morning?.covered).toEqual(['team']);
-    expect(section().getByRole('status')).toHaveTextContent('Direction for the team');
+    expect(section().getByRole('status')).toHaveTextContent('Direction for the team is covered');
+    // The control that was pressed is gone; what took its place has the focus.
+    expect(button('Undo covering Direction for the team')).toHaveFocus();
     expect(button('Replies that matter')).toBeInTheDocument();
     expect(button('The whole morning')).toBeInTheDocument();
 
-    await tap(button('Undo Direction for the team'));
+    await tap(button('Undo covering Direction for the team'));
     expect((await now()).morning?.covered).toEqual([]);
+    expect(button('Direction for the team')).toHaveFocus();
   });
 
   it('returns to the parts that were covered when the whole is taken back', async () => {
     const { now } = await showDirection(SEEDS.morning);
     await tap(button('Replies that matter'));
     await tap(button('The whole morning'));
-    await tap(button('Undo The whole morning is covered'));
+    await tap(button('Undo covering the whole morning'));
 
     expect((await now()).morning?.covered).toEqual(['replies']);
-    expect(button('Undo Replies that matter')).toBeInTheDocument();
+    expect(button('Undo covering Replies that matter')).toBeInTheDocument();
   });
 
   it('shows what is known some other way as covered, with nothing to take back', async () => {
@@ -170,7 +174,7 @@ describe('covering a morning', () => {
     await turn();
 
     expect(section().getByRole('status')).toHaveTextContent('One real piece of work');
-    expect(screen.queryByRole('button', { name: 'Undo One real piece of work' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo covering One real piece of work' })).toBeNull();
   });
 
   it('says so when it is refused', async () => {

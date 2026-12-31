@@ -206,9 +206,20 @@ export type ShareOutcome = 'shared' | 'copied' | 'cancelled' | 'failed';
  *  - `duplicate` — already accepted;
  *  - `stale`     — older than what is already here;
  *  - `expired`   — past its own expiry;
- *  - `echo`      — Meridian's own words, come back.
+ *  - `echo`      — Meridian's own words, come back;
+ *  - `unreadable` — an entry of the pasted list that is not a valid exchange
+ *    item. `detail` says which field and which rule, never the value. One bad
+ *    entry does not lose the others.
  */
-export type InboundVerdict = 'new' | 'duplicate' | 'stale' | 'expired' | 'echo' | 'cancelled' | 'ambiguous';
+export type InboundVerdict =
+  | 'new'
+  | 'duplicate'
+  | 'stale'
+  | 'expired'
+  | 'echo'
+  | 'cancelled'
+  | 'ambiguous'
+  | 'unreadable';
 
 export interface InboundItem {
   /** Unique within its preview: it is what the owner's tick names. */
@@ -220,8 +231,8 @@ export interface InboundItem {
   detail: string | null;
   /**
    * Whether accepting it would do anything. The service knows; the screen only
-   * adds that a duplicate, a stale, an expired and an echoed item can never be
-   * ticked, whatever this says.
+   * adds that a duplicate, a stale, an expired, an echoed and an unreadable
+   * item can never be ticked, whatever this says.
    */
   acceptable: boolean;
 }
