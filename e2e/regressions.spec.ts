@@ -165,3 +165,18 @@ test.describe('Q13: a double tap', () => {
     })
   }
 })
+
+test('Q16: on a phone held sideways a sheet is a phone wide, and so is its type', async ({ page, wire }) => {
+  await page.setViewportSize({ width: 852, height: 393 })
+  await seed(page, wire, walkthroughB())
+  const { light, pulse, sheet } = await sceneReady(page)
+  for (const opener of [light('Health'), pulse]) {
+    await opener.click()
+    const title = sheet.getByRole('heading', { level: 2 })
+    await expect(title).toBeVisible()
+    expect((await sheet.boundingBox())!.width).toBeLessThanOrEqual(480)
+    expect(await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(36)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+  }
+})
