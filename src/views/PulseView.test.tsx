@@ -46,12 +46,23 @@ vi.mock('../services/coder', async (importOriginal) => {
   return { ...actual, codePulse: codePulseMock };
 });
 
-import { closeDb, enqueue, outboxSize, peekOutbox } from '../lib/db';
-import type { OutboxRecord } from '../lib/db';
-import { ENTITY, readPulseVocabRow, resetSession } from '../lib/entities';
+import {
+  appendPendingAudio,
+  closeDb,
+  enqueue,
+  getPendingAudio,
+  listPendingCaptures,
+  outboxSize,
+  peekOutbox,
+  putPendingCapture,
+} from '../lib/db';
+import type { OutboxRecord, PendingCaptureRecord } from '../lib/db';
+import { ENTITY, newId, readPulseVocabRow, resetSession } from '../lib/entities';
 import type { JournalEvent } from '../lib/journal';
 import { PulseView } from './PulseView';
+import type { PulseViewProps } from './PulseView';
 import { AppProvider } from '../store/AppContext';
+import { announceCaptureChanged } from '../pulse/changes';
 import { getPulses, updateProfile } from '../services/data';
 import { getToday } from '../utils/dates';
 import { CODER_REV } from '../services/coder';
@@ -59,10 +70,10 @@ import type { Coding } from '../services/coder';
 
 const NOW = new Date('2026-08-27T12:00:00.000Z');
 
-function renderPulse() {
+function renderPulse(props: PulseViewProps = {}) {
   render(
     <AppProvider>
-      <PulseView />
+      <PulseView {...props} />
     </AppProvider>
   );
 }
@@ -483,5 +494,231 @@ describe('the nutrition line', () => {
     const line = await screen.findByText('620 kcal · of 1,800');
     expect(line).toBeInTheDocument();
     expect(line.textContent).not.toMatch(/over|under|left|remaining|good|goal/i);
+  });
+});
+
+/** How many coder calls this line drew. Never the spy's total: see the note at the top. */
+function codedTimes(line: string): number {
+  return codePulseMock.mock.calls.filter(([text]) => text === line).length;
+}
+
+describe('the microphone beside the box', () => {
+  it('is there only when the page was given somewhere for it to go', async () => {
+    const onCapture = vi.fn();
+    renderPulse({ onCapture });
+    fireEvent.click(await screen.findByRole('button', { name: 'record a pulse' }));
+    expect(onCapture).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    renderPulse();
+    await screen.findByLabelText('capture a pulse');
+    expect(screen.queryByRole('button', { name: 'record a pulse' })).toBeNull();
+  });
+});
+
+describe('correcting a line', () => {
+  const WRONG = 'the canoe is in the bard';
+  const RIGHT = 'the canoe is in the barn';
+  const AT = '2026-08-27T09:00:00.000Z';
+
+  async function withLine() {
+    await enqueue([
+      {
+        id: 'e-wrong',
+        device: 'a',
+        seq: 1,
+        ts: Date.parse(AT),
+        type: 'upsert',
+        entity: ENTITY.pulse,
+        entityId: 'p-wrong',
+        fields: { text: WRONG, at: AT },
+      } satisfies JournalEvent,
+    ]);
+    resetSession();
+    renderPulse();
+    await screen.findByText(WRONG);
+    fireEvent.click(screen.getByLabelText(/^actions for the pulse at/));
+    fireEvent.click(screen.getByRole('button', { name: 'correct' }));
+    return screen.getByLabelText(/^correct the pulse at/) as HTMLTextAreaElement;
+  }
+
+  it('is two taps away, starts from the words as they stand, and replaces the line on enter', async () => {
+    const editor = await withLine();
+    expect(editor).toHaveFocus();
+    expect(editor.value).toBe(WRONG);
+
+    fireEvent.change(editor, { target: { value: RIGHT } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+
+    // The editor goes first: while it is up, the words in it are only words.
+    await waitFor(() => expect(screen.queryByLabelText(/^correct the pulse at/)).toBeNull());
+    expect(screen.getByText(RIGHT)).toBeInTheDocument();
+    expect(screen.queryByText(WRONG)).toBeNull();
+
+    const [row] = await getPulses();
+    expect(row).toMatchObject({ text: RIGHT, at: AT });
+    // Superseded in one commit, and what was first said is still in the journal.
+    const events = (await peekOutbox<JournalEvent & OutboxRecord>()).filter((event) => event.entity === ENTITY.pulse);
+    expect(events.map((event) => [event.type, event.entityId])).toEqual([
+      ['upsert', 'p-wrong'],
+      ['delete', 'p-wrong'],
+      ['upsert', row.id],
+    ]);
+    await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
+  });
+
+  it('makes one correction out of an impatient enter', async () => {
+    const editor = await withLine();
+    fireEvent.change(editor, { target: { value: RIGHT } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: /^sav/ }));
+
+    await waitFor(() => expect(screen.queryByLabelText(/^correct the pulse at/)).toBeNull());
+    expect(await getPulses()).toHaveLength(1);
+    await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
+  });
+
+  it('leaves the line exactly as it was on escape', async () => {
+    const editor = await withLine();
+    fireEvent.change(editor, { target: { value: RIGHT } });
+    fireEvent.keyDown(editor, { key: 'Escape' });
+
+    expect(await screen.findByText(WRONG)).toBeInTheDocument();
+    expect((await getPulses()).map((row) => row.id)).toEqual(['p-wrong']);
+  });
+});
+
+describe('what is waiting', () => {
+  /** Each has an id of its own, as a real one does: one that is finished is never used again. */
+  async function leave(over: Partial<PendingCaptureRecord>, sound: readonly number[] = []): Promise<string> {
+    const record: PendingCaptureRecord = {
+      id: newId(),
+      startedAt: '2026-08-27T09:30:00.000Z',
+      state: 'waiting',
+      mime: null,
+      bytes: 0,
+      durationMs: 0,
+      text: '',
+      heardBy: null,
+      saved: false,
+      updatedAt: 1,
+      ...over,
+    };
+    await putPendingCapture(record);
+    if (sound.length > 0) {
+      await appendPendingAudio(record.id, 0, new Uint8Array(sound).buffer, {
+        mime: 'audio/mp4',
+        bytes: sound.length,
+        durationMs: 12_000,
+      });
+    }
+    return record.id;
+  }
+
+  it('is not on the page when nothing is', async () => {
+    renderPulse();
+    await screen.findByLabelText('capture a pulse');
+    expect(screen.queryByText('waiting')).toBeNull();
+  });
+
+  it('can be played, typed out or discarded, and becomes a line at the moment it was said', async () => {
+    const LINE = 'the heron came back';
+    const id = await leave({}, [1, 2, 3]);
+    renderPulse();
+
+    expect(await screen.findByRole('heading', { name: 'waiting' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play the recording from/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^discard the recording from/ })).toBeEnabled();
+    expect(screen.getByText('0:12')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^type out the recording from/ }));
+    const editor = screen.getByLabelText(/^what the recording from .* says$/);
+    expect(editor).toHaveFocus();
+    fireEvent.change(editor, { target: { value: LINE } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+
+    // In the stream, and no longer waiting.
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'waiting' })).toBeNull());
+    expect(await screen.findByText(LINE)).toBeInTheDocument();
+    expect(await getPulses()).toEqual([
+      expect.objectContaining({ id, text: LINE, at: '2026-08-27T09:30:00.000Z' }),
+    ]);
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+    expect(await getPendingAudio(id)).toEqual([]);
+    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
+  });
+
+  it('goes in two taps, and not in one', async () => {
+    await leave({}, [1]);
+    renderPulse();
+    fireEvent.click(await screen.findByRole('button', { name: /^discard the recording from/ }));
+    expect(await listPendingCaptures()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /^discard for good: the recording from/ }));
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'waiting' })).toBeNull());
+    expect(await getPulses()).toEqual([]);
+  });
+
+  it('includes words that were never saved, whatever day they are from', async () => {
+    await leave({ text: 'half a thought', startedAt: '2026-08-25T09:30:00.000Z' });
+    renderPulse();
+    expect(await screen.findByText('half a thought')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^finish the words from 25 Aug/ })).toBeEnabled();
+  });
+
+  it('keeps what was typed so far when the owner leaves it', async () => {
+    await leave({}, [1]);
+    renderPulse();
+    fireEvent.click(await screen.findByRole('button', { name: /^type out the recording from/ }));
+    fireEvent.change(screen.getByLabelText(/^what the recording from .* says$/), { target: { value: 'the heron' } });
+    fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+
+    expect(await screen.findByText('the heron')).toBeInTheDocument();
+    expect(await listPendingCaptures()).toEqual([expect.objectContaining({ text: 'the heron', bytes: 1 })]);
+    expect(await getPulses()).toEqual([]);
+  });
+
+  it('does not lose a line that is cleared to be typed again', async () => {
+    await leave({ text: 'half a thought' });
+    renderPulse();
+    fireEvent.click(await screen.findByRole('button', { name: /^finish the words from/ }));
+    const editor = screen.getByLabelText(/^what the words from .* says$/);
+    fireEvent.change(editor, { target: { value: '' } });
+    // Long enough for it to have been written down, then something else on the
+    // page has everyone look again.
+    await new Promise((resolve) => setTimeout(resolve, 360));
+    announceCaptureChanged();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(editor).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+    expect(await screen.findByText('half a thought')).toBeInTheDocument();
+  });
+
+  it('clears up after a note that was saved before a crash, and leaves one line', async () => {
+    const LINE = 'saved just in time';
+    const id = await leave({ text: LINE });
+    await enqueue([
+      {
+        id: 'e-landed',
+        device: 'a',
+        seq: 1,
+        ts: Date.parse('2026-08-27T09:30:00.000Z'),
+        type: 'upsert',
+        entity: ENTITY.pulse,
+        entityId: id,
+        fields: { text: LINE, at: '2026-08-27T09:30:00.000Z' },
+      } satisfies JournalEvent,
+    ]);
+    resetSession();
+    renderPulse();
+
+    expect(await screen.findByText(LINE)).toBeInTheDocument();
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+    expect(screen.queryByRole('heading', { name: 'waiting' })).toBeNull();
+    expect(await getPulses()).toHaveLength(1);
+    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
   });
 });

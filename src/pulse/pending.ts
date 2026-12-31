@@ -252,7 +252,7 @@ export async function reconcile(): Promise<PendingCapture[]> {
     if (live.has(record.id)) continue;
     const finished = record.saved || saved.has(record.id);
     if (finished || (!hasSound(record) && isBlank(record.text))) {
-      settled.add(record.id);
+      if (finished) settled.add(record.id);
       // Best effort. What does not go now is found again on the next open.
       await inTurn(() => deletePendingCapture(record.id)).catch(() => undefined);
       continue;

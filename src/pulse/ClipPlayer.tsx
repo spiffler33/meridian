@@ -99,7 +99,7 @@ export function ClipPlayer({
       <button type="button" className="pc-play" aria-label={`${LABEL[standing]} ${name}`} onClick={press}>
         <Icon name={standing === 'playing' ? 'pause' : 'play'} size="1.25em" />
       </button>
-      <span className="pc-time">
+      <span>
         {running ? `${clock(position)} of ${clock(durationMs)}` : clock(durationMs)}
       </span>
       {standing === 'unplayable' ? (
