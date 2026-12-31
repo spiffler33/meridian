@@ -1,14 +1,14 @@
 /**
  * Theme.
  *
- * One design in two lightnesses, plus following the OS. The five-palette
- * picker that used to live here (matrix, midnight, mono) was five different
- * designs wearing one layout; what replaced it is a single set of OKLCH tokens
- * whose day and night blocks differ by lightness, so there is one design to
- * keep coherent instead of five to keep in step.
+ * Lakeside daylight is the default (docs/meridian-2027/PLAN.md §2). Now itself
+ * is always daylight — the painting has one weather — so this preference only
+ * decides what the views that existed before it wear: the Lakeside paper and
+ * ink, or the earlier day and night palettes, which stay available to a device
+ * whose owner deliberately chose one.
  *
  * The preference is stored; the *resolved* value is what reaches the document.
- * `system` is resolved here rather than in CSS so that each palette is written
+ * `auto` is resolved here rather than in CSS so that each palette is written
  * exactly once in index.css — a media query would need a second copy of the
  * night block, and two copies drift.
  */
@@ -16,16 +16,17 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { getMeta, setMeta } from '../lib/db';
 
-/** What the owner chose. */
-export type ThemePreference = 'night' | 'day' | 'system';
+/** What the owner chose. `auto` follows the OS between lakeside and night. */
+export type ThemePreference = 'lakeside' | 'day' | 'night' | 'auto';
 
 /** What the document is actually wearing. */
-type Resolved = 'night' | 'day';
+type Resolved = 'lakeside' | 'day' | 'night';
 
 export const THEMES: { name: ThemePreference; label: string }[] = [
-  { name: 'night', label: 'night' },
+  { name: 'lakeside', label: 'lakeside' },
   { name: 'day', label: 'day' },
-  { name: 'system', label: 'system' },
+  { name: 'night', label: 'night' },
+  { name: 'auto', label: 'system' },
 ];
 
 const NAMES = THEMES.map(t => t.name);
@@ -33,9 +34,14 @@ const NAMES = THEMES.map(t => t.name);
 /**
  * Devices carry a theme chosen before this existed. A stored value is mapped
  * rather than discarded — the three dark palettes land on night, the two light
- * ones on day — so nobody re-picks a theme because the names changed. Anything
- * unrecognised falls through to following the OS, which is the safest guess
- * available about a device nobody has told us anything about.
+ * ones on day — so nobody re-picks a theme because the names changed.
+ *
+ * `system` is the exception, and deliberately. It was what every device stored
+ * when its owner had never chosen anything, so it is not evidence of a choice,
+ * and a device holding it gets the new default like a device holding nothing.
+ * Following the OS is still offered — it is stored as `auto` from here on, a
+ * value only an actual tap can write. `night` and `day` were only ever written
+ * by a tap, so they are intentional and they stay.
  */
 const LEGACY: Record<string, ThemePreference> = {
   dark: 'night',
@@ -43,12 +49,15 @@ const LEGACY: Record<string, ThemePreference> = {
   midnight: 'night',
   paper: 'day',
   mono: 'day',
+  system: 'lakeside',
 };
 
-function readPreference(value: unknown): ThemePreference {
-  if (typeof value !== 'string') return 'system';
+export const DEFAULT_THEME: ThemePreference = 'lakeside';
+
+export function readPreference(value: unknown): ThemePreference {
+  if (typeof value !== 'string') return DEFAULT_THEME;
   if ((NAMES as string[]).includes(value)) return value as ThemePreference;
-  return LEGACY[value] ?? 'system';
+  return LEGACY[value] ?? DEFAULT_THEME;
 }
 
 function prefersDark(): boolean {
@@ -56,18 +65,32 @@ function prefersDark(): boolean {
 }
 
 /**
- * The installed app's status bar reads `theme-color`, and index.html declares
- * one per OS scheme. Those are right until the owner picks a side the OS
- * disagrees with, so the resolved palette overwrites them — the two literals
- * are the measured backgrounds of the two blocks in index.css.
+ * The installed app's status bar reads `theme-color`. index.html declares the
+ * painting's sky, which is right for a launch into Now; the resolved palette
+ * overwrites it for every other view — the literals are the measured
+ * backgrounds of the three blocks in index.css. The app shell repaints the sky
+ * whenever Now is what is showing (see `paintStatusBar` callers).
  */
-const BAR: Record<Resolved, string> = { night: '#0d0b08', day: '#f6f3ec' };
+const BAR: Record<Resolved, string> = { lakeside: '#fffaf0', night: '#0d0b08', day: '#f6f3ec' };
 
-function paintStatusBar(resolved: Resolved): void {
+/** The top of the painting under its daylight veil. Matches `--lk-sky`. */
+export const SKY_BAR = '#9dd7f4';
+
+export function paintStatusBar(color: string): void {
   for (const tag of document.querySelectorAll('meta[name="theme-color"]')) {
-    tag.setAttribute('content', BAR[resolved]);
+    tag.setAttribute('content', color);
     tag.removeAttribute('media');
   }
+}
+
+function resolve(theme: ThemePreference): Resolved {
+  if (theme === 'auto') return prefersDark() ? 'night' : 'lakeside';
+  return theme;
+}
+
+/** The status-bar colour the current palette calls for on a view that is not Now. */
+export function barColorFor(theme: ThemePreference): string {
+  return BAR[resolve(theme)];
 }
 
 interface ThemeContextType {
@@ -101,20 +124,24 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     const apply = (resolved: Resolved) => {
       document.documentElement.setAttribute('data-theme', resolved);
-      paintStatusBar(resolved);
+      // Now owns the status bar while it is showing; the shell repaints the
+      // sky there, and this must not paint the paper over it.
+      if (document.documentElement.getAttribute('data-surface') !== 'now') {
+        paintStatusBar(BAR[resolved]);
+      }
     };
 
-    apply(theme === 'system' ? (prefersDark() ? 'night' : 'day') : theme);
+    apply(resolve(theme));
 
     // The applied theme is what matters; failing to remember it for next time
     // is not worth interrupting the owner over.
     void setMeta('theme', theme).catch(() => undefined);
 
-    if (theme !== 'system') return;
-    // Only `system` listens: an explicit choice must not move when the OS does.
+    if (theme !== 'auto') return;
+    // Only `auto` listens: an explicit choice must not move when the OS does.
     const query = window.matchMedia?.('(prefers-color-scheme: dark)');
     if (!query) return;
-    const onChange = (e: MediaQueryListEvent) => apply(e.matches ? 'night' : 'day');
+    const onChange = (e: MediaQueryListEvent) => apply(e.matches ? 'night' : 'lakeside');
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
   }, [theme]);

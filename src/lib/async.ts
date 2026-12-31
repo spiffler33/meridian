@@ -22,12 +22,52 @@ export function queued(): <T>(work: () => Promise<T>) => Promise<T> {
   let chain: Promise<void> = Promise.resolve();
   return <T>(work: () => Promise<T>): Promise<T> => {
     const run = chain.then(work);
-    chain = run.then(
-      () => undefined,
-      () => undefined
-    );
+    inHand += 1;
+    const settled = () => {
+      inHand -= 1;
+      if (inHand === 0) releaseIdleWaiters();
+    };
+    chain = run.then(settled, settled);
     return run;
   };
+}
+
+/**
+ * How much queued work the whole app has in hand: every turn waiting or
+ * running, across every queue made by `queued`.
+ *
+ * Every durable write in the app goes through one of those queues — a journal
+ * commit, a device-only setting, a kept recording. So this is the one honest
+ * answer to "is anything still being written?", and it is asked before the page
+ * is ever reloaded underneath the owner (main.tsx). A write that has been
+ * started and not yet landed is exactly what a reload would lose.
+ */
+let inHand = 0;
+let idleWaiters: (() => void)[] = [];
+
+function releaseIdleWaiters(): void {
+  const waiting = idleWaiters;
+  idleWaiters = [];
+  for (const resolve of waiting) resolve();
+}
+
+/** Turns waiting or running, in every queue. Zero means nothing is being written. */
+export function queuedWork(): number {
+  return inHand;
+}
+
+/**
+ * Resolves the next time every queue is empty — including work that was queued
+ * while waiting. Immediately, when nothing is in hand.
+ *
+ * "Empty" is true only at the instant it resolves: ask `queuedWork()` again
+ * before acting on it, in the same tick.
+ */
+export function whenQueuesIdle(): Promise<void> {
+  if (inHand === 0) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    idleWaiters.push(resolve);
+  });
 }
 
 /**

@@ -1,6 +1,8 @@
 # Meridian
 
-A single-user personal cockpit: an iPhone home-screen PWA and a laptop browser tab, for one person. React 19 · TypeScript · Vite 5 · Tailwind 3. No backend, no accounts, no server.
+A single-user pocket compass: an iPhone home-screen PWA and a laptop browser tab, for one person. React 19 · TypeScript · Vite 5 · Tailwind 3. No backend, no accounts, no server.
+
+Open it and see what deserves attention, when the next fixed thing happens, and whether there is room for something else. Say what changed. Close it. It is quiet the rest of the time, and it is exactly as welcoming on the tenth day away as on the first.
 
 ## Data
 
@@ -10,15 +12,23 @@ Backup needs a fine-grained GitHub PAT (that one repo, Contents: read and write)
 
 ## Surfaces
 
-The rail is **tower** · **pulse** · **habits** · **year** · **read**. Settings opens from the mark in the top-left corner.
+A plain launch opens **Now**: the Lakeside painting, the day and one direction in the sky, five lights on the water — Health, Work, Family, Build, Self — and the next scheduled thing in a small cream control. Tap that control and the same scene lifts into the **Field Journal**, with the rest of the day on paper. The mark opens **Direction**: what enough means for each area, the contexts in force, and why Meridian is pointing where it is. The microphone, in both positions, starts a **Pulse**.
+
+A commitment is something recorded, never inferred. In **Tower**, an active item asks `when?`: give it a time, the minutes it takes and the areas it belongs to, and it can take the sky when it is due. Nothing reads an item's words to decide that.
+
+Your own names for the five areas, a work morning, what enough means and a break in force belong in a **private settings file** (`docs/meridian-2027/SETTINGS_FORMAT.md`), imported through a preview in Direction and kept on the device unless you choose the journal. A real one never belongs in this repository.
+
+The tools that were here before are all still here. Their rail is **now** · **tower** · **pulse** · **habits** · **year** · **read**, and Settings opens from the mark in its top-left corner.
 
 | key | goes to |
 |---|---|
+| `n` `d` | now · direction |
 | `t` `p` `h` `y` `r` | tower · pulse · habits · year · read |
 | `s` | settings |
 | `w` | the week lens, opened over the year |
-| `0` | today |
+| `0` | now, today |
 | `←` `→` | previous / next day |
+| `Esc` | closes whatever is on top |
 
 Shortcuts stay off while typing in an input, a textarea, or a contenteditable.
 
@@ -30,7 +40,11 @@ npm run build     # tsc -b && vite build
 npm test          # vitest, watching; `npm test -- --run` for a single pass
 npm run lint      # eslint
 npm run preview   # serve the built dist/
+npm run assets:check   # after a build: the emitted painting and fonts are the locked bytes
+npm run e2e       # build, then Chromium + WebKit against the production build
 ```
+
+`npm run e2e` needs the browsers once: `npx playwright install chromium webkit`.
 
 ## Deploy
 
@@ -39,5 +53,7 @@ Push `main`. `.github/workflows/deploy.yml` builds and publishes to GitHub Pages
 ## More
 
 - `CLAUDE.md` — how the journal, the fold, sync, and the hard fences actually work. Authoritative.
-- `docs/DESIGN_PRINCIPLES.md` — the visual and interaction language.
+- `docs/meridian-2027/` — the Now redesign: PLAN, DESIGN, ACCEPTANCE, and `review/REPORT.md` for what was actually built.
+- `docs/meridian-2027/SETTINGS_FORMAT.md` · `EXCHANGE.md` · `CLOUDFLARE.md` — the private settings file, the hand-carried exchange with an assistant, and a relay that is a disabled proof and nothing more.
+- `docs/DESIGN_PRINCIPLES.md` — the visual and interaction language of the older views, and the voice of all of them.
 - `docs/archive/` — closed plans, kept for history. Nothing there describes current behaviour.

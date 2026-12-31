@@ -1,8 +1,14 @@
 /**
  * Layout
  *
- * The shell: a rail across the top, the view in the middle, and a sticky foot
- * that holds whatever the view docks there plus the backup line.
+ * The shell for the views that existed before Now: a rail across the top, the
+ * view in the middle, and a sticky foot that holds whatever the view docks
+ * there plus the backup line.
+ *
+ * Now and Direction are Lakeside surfaces and draw their own frame — the
+ * painting fills the screen, and a rail across the top of it would be a
+ * dashboard's header on a landscape. For those two this renders the view and
+ * nothing around it. Each keeps the backup line reachable itself.
  */
 
 import { useState } from 'react';
@@ -19,7 +25,12 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
+/** The Lakeside surfaces: full-bleed, with no rail and no footer of this shell's. */
+const BARE: readonly ViewType[] = ['now', 'direction'];
+
 const RAIL: { view: ViewType; label: string; shortcut: string }[] = [
+  // First, because it is home: the way back to the lake from any older view.
+  { view: 'now', label: 'now', shortcut: 'n' },
   { view: 'tower', label: 'tower', shortcut: 't' },
   { view: 'pulse', label: 'pulse', shortcut: 'p' },
   { view: 'habits', label: 'habits', shortcut: 'h' },
@@ -65,6 +76,12 @@ export function Layout({
 
   // Show "back to today" when viewing a past date on the day view
   const showTodayButton = currentView === 'habits' && !isToday(selectedDate);
+
+  if (BARE.includes(currentView)) {
+    // No dock slot here, so `useDock` answers `undefined` and a docked bar
+    // renders in place — which is what a surface drawing its own frame wants.
+    return <>{children}</>;
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-bg text-text">

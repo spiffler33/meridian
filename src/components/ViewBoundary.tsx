@@ -17,6 +17,23 @@
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+/**
+ * The ways out of a dead view, as addresses the router already answers.
+ *
+ * Links rather than calls into the shell, because the shell may not be there:
+ * Now and Direction draw their own frame, with no rail around them, and Now is
+ * what a plain launch opens. A fallback that only offered "reload" there would
+ * reload into the same crash, with every other view out of reach of a thumb.
+ */
+const WAYS_OUT: readonly { view: string; href: string }[] = [
+  { view: 'now', href: '#' },
+  { view: 'tower', href: '#view=tower' },
+  { view: 'pulse', href: '#view=pulse' },
+  { view: 'habits', href: '#view=habits' },
+  { view: 'year', href: '#view=year' },
+  { view: 'settings', href: '#view=settings' },
+];
+
 interface ViewBoundaryProps {
   /** What died, in the owner's words — the nav label of the view. */
   view: string;
@@ -45,11 +62,26 @@ export class ViewBoundary extends Component<ViewBoundaryProps, ViewBoundaryState
     if (!this.state.failed) return this.props.children;
 
     return (
-      <div className="rounded border border-border bg-bg-card px-4 py-3 font-mono text-sm">
+      <div
+        className="m-3 rounded border border-border bg-bg-card px-4 py-3 font-mono text-sm text-text"
+        // Clear of the status bar when this is all there is on the screen.
+        style={{ marginTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+      >
         <div className="text-error">the {this.props.view} view stopped working</div>
         <div className="mt-1 text-text-muted">
           nothing was lost — every change is already in the journal. another view is one tap away.
         </div>
+        <nav aria-label="other views" className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+          {WAYS_OUT.filter((way) => way.view !== this.props.view).map((way) => (
+            <a
+              key={way.view}
+              href={way.href}
+              className="py-1 text-accent underline underline-offset-2"
+            >
+              {way.view}
+            </a>
+          ))}
+        </nav>
         <button
           onClick={() => window.location.reload()}
           className="mt-3 text-text-muted underline underline-offset-2 transition-colors hover:text-accent"

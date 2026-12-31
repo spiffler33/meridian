@@ -16,17 +16,23 @@
     <!-- Pinch-zoom stays available: locking it out of a text-dense app to save
          a double-tap is the app getting in the way. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Meridian - A personal dashboard for daily execution and long-term perspective" />
-    <!-- Matches the palette's two backgrounds; ThemeProvider overwrites the
-         live one when the owner has chosen a side explicitly. -->
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3ec" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0b08" />
+    <meta name="description" content="Meridian - a pocket compass: what deserves attention, what is next, and room for the rest" />
+    <!-- The sky at the top of the Lakeside painting: a plain launch opens on
+         it. The app repaints this for every other view (ThemeContext). -->
+    <meta name="theme-color" content="#9dd7f4" />
+    <!-- The painting itself, asked for before the script that draws it. The
+         build rewrites this to the same hashed file the stylesheet uses. -->
+    <link rel="preload" as="image" href="/src/assets/lakeside/lake.webp" type="image/webp" />
     <!-- iOS PWA support -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Meridian" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Meridian</title>
+    <!-- Before first paint: marks a launch with no route in it, so the
+         stylesheet can show the lake while the app's script arrives. A file,
+         because this page's policy allows no inline script. -->
+    <script src="/boot.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -84,17 +84,139 @@
   --color-cite: oklch(74% 0.070 235);
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   PALETTE — lakeside
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/*
+ * Meridian 2027's daylight, and the default. The same token names the two
+ * palettes above fill, pointed at the Lakeside colours (docs/meridian-2027/
+ * DESIGN.md), so every view that existed before Now wears the same paper and
+ * ink as the Field Journal without one of its classes changing.
+ *
+ * These are the design's own hex values rather than OKLCH: they are measured
+ * off an approved reference, and restating them in another space would be a
+ * second copy to drift. Contrast against the paper, measured with the WCAG
+ * formula: text 10.99:1, secondary 7.68, muted 5.62, accent 6.30, error 5.93,
+ * settled 5.77, cite 5.82. `text-faint` stays the whisper tier (2.63) and
+ * still carries nothing load-bearing.
+ *
+ * `error` is rust, not red. Red is the Self light, and on this palette red
+ * never means that something went wrong.
+ */
+:root[data-theme='lakeside'] {
+  color-scheme: light;
+
+  --color-bg: #fffaf0;
+  --color-bg-card: #fffdf6;
+  --color-bg-hover: #f3eddd;
+  --color-border: #e5ddcc;
+  --color-border-focus: #b9ae98;
+
+  --color-text: #123e52;
+  --color-text-secondary: #315568;
+  --color-text-muted: #546967;
+  --color-text-faint: #8fa09d;
+
+  --color-accent: #196485;
+  --color-accent-quiet: #40687a;
+  --color-error: #9a4b20;
+
+  --color-settled: #24704d;
+  --color-cite: #1a6990;
+}
+
 /*
  * Holding paint. The stored theme lives in IndexedDB, which cannot be read
- * synchronously, so the first paint has to come from somewhere. Two properties
- * only — enough that a dark-OS device does not flash white, and not so much
- * that a third palette exists to drift out of step.
+ * synchronously, so the first paint has to come from somewhere. It used to
+ * follow the OS into the dark; daylight is the default now, so the holding
+ * colour is the paper — a device that deliberately kept the night palette
+ * sees one light frame on a cold open of an older view, and nobody else sees
+ * a dark one before the lake.
  */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    background-color: oklch(15% 0.008 68);
-    color: oklch(91% 0.014 82);
+:root:not([data-theme]) {
+  background-color: #fffaf0;
+  color: #123e52;
+}
+
+/*
+ * While Now is what is showing, the page behind it is the painting's own sky,
+ * so the status bar, the safe areas and any rubber-band overscroll have no
+ * edge to show. `data-surface` is set by the app shell; `data-boot` by
+ * public/boot.js before the first paint, for a launch with no route in it.
+ */
+:root[data-surface='now'],
+:root[data-boot='now']:not([data-surface]) {
+  background-color: #9dd7f4;
+}
+
+:root[data-surface='now'] body,
+:root[data-boot='now']:not([data-surface]) body {
+  background-color: #9dd7f4;
+}
+
+/*
+ * The lake, before any script has run. `#root` is empty until React commits
+ * its first frame; on a plain launch that frame is Lakeside, so the painting is
+ * what fills the wait.
+ *
+ * It has to be the SAME frame as the scene that replaces it, or the lake jumps
+ * and brightens on every launch: measured on the installed iPhone's viewport
+ * (393x793), the earlier top-pinned, unveiled version changed about 96% of the
+ * pixels at the hand-off. So this is the scene's own arithmetic (now.css),
+ * written out for a stylesheet with no script behind it:
+ *
+ *   --boot-w   the scene's width: the screen's on a phone, a centred column
+ *              with the page's paper around it on anything wider;
+ *   --boot-c   the canvas that width implies, 852 tall for every 393 wide;
+ *   --boot-y   where that canvas sits: bottom-aligned when it is taller than
+ *              the screen, so the water and the lights are never cut off;
+ *   the veil   the same daylight gradient the scene lays over the painting.
+ *
+ * Not covered: a phone held sideways, where the scene arranges itself
+ * differently. That launch still changes visibly.
+ */
+:root[data-boot='now'] {
+  --boot-w: 100vw;
+}
+
+@media (min-aspect-ratio: 70/100) and (min-height: 540px) {
+  :root[data-boot='now'] {
+    --boot-w: max(100dvh * 393 / 852, min(62dvh, 360px));
   }
+
+  :root[data-boot='now']:not([data-surface]),
+  :root[data-boot='now']:not([data-surface]) body {
+    background-color: #dcebf0;
+  }
+}
+
+:root[data-boot='now'] #root:empty {
+  --boot-c: calc(var(--boot-w) * 852 / 393);
+  --boot-y: calc(
+    max(0px, 100dvh - var(--boot-c)) -
+      min(max(0px, var(--boot-c) - 100dvh), max(0px, 0.338 * var(--boot-c) - 54px - 0.311 * var(--boot-w)))
+  );
+  position: fixed;
+  inset: 0 0 auto;
+  width: var(--boot-w);
+  height: 100dvh;
+  margin: 0 auto;
+  background:
+    linear-gradient(
+        180deg,
+        #fff9e44d,
+        #fffbef2b 22%,
+        transparent 33%,
+        transparent 59%,
+        #d9f3fb55 70%,
+        #e5f7fc33 85%,
+        transparent
+      )
+      0 var(--boot-y) / 100% var(--boot-c) no-repeat,
+    url('./assets/lakeside/lake.webp') 0 calc(var(--boot-y) + (var(--boot-c) - var(--boot-w) * 1846 / 852) / 2) / 100% auto
+      no-repeat,
+    #9dd7f4;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

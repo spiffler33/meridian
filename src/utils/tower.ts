@@ -9,6 +9,7 @@
  */
 
 import type { TowerItem } from '../types';
+import { addDays, getToday, parseDate } from './dates';
 
 /**
  * Smart sorting for active items using isEvent-aware logic:
@@ -112,14 +113,18 @@ export function getAge(timestamp: string): string {
 }
 
 export function dueLabel(dateStr: string, isEvent?: boolean): string {
-  const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
-  const tomorrowStr = new Date(today.getTime() + 86400000).toISOString().split('T')[0];
+  // The owner's own day, not the UTC one. `toISOString()` is still yesterday
+  // until 08:00 in Singapore, so every morning something expected today was
+  // labelled "tomorrow" until breakfast was over.
+  const todayStr = getToday();
+  const tomorrowStr = addDays(todayStr, 1);
 
   if (dateStr === todayStr) return 'today';
   if (dateStr === tomorrowStr) return 'tomorrow';
 
-  const date = new Date(dateStr);
+  // Parsed as a local day for the same reason: `new Date('2027-01-12')` is
+  // midnight UTC, which west of Greenwich is the evening of the 11th.
+  const date = parseDate(dateStr);
   const day = date.toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
   const month = date.toLocaleDateString('en-US', { month: 'short' }).toLowerCase();
   const dayNum = date.getDate();

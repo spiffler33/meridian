@@ -66,6 +66,35 @@ export const ENTITY = {
   readItem: 'readItem',
   pulse: 'pulse',
   pulseVocab: 'pulseVocab',
+  /*
+   * Meridian 2027 — six more, all additive, none with an export behind it.
+   * Their row shapes and readers live in `directionRows.ts`, not here: this
+   * file is already the longest in the app, and the six belong together.
+   *
+   *   directionPrefs  singleton under the fixed id `direction`: area labels,
+   *                   machine-label → area mappings, the work-morning lens.
+   *   goal            what "enough" means for an area, in the owner's words.
+   *   context         an editable, time-bounded influence (a "season").
+   *   areaLink        areas — and for a commitment, an explicit due time and
+   *                   estimate — attached to another record. Its id IS that
+   *                   record's ref (`tower:<id>`, `pulse:<id>`), so two
+   *                   devices linking the same thing converge on one entity.
+   *   areaReport      one explicit report from the owner: a stance on an
+   *                   area, or part of the work morning covered.
+   *   exchange        the receipt for one item accepted from, or declined
+   *                   from, an external assistant. Its id is
+   *                   `<origin>:<originId>`, which is what makes a replay a
+   *                   no-op.
+   *
+   * The same single-device deploy safety as `readItem`: an older build folds
+   * these into buckets it has no reader for and never looks at them.
+   */
+  directionPrefs: 'directionPrefs',
+  goal: 'goal',
+  context: 'context',
+  areaLink: 'areaLink',
+  areaReport: 'areaReport',
+  exchange: 'exchange',
 } as const;
 
 // ============================================================================
@@ -1081,6 +1110,44 @@ export function resetSession(): void {
   sessionEvents = [];
   sessionState = {};
   hydration = null;
+  announce();
+}
+
+// ----------------------------------------------------------------------------
+// Session changes, announced
+// ----------------------------------------------------------------------------
+
+/*
+ * Now is a projection of everything at once — Tower, pulses, habits, contexts —
+ * and has to be right the moment any of them changes, including when a pull
+ * lands a change this tab did not make. Every one of those arrives through
+ * exactly two doors: a fold (`refold`), or a reset that will be followed by a
+ * fold on the next read. So the announcement lives here, at the doors, rather
+ * than being remembered at each of the dozens of call sites that write.
+ *
+ * A listener is told only THAT something changed, never what: it re-reads
+ * through the ordinary readers, so there is no second copy of the state to
+ * keep in step. A listener that throws must not take the write that
+ * triggered it down with it — the write has already happened.
+ */
+const sessionListeners = new Set<() => void>();
+
+function announce(): void {
+  for (const listener of Array.from(sessionListeners)) {
+    try {
+      listener();
+    } catch {
+      // The listener's failure is the listener's; the session is intact.
+    }
+  }
+}
+
+/** Be told whenever the folded state may have changed. Returns the unsubscribe. */
+export function subscribeSession(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
 }
 
 /** The folded state of the session. */
@@ -1097,6 +1164,18 @@ export function currentState(): FoldedState {
  */
 function bucket(entity: string): Record<string, Record<string, unknown>> {
   return sessionState[entity] ?? {};
+}
+
+/**
+ * One entity's surviving records, for a reader that lives outside this file
+ * (`directionRows.ts`). The same guarded bucket every reader here uses, so a
+ * fresh device answers `{}` rather than throwing.
+ *
+ * Read-only by contract: the object is the session's folded state. Map it to
+ * rows; never assign into it — a write is a `commit`.
+ */
+export function recordsOf(entity: string): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
+  return bucket(entity);
 }
 
 function rowsOf<T>(entity: string, map: (id: string, record: Record_) => T): T[] {
@@ -1245,6 +1324,7 @@ export function profileEntityId(): string {
 /** Every record folded from scratch. See `commit` for why it is never incremental. */
 function refold(): void {
   sessionState = fold(sessionEvents).state;
+  announce();
 }
 
 /** Bytes of hex to mint where `crypto.randomUUID` is unavailable. */

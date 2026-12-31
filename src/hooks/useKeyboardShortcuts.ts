@@ -11,8 +11,12 @@ import type { ViewType } from '../types';
 interface UseKeyboardShortcutsOptions {
   onViewChange: (view: ViewType) => void;
   onGoToToday: () => void;
-  onPreviousDay: () => void;
-  onNextDay: () => void;
+  /**
+   * Null on a view with no date on it. The arrows then do nothing at all —
+   * they are not even claimed — rather than stepping a date nobody can see.
+   */
+  onPreviousDay: (() => void) | null;
+  onNextDay: (() => void) | null;
   /** The week is a lens on the year now, so `w` opens it rather than a view. */
   onOpenWeek: () => void;
 }
@@ -31,6 +35,9 @@ export function useKeyboardShortcuts({
       if (
         target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||
+        // A drop-down takes letters too: typing one chooses an option. Left
+        // out, `w` in a habit's category list changed the view instead.
+        target.tagName === 'SELECT' ||
         target.isContentEditable
       ) {
         return;
@@ -42,6 +49,14 @@ export function useKeyboardShortcuts({
       }
 
       switch (event.key.toLowerCase()) {
+        case 'n':
+          event.preventDefault();
+          onViewChange('now');
+          break;
+        case 'd':
+          event.preventDefault();
+          onViewChange('direction');
+          break;
         case 't':
           event.preventDefault();
           onViewChange('tower');
@@ -75,10 +90,12 @@ export function useKeyboardShortcuts({
           onGoToToday();
           break;
         case 'arrowleft':
+          if (onPreviousDay === null) break;
           event.preventDefault();
           onPreviousDay();
           break;
         case 'arrowright':
+          if (onNextDay === null) break;
           event.preventDefault();
           onNextDay();
           break;

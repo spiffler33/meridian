@@ -5,6 +5,9 @@
  * cache, the outbox of unpushed events, and a handful of scalars. GitHub is
  * the durable store; this is the fast, offline-capable copy.
  *
+ * Beside it, in a database of its own, is what has been said or typed and is
+ * not a note yet. That is a copy of nothing: this device is the only place it is.
+ *
  * Browser storage is IndexedDB only. No wrapper library — the IDBRequest
  * promise-wrapping below is the whole of it.
  */
@@ -19,11 +22,35 @@ const DB_NAME = 'meridian'
  */
 const DB_VERSION = 3
 
+/**
+ * Captures that are not notes yet, kept apart from everything above.
+ *
+ * Because of what a version number does. A browser will not open a database at
+ * a lower version than the one it holds, so a store added to `meridian` could
+ * never be taken back: the build from before it would be locked out of its own
+ * outbox. This way `meridian` stays as the last release left it, and a build
+ * that has never heard of this database does not open it.
+ *
+ * Builds made while this was being written did keep the store in `meridian`, as
+ * a v4. None was released, and there is deliberately no way back down from one:
+ * a test profile that has it is one to throw away.
+ */
+const CAPTURE_DB_NAME = 'meridian-capture'
+const CAPTURE_DB_VERSION = 1
+
+/**
+ * How long capture waits for its database to open before going on without it. A
+ * browser can leave an open unanswered, and then the sheet would say it was
+ * opening the microphone for as long as anyone looked at it.
+ */
+const CAPTURE_PATIENCE_MS = 3000
+
 const STATE = 'state'
 const JOURNAL_CACHE = 'journalCache'
 const OUTBOX = 'outbox'
 const META = 'meta'
 const CONTENT_CACHE = 'contentCache'
+const PENDING_AUDIO = 'pendingAudio'
 
 /**
  * Separates the repo from the path inside a `contentCache` key. A colon cannot
@@ -42,6 +69,7 @@ type StoreName =
   | typeof OUTBOX
   | typeof META
   | typeof CONTENT_CACHE
+  | typeof PENDING_AUDIO
 
 /** Scalars kept in the `meta` store. */
 export type MetaKey =
@@ -89,6 +117,22 @@ export type MetaKey =
   | `gitread:${GitReadRepo}:headSha`
   | `gitread:${GitReadRepo}:fetchedAt`
   | `gitread:${GitReadRepo}:tree`
+  /**
+   * Meridian 2027's device-local scalars, namespaced by their owner so two
+   * areas of the app cannot collide on a name.
+   *
+   * `direction:*` — the device-only profile (a private settings import that
+   * the owner has not chosen to save to the journal lives here and nowhere
+   * else), the last command Now can undo, and the receipt of the last import.
+   *
+   * `pulse:*` — capture's own settings and bookkeeping. Recorded audio itself
+   * is never a scalar and never lives in `meta`.
+   *
+   * Like everything in this store these are never journalled, never pushed,
+   * and never leave the device.
+   */
+  | `direction:${string}`
+  | `pulse:${string}`
 
 /** A cached journal file as fetched from the data repo. */
 export type JournalCacheRecord = {
@@ -163,19 +207,106 @@ function dbError(kind: DbErrorKind, what: string, reason?: unknown): DbError {
   )
 }
 
-// --- connection ------------------------------------------------------------
+// --- connections -----------------------------------------------------------
 
-let dbPromise: Promise<IDBDatabase> | null = null
-let openHandle: IDBDatabase | null = null
+/** One database, and this tab's connection to it. */
+interface Connection {
+  /** Opens (and creates on first run) the database. Idempotent; caches the handle. */
+  open: () => Promise<IDBDatabase>
+  /**
+   * Drops the cached promise when the connection behind it is dead. Guarded on
+   * identity so a reopen that has already happened is never clobbered.
+   */
+  invalidate: (dead: IDBDatabase) => void
+  /** Closes the cached handle. The next call to any accessor reopens. */
+  close: () => Promise<void>
+}
 
-/**
- * Drops the cached promise when the connection behind it is dead. Guarded on
- * identity so a reopen that has already happened is never clobbered.
- */
-function invalidate(dead: IDBDatabase): void {
-  if (openHandle !== dead) return
-  openHandle = null
-  dbPromise = null
+/** The same answer, or a refusal if there has been none after `ms`. */
+function within<T>(answer: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(dbError('open', 'the database did not answer', 'gave up waiting')),
+      ms
+    )
+    const settled = () => clearTimeout(timer)
+    answer.then(settled, settled)
+    answer.then(resolve, reject)
+  })
+}
+
+function connection(
+  name: string,
+  version: number,
+  upgrade: (db: IDBDatabase, tx: IDBTransaction | null, oldVersion: number) => void,
+  patienceMs?: number
+): Connection {
+  let dbPromise: Promise<IDBDatabase> | null = null
+  let openHandle: IDBDatabase | null = null
+
+  function invalidate(dead: IDBDatabase): void {
+    if (openHandle !== dead) return
+    openHandle = null
+    dbPromise = null
+  }
+
+  function request(): Promise<IDBDatabase> {
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(name, version)
+      req.onupgradeneeded = (event) => upgrade(req.result, req.transaction, event.oldVersion)
+      // Another tab is holding an older version open. Without this the promise
+      // never settles and the app freezes with nothing to show for it.
+      req.onblocked = () =>
+        reject(
+          dbError('open', 'another tab is holding an older version of the database open')
+        )
+      req.onsuccess = () => {
+        const db = req.result
+        // The connection can die out of band — storage pressure, or the user
+        // clearing site data. Every transaction on a dead handle throws
+        // synchronously, so it must not stay cached.
+        db.onclose = () => invalidate(db)
+        // Step aside so another tab's schema upgrade can proceed.
+        db.onversionchange = () => {
+          invalidate(db)
+          db.close()
+        }
+        openHandle = db
+        resolve(db)
+      }
+      req.onerror = () => reject(dbError('open', 'could not open the database', req.error))
+    })
+  }
+
+  function open(): Promise<IDBDatabase> {
+    if (dbPromise) return dbPromise
+    const opening = request()
+    const answer = patienceMs === undefined ? opening : within(opening, patienceMs)
+    dbPromise = answer
+    opening.then(
+      // Late is still open. Until then everyone who asks is told no at once,
+      // rather than each waiting their own turn to be told it.
+      () => {
+        if (dbPromise === answer) dbPromise = opening
+      },
+      // A failed open must not poison the cache for the rest of the session.
+      () => {
+        if (dbPromise === answer) dbPromise = null
+      }
+    )
+    return answer
+  }
+
+  async function close(): Promise<void> {
+    const pending = dbPromise
+    dbPromise = null
+    openHandle = null
+    if (!pending) return
+    const db = await pending.catch(() => null)
+    db?.close()
+  }
+
+  return { open, invalidate, close }
 }
 
 /**
@@ -218,76 +349,55 @@ function upgradeContentCacheKeys(tx: IDBTransaction, oldVersion: number): void {
   for (const key of ['nlHeadSha', 'nlTree', 'nlTreeFetchedAt']) meta.delete(key)
 }
 
-/** Opens (and creates on first run) the database. Idempotent; caches the handle. */
-export function openDb(): Promise<IDBDatabase> {
-  if (!dbPromise) {
-    const opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION)
-      req.onupgradeneeded = (event) => {
-        const db = req.result
-        if (!db.objectStoreNames.contains(STATE)) {
-          db.createObjectStore(STATE)
-        }
-        if (!db.objectStoreNames.contains(JOURNAL_CACHE)) {
-          db.createObjectStore(JOURNAL_CACHE, { keyPath: 'path' })
-        }
-        if (!db.objectStoreNames.contains(OUTBOX)) {
-          const outbox = db.createObjectStore(OUTBOX, { keyPath: 'id' })
-          outbox.createIndex(BY_SEQ, 'seq', { unique: false })
-        }
-        if (!db.objectStoreNames.contains(META)) {
-          db.createObjectStore(META)
-        }
-        // v2. Every store above is created only where absent, so a v1 database
-        // arrives here with its four stores and their records untouched and
-        // leaves with a fifth, empty one.
-        if (!db.objectStoreNames.contains(CONTENT_CACHE)) {
-          db.createObjectStore(CONTENT_CACHE, { keyPath: 'path' })
-        }
-        // v3. Keys in the content cache gain a repo namespace. Only that: the
-        // text and the sha of every cached file are rewritten byte for byte,
-        // under the key they will be read by from here on.
-        if (req.transaction) upgradeContentCacheKeys(req.transaction, event.oldVersion)
-      }
-      // Another tab is holding an older version open. Without this the promise
-      // never settles and the app freezes with nothing to show for it.
-      req.onblocked = () =>
-        reject(
-          dbError('open', 'another tab is holding an older version of the database open')
-        )
-      req.onsuccess = () => {
-        const db = req.result
-        // The connection can die out of band — storage pressure, or the user
-        // clearing site data. Every transaction on a dead handle throws
-        // synchronously, so it must not stay cached.
-        db.onclose = () => invalidate(db)
-        // Step aside so another tab's schema upgrade can proceed.
-        db.onversionchange = () => {
-          invalidate(db)
-          db.close()
-        }
-        openHandle = db
-        resolve(db)
-      }
-      req.onerror = () => reject(dbError('open', 'could not open the database', req.error))
-    })
-    // A failed open must not poison the cache for the rest of the session.
-    opening.catch(() => {
-      if (dbPromise === opening) dbPromise = null
-    })
-    dbPromise = opening
+function upgradeMeridian(db: IDBDatabase, tx: IDBTransaction | null, oldVersion: number): void {
+  if (!db.objectStoreNames.contains(STATE)) {
+    db.createObjectStore(STATE)
   }
-  return dbPromise
+  if (!db.objectStoreNames.contains(JOURNAL_CACHE)) {
+    db.createObjectStore(JOURNAL_CACHE, { keyPath: 'path' })
+  }
+  if (!db.objectStoreNames.contains(OUTBOX)) {
+    const outbox = db.createObjectStore(OUTBOX, { keyPath: 'id' })
+    outbox.createIndex(BY_SEQ, 'seq', { unique: false })
+  }
+  if (!db.objectStoreNames.contains(META)) {
+    db.createObjectStore(META)
+  }
+  // v2. Every store above is created only where absent, so a v1 database
+  // arrives here with its four stores and their records untouched and
+  // leaves with a fifth, empty one.
+  if (!db.objectStoreNames.contains(CONTENT_CACHE)) {
+    db.createObjectStore(CONTENT_CACHE, { keyPath: 'path' })
+  }
+  // v3. Keys in the content cache gain a repo namespace. Only that: the
+  // text and the sha of every cached file are rewritten byte for byte,
+  // under the key they will be read by from here on.
+  if (tx) upgradeContentCacheKeys(tx, oldVersion)
 }
 
-/** Closes the cached handle. The next call to any accessor reopens. */
+const meridian = connection(DB_NAME, DB_VERSION, upgradeMeridian)
+
+const captures = connection(
+  CAPTURE_DB_NAME,
+  CAPTURE_DB_VERSION,
+  (db) => {
+    db.createObjectStore(PENDING_AUDIO)
+  },
+  CAPTURE_PATIENCE_MS
+)
+
+export function openDb(): Promise<IDBDatabase> {
+  return meridian.open()
+}
+
+/** Capture's own. Rejects if it has not opened in `CAPTURE_PATIENCE_MS`. */
+export function openCaptureDb(): Promise<IDBDatabase> {
+  return captures.open()
+}
+
+/** Closes both databases. The next call to any accessor reopens the one it needs. */
 export async function closeDb(): Promise<void> {
-  const pending = dbPromise
-  dbPromise = null
-  openHandle = null
-  if (!pending) return
-  const db = await pending.catch(() => null)
-  db?.close()
+  await Promise.all([meridian.close(), captures.close()])
 }
 
 // --- request / transaction plumbing ---------------------------------------
@@ -317,21 +427,22 @@ function startTx(
 /**
  * Starts a transaction, reopening once if the cached handle turned out to be
  * dead. `db.transaction()` throws synchronously on a closed connection, and
- * the connection can die in the gap between `await openDb()` and this call.
+ * the connection can die in the gap between `await open()` and this call.
  */
 async function beginTx(
   store: StoreName,
   mode: IDBTransactionMode,
   strict = false
 ): Promise<IDBTransaction> {
+  const database = store === PENDING_AUDIO ? captures : meridian
   let last: unknown = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const db = await openDb()
+    const db = await database.open()
     try {
       return startTx(db, store, mode, strict)
     } catch (error) {
       last = error
-      invalidate(db)
+      database.invalidate(db)
     }
   }
   throw dbError('open', `could not start a ${mode} transaction on "${store}"`, last)
@@ -668,6 +779,170 @@ export async function cachedContentShas(repo: GitReadRepo): Promise<Map<string, 
     }
     req.onerror = () =>
       reject(dbError('transaction', `reading "${CONTENT_CACHE}" failed`, req.error))
+  })
+}
+
+// --- pending captures ------------------------------------------------------
+
+/**
+ * One capture that is not a pulse yet: a recording nobody has typed out, words
+ * nobody has saved, or both.
+ *
+ * It lives here and nowhere else. This database is never journalled, never pushed
+ * and never cached by the service worker, and nothing in it leaves the device.
+ */
+export type PendingCaptureRecord = {
+  /** Minted when the capture began. The id its pulse will carry, which is what makes a retry safe. */
+  id: string
+  /** ISO instant the owner began. Becomes the pulse's `at`. */
+  startedAt: string
+  /** `recording` until the recorder finished. Still that on a later open means it never got to. */
+  state: 'recording' | 'waiting'
+  /** Null when there is no audio. */
+  mime: string | null
+  /** Audio stored so far. */
+  bytes: number
+  durationMs: number
+  /** Whatever words there are: typed so far, or heard and not yet accepted. */
+  text: string
+  /** Who produced `text`, when it was a recogniser rather than the owner. */
+  heardBy: string | null
+  /** The pulse carrying this id is durable. Only the clearing-up is still owed. */
+  saved: boolean
+  /** Epoch ms of the last write to this record. */
+  updatedAt: number
+}
+
+export type PendingCapturePatch = Partial<Omit<PendingCaptureRecord, 'id' | 'startedAt'>>
+
+/**
+ * Two kinds of row share the store, told apart by the first part of their key:
+ * `['capture', id]` holds a record, `['audio', id, n]` one piece of its sound.
+ *
+ * Apart, because they are read for different reasons. Everything that asks what
+ * is waiting wants a few hundred bytes per capture and not the megabytes behind
+ * them, and a recorder adding its fortieth piece should not have to rewrite the
+ * first thirty-nine. Together, in one store, because a capture and its sound
+ * have to go in one transaction or a crash could leave either without the other.
+ *
+ * The pieces are `ArrayBuffer`s rather than Blobs. An engine may keep a stored
+ * Blob as a reference to a file of its own and lose the file; bytes are stored
+ * in the record itself.
+ */
+const captureKey = (id: string): IDBValidKey => ['capture', id]
+const audioKey = (id: string, index: number): IDBValidKey => ['audio', id, index]
+
+/** Every key beginning with `prefix`. An array sorts after any string or number, so `[]` closes the range. */
+function under(...prefix: string[]): IDBKeyRange {
+  return IDBKeyRange.bound(prefix, [...prefix, []])
+}
+
+/** Begin keeping a capture, or replace the record of one. Its audio is untouched. */
+export function putPendingCapture(record: PendingCaptureRecord): Promise<void> {
+  return write(PENDING_AUDIO, (s) => {
+    s.put(record, captureKey(record.id))
+  })
+}
+
+/**
+ * Change a record that is still there, and say whether it was.
+ *
+ * Looking and writing share one transaction. A draft saved a moment after its
+ * capture was settled must find it gone and leave it gone, not bring it back.
+ */
+export function updatePendingCapture(id: string, patch: PendingCapturePatch): Promise<boolean> {
+  return amendPending(id, (record, store) => {
+    store.put({ ...record, ...patch }, captureKey(id))
+  })
+}
+
+/**
+ * Change a record, or begin it as `fresh` where there is none yet.
+ *
+ * For words, which are written while they are being typed and sometimes in the
+ * last moment a page has. One transaction rather than a look and then a write,
+ * so there is one trip to wait for and not two.
+ */
+export async function upsertPendingCapture(
+  fresh: PendingCaptureRecord,
+  patch: PendingCapturePatch
+): Promise<void> {
+  await amendPending(
+    fresh.id,
+    (record, store) => {
+      store.put({ ...record, ...patch }, captureKey(fresh.id))
+    },
+    fresh
+  )
+}
+
+/** Add one piece of sound to a capture that is still there, and bring its record up to date with it. */
+export function appendPendingAudio(
+  id: string,
+  index: number,
+  piece: ArrayBuffer,
+  patch: PendingCapturePatch
+): Promise<boolean> {
+  return amendPending(id, (record, store) => {
+    store.put(piece, audioKey(id, index))
+    store.put({ ...record, ...patch }, captureKey(id))
+  })
+}
+
+async function amendPending(
+  id: string,
+  amend: (record: PendingCaptureRecord, store: IDBObjectStore) => void,
+  fresh?: PendingCaptureRecord
+): Promise<boolean> {
+  const tx = await beginTx(PENDING_AUDIO, 'readwrite')
+  const store = tx.objectStore(PENDING_AUDIO)
+  let found = false
+  let failure: Error | null = null
+  const req = store.get(captureKey(id)) as IDBRequest<PendingCaptureRecord | undefined>
+  req.onsuccess = () => {
+    const record = req.result ?? fresh
+    if (record === undefined) return
+    found = true
+    try {
+      amend(record, store)
+      // Everything is asked for, so say so. Left to itself a transaction waits
+      // for this page to hear back about each request before it commits, and a
+      // page on its way out may not be here to.
+      tx.commit?.()
+    } catch (error) {
+      // A throw in here reaches the caller as a bare AbortError. Carry the
+      // reason out by hand, as `getDeviceId` does.
+      failure =
+        error instanceof Error
+          ? error
+          : dbError('transaction', `writing to "${PENDING_AUDIO}" failed`, error)
+      abortQuietly(tx)
+    }
+  }
+  try {
+    await txDone(tx, PENDING_AUDIO)
+  } catch (error) {
+    if (failure !== null) throw failure
+    throw error
+  }
+  return found
+}
+
+/** Every capture still waiting, without its audio. In no particular order. */
+export function listPendingCaptures(): Promise<PendingCaptureRecord[]> {
+  return read<PendingCaptureRecord[]>(PENDING_AUDIO, (s) => s.getAll(under('capture')))
+}
+
+/** One capture's sound, in the order it was recorded. Empty when it has none. */
+export function getPendingAudio(id: string): Promise<ArrayBuffer[]> {
+  return read<ArrayBuffer[]>(PENDING_AUDIO, (s) => s.getAll(under('audio', id)))
+}
+
+/** Remove a capture and everything recorded for it, in one transaction. */
+export function deletePendingCapture(id: string): Promise<void> {
+  return write(PENDING_AUDIO, (s) => {
+    s.delete(captureKey(id))
+    s.delete(under('audio', id))
   })
 }
 

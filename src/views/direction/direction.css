@@ -1,0 +1,674 @@
+/*
+ * Direction — the same paper as the Field Journal, laid out as a page.
+ *
+ * The vocabulary is styles/lakeside.css; this file only arranges it. Text sizes
+ * follow the kit's rule — a container-query width with a pixel floor, times
+ * `--lk-scale` — and spacing is in whole pixels on the app's 4px rhythm, so
+ * that larger type grows the page downward and never sideways.
+ *
+ * Colour: lake blue acts, rust dates, and a dot is an area. Nothing else here
+ * is coloured, including what has gone wrong, which says so in words.
+ */
+
+/* The page behind the page: what a pull past either end shows. The shell marks
+   this surface; the palette on the older views may be a dark one. */
+:root[data-surface='lakeside'],
+:root[data-surface='lakeside'] body {
+  background-color: var(--lk-paper);
+}
+
+.lkd-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--lk-paper);
+}
+
+/*
+ * What this screen adds to the Lakeside kit — a link wide enough for a thumb, a
+ * date field that keeps to its column — hangs on a class of its own, because a
+ * sheet over an older view (the Tower's commitment) is made of the same parts.
+ */
+.lkd-kit {
+  /* Most of the words here are the owner's, and some of them are long. */
+  overflow-wrap: anywhere;
+}
+
+.lkd {
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+/* The gutter of `.lk-sheet`, clear of a notch when the phone is on its side. */
+.lkd-bar,
+.lkd-body {
+  padding-right: max(20px, 6.4cqw, env(safe-area-inset-right, 0px));
+  padding-left: max(20px, 6.4cqw, env(safe-area-inset-left, 0px));
+}
+
+.lkd-bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: calc(4px + env(safe-area-inset-top, 0px));
+  background: var(--lk-paper);
+}
+
+.lkd-body {
+  /* Clear of the home indicator, with room to bring the last line to a thumb. */
+  padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Tabbing back up the page must not end with the focus underneath the bar. */
+.lkd-body :is(button, input, textarea, [tabindex]) {
+  scroll-margin-block: 68px 24px;
+}
+
+/* ── Sections ─────────────────────────────────────────────────────────────── */
+
+.lkd-first {
+  padding-top: 20px;
+}
+
+.lkd-first .lk-title {
+  margin: 10px 0 8px;
+}
+
+/* A sentence of one or two lines, and never one word left over on the second. */
+.lkd-first .lk-text {
+  text-wrap: balance;
+}
+
+/* The answer, and then what else is in force. */
+.lkd-first .lk-text + .lkd-list {
+  margin-top: 6px;
+}
+
+.lkd-section {
+  margin-top: 40px;
+}
+
+/* The journal's "Later today": a kicker, and a hairline running out from it. */
+.lkd-head {
+  display: flex;
+  align-items: center;
+  gap: max(10px, 3cqw);
+  margin-bottom: 10px;
+}
+
+.lkd-head::after {
+  flex: 1;
+  height: 1px;
+  background: var(--lk-line);
+  content: '';
+}
+
+.lkd-sub {
+  margin: 24px 0 6px;
+}
+
+.lkd-panel > .lkd-sub:first-child {
+  margin-top: 4px;
+}
+
+/* Controls stand off a label further than the words of a sentence do. */
+.lkd-sub + .lkd-pills,
+.lkd-sub + .lkd-cover {
+  margin-top: 10px;
+}
+
+/* ── Lists: hairlines between, nothing around ─────────────────────────────── */
+
+.lkd-list > li + li {
+  border-top: 1px solid var(--lk-line);
+}
+
+.lkd-open > li {
+  padding: 14px 0 4px;
+}
+
+.lkd-open > li:first-child {
+  padding-top: 4px;
+}
+
+.lkd-panel .lkd-list > li {
+  padding: 10px 0 2px;
+}
+
+.lkd-row {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  color: var(--lk-ink);
+  text-align: left;
+}
+
+.lkd-row > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--lk-blue);
+}
+
+/* The state sits beside the name while there is room, and under it when there is not. */
+.lkd-row-words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+  font: 400 calc(var(--lk-scale) * max(14px, 4cqw)) / 1.35 var(--lk-sans);
+}
+
+.lkd-name {
+  min-width: 0;
+  color: var(--lk-ink);
+  font: 700 calc(var(--lk-scale) * max(14px, 4cqw)) / 1.35 var(--lk-sans);
+}
+
+/* What an opened area holds hangs from its name, not from its dot. */
+.lkd-panel {
+  padding: 4px 0 16px calc(max(9px, 2.4cqw) + 12px);
+}
+
+/* The owner's own words are always ink, whatever size they are at. */
+.lkd-own {
+  color: var(--lk-ink);
+}
+
+.lkd-dates {
+  color: var(--lk-date);
+}
+
+/* A dot standing on the line beside its name, as tall as a capital. One box, so
+   that a line ends before the pair or after it and never between the two. */
+.lkd-area {
+  display: inline-block;
+  max-width: 100%;
+  margin-right: 8px;
+  color: var(--lk-ink);
+}
+
+.lkd-area > .lk-dot {
+  margin-right: 6px;
+}
+
+/* ── Actions ──────────────────────────────────────────────────────────────── */
+
+/* The kit's link is 44px tall; short words would leave it narrower than that. */
+.lkd-kit .lk-link {
+  min-width: 44px;
+  gap: 6px;
+  padding: 0;
+  text-align: left;
+}
+
+.lkd-kit .lk-link:active {
+  opacity: 0.75;
+}
+
+.lkd-back > svg {
+  width: 20px;
+  height: 20px;
+  margin-left: -6px;
+}
+
+/* A row of them. The gap is inside each target rather than between them, so
+   that "End" is as easy to hit as "Remove" and the words still sit evenly. */
+.lkd-actions,
+.lkd-beside,
+.lkd-asked {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.lkd-actions {
+  margin-left: -12px;
+}
+
+.lkd-beside {
+  flex: none;
+  margin-right: -12px;
+}
+
+.lkd-actions .lk-link,
+.lkd-beside .lk-link {
+  justify-content: center;
+  padding: 0 12px;
+}
+
+/* A quiet action with a line to itself. */
+.lkd-kit .lkd-add {
+  display: flex;
+  width: fit-content;
+  margin-top: 2px;
+}
+
+.lkd-why {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lkd-why-words {
+  min-width: 0;
+  padding: 10px 0;
+}
+
+.lkd-keeping,
+.lkd-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.lkd-problem {
+  margin: 4px 0;
+  color: var(--lk-ink);
+  font-weight: 700;
+  /* A refused file can have several things wrong with it, one to a line. */
+  white-space: pre-line;
+}
+
+.lkd-outcome:not(:empty) {
+  margin: 4px 0;
+}
+
+/* Nothing said yet takes no room, and stays in the page to be heard from. */
+.lkd-outcome:empty {
+  height: 0;
+}
+
+.lkd-unread {
+  padding-top: 16px;
+}
+
+/* ── Fields ───────────────────────────────────────────────────────────────── */
+
+.lkd-editor {
+  display: grid;
+  gap: 18px;
+  padding: 14px 0 16px;
+}
+
+.lkd-more,
+.lkd-window {
+  display: grid;
+  gap: 18px;
+}
+
+.lkd-window {
+  padding: 4px 0;
+}
+
+.lkd-field {
+  min-width: 0;
+}
+
+.lkd-panel > .lkd-field {
+  margin: 12px 0;
+}
+
+.lkd-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--lk-copy);
+  font: 700 calc(var(--lk-scale) * max(12px, 3.4cqw)) / 1.4 var(--lk-sans);
+}
+
+.lkd-field > .lk-small,
+.lkd-under {
+  margin-top: 6px;
+}
+
+/* iOS draws a date or time input at its own intrinsic width unless it is told
+   it is a plain box, and lets it push past the column. */
+.lkd-kit .lk-field {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.lkd-kit .lk-field::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+.lkd-kit textarea.lk-field {
+  resize: vertical;
+}
+
+.lkd-kit .lk-field[aria-invalid='true'] {
+  border-color: var(--lk-ink);
+}
+
+.lkd-kit .lkd-short {
+  width: 6em;
+}
+
+/* Two to a row while each has room for a whole date, one to a row when it does not. */
+.lkd-pair,
+.lkd-count {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--lk-scale) * 136px)), 1fr));
+  gap: 12px;
+}
+
+/* One label may run to a second line; the controls under them still line up. */
+.lkd-count {
+  align-items: end;
+}
+
+.lkd-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lkd-pill {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Unseen, and over the whole of its face: what is pressed is the real control. */
+.lkd-pill input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.lkd-pill-face,
+.lkd-say {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--lk-line);
+  border-radius: 22px;
+  padding: 8px 14px;
+  color: var(--lk-copy);
+  font: 400 calc(var(--lk-scale) * max(13px, 3.6cqw)) / 1.2 var(--lk-sans);
+}
+
+/* Chosen is a border, a fill and a weight, so it does not rest on colour alone. */
+.lkd-pill input:checked + .lkd-pill-face {
+  border-color: var(--lk-blue);
+  background: var(--lk-wash);
+  color: var(--lk-ink);
+  font-weight: 700;
+}
+
+.lkd-pill input:focus-visible + .lkd-pill-face {
+  outline: 2px solid var(--lk-blue);
+  outline-offset: 2px;
+}
+
+.lkd-say {
+  border-color: transparent;
+  background: var(--lk-wash);
+  color: #195576;
+  font-weight: 700;
+}
+
+.lkd-say:active {
+  opacity: 0.75;
+}
+
+.lkd-tick > label {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(14px, 3.9cqw)) / 1.35 var(--lk-sans);
+}
+
+.lkd-tick input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--lk-blue-deep);
+}
+
+.lkd-tick > .lk-small {
+  margin: -6px 0 8px 32px;
+}
+
+.lkd-buttons {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.lkd-buttons .lk-option {
+  width: auto;
+  min-width: 112px;
+}
+
+/* Only heard: the word a sighted reader gets from an arrow. */
+.lkd-aside {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── The work morning ─────────────────────────────────────────────────────── */
+
+.lkd-morning {
+  margin: 10px 0;
+}
+
+.lkd-covers {
+  margin-top: 8px;
+}
+
+.lkd-wide .lkd-say {
+  width: 100%;
+}
+
+/* Covered is a tick and an outline where there was a fill. */
+.lkd-covered {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--lk-blue);
+  border-radius: 22px;
+  padding: 0 14px;
+  color: var(--lk-ink);
+}
+
+.lkd-covered-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  font: 400 calc(var(--lk-scale) * max(13px, 3.6cqw)) / 1.2 var(--lk-sans);
+}
+
+.lkd-covered-words > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--lk-blue);
+}
+
+.lkd-kit .lkd-covered .lk-link {
+  justify-content: center;
+  margin-right: -14px;
+  padding: 0 14px;
+}
+
+.lkd-off {
+  margin-top: 10px;
+}
+
+.lkd-off > .lkd-name {
+  color: var(--lk-quiet);
+}
+
+.lkd-part {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.lkd-kit .lkd-part .lk-link {
+  flex: none;
+  justify-content: center;
+  margin-right: -12px;
+}
+
+/* ── This year ────────────────────────────────────────────────────────────── */
+
+.lkd-year > li {
+  display: flex;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.lkd-year .lk-dot {
+  margin-top: 5px;
+}
+
+.lkd-year .lk-small,
+.lkd-year .lk-text {
+  display: block;
+}
+
+/* ── The settings file and the assistant ──────────────────────────────────── */
+
+.lkd-file {
+  position: relative;
+  display: block;
+}
+
+.lkd-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.lkd-file input:focus-visible + .lk-option {
+  outline: 2px solid var(--lk-blue);
+  outline-offset: 2px;
+}
+
+.lkd-changes > li,
+.lkd-closed > li {
+  padding: 10px 0;
+}
+
+.lkd-before {
+  color: var(--lk-quiet);
+}
+
+.lkd-where {
+  margin: 24px 0 16px;
+}
+
+.lkd-ignored {
+  margin-top: 6px;
+}
+
+/* A line taken out stays where it was, so that it can be put back. */
+.lkd-lines input:not(:checked) + span {
+  color: var(--lk-quiet);
+  text-decoration: line-through;
+}
+
+/* ── Foot ─────────────────────────────────────────────────────────────────── */
+
+/*
+ * The app's own backup line, as it is. Two things it cannot know from where it
+ * lives: this page is always daylight, so a device that keeps the night palette
+ * for the older views must not write the line in colours made for the dark; and
+ * every target here is a thumb's, so its retry reaches past its own small box.
+ */
+.lkd-foot {
+  --color-text-muted: var(--lk-quiet);
+  --color-text-faint: #8fa09d;
+  --color-accent: var(--lk-blue);
+  --color-error: var(--lk-date);
+  margin-top: 32px;
+}
+
+.lkd-foot button {
+  position: relative;
+}
+
+.lkd-foot button::after {
+  position: absolute;
+  inset: -14px -10px;
+  content: '';
+}
+
+/* ── Sheets ───────────────────────────────────────────────────────────────── */
+
+/* The shared close button gives its icon a size only a stylesheet can read;
+   as an attribute WebKit refuses it. */
+.lk-sheet:has(.lkd-kit) .lk-close > svg,
+.lkd-sheets .lk-close > svg {
+  width: max(22px, 5.8cqw);
+  height: max(22px, 5.8cqw);
+}
+
+/* A sheet titled in the owner's own words, however long they are. */
+.lk-sheet:has(.lkd-kit) .lk-title {
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Where this screen's sheets draw: inside the page, so that everything above
+ * reaches them too, over the whole window, and to a phone's width in the middle
+ * of a wide one.
+ */
+.lkd-sheets {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lkd-sheets > .lk-mask {
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.lkd-sheets .lk-frame {
+  max-width: 480px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lkd-panel,
+  .lkd-editor,
+  .lkd-more {
+    animation: lkd-in 140ms ease;
+  }
+}
+
+@keyframes lkd-in {
+  from {
+    opacity: 0;
+  }
+}

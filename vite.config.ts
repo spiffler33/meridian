@@ -14,15 +14,15 @@ export default defineConfig({
         name: 'Meridian',
         short_name: 'Meridian',
         description:
-          'Meridian - A personal dashboard for daily execution and long-term perspective',
+          'Meridian - a pocket compass: what deserves attention, what is next, and room for the rest',
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        // The night background, measured from index.css. The installed app
-        // opens on this before the first paint, so a light value here is a
-        // white flash on every cold start.
-        theme_color: '#0d0b08',
-        background_color: '#0d0b08',
+        // The sky at the top of the Lakeside painting. The installed app
+        // opens on this before the first paint, and the first paint is the
+        // lake: a dark value here would be a dark flash on every cold start.
+        theme_color: '#9dd7f4',
+        background_color: '#9dd7f4',
         icons: [
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
@@ -32,8 +32,16 @@ export default defineConfig({
       // put duplicate entries in the precache manifest.
       includeManifestIcons: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg}'],
+        // webp and woff are the locked Lakeside painting and faces
+        // (docs/meridian-2027/ASSETS.sha256). Without them here the offline
+        // app opens on a blank sky in fallback type.
+        globPatterns: ['**/*.{js,css,html,png,svg,webp,woff}'],
         navigateFallback: 'index.html',
+        // The font and icon licences are plain files at their own addresses.
+        // Without this the installed worker answered them with the app, and a
+        // notice that cannot be read is not a notice. A machine-defined path
+        // prefix, not a rule about anybody's words.
+        navigateFallbackDenylist: [/^\/licenses\//],
       },
     }),
   ],

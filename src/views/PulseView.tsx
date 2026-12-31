@@ -12,12 +12,17 @@
  * rest of the app, which is otherwise unreachable while a field has focus.
  *
  * Today only. Yesterday belongs to the year and to the ledger phase 3 builds.
+ *
+ * What was recorded or half-typed and never saved is the exception: it is shown
+ * whatever day it is from, between the stream and the box, because it is not
+ * part of a day until it is a note (`KeptRecordings`).
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Chip } from '../components/Chip';
 import { Dock } from '../components/Dock';
+import { Icon } from '../components/lake/icons';
 import { deviceTimeZone, timeLabel } from '../lib/calendar';
 import { useApp } from '../store/AppContext';
 import { usePulses } from '../hooks/usePulses';
@@ -25,31 +30,60 @@ import type { Pulses } from '../hooks/usePulses';
 import { dayNutrition, kcalLabel } from '../lib/ledger';
 import type { DayNutrition } from '../lib/ledger';
 import { effectChipLabel, effectKey, vocabChipLabel } from '../lib/pulse';
+import { useIsHistoryPage } from '../pulse/historyPage';
+import { KeptRecordings } from '../pulse/KeptRecordings';
+import { LineEditor } from '../pulse/LineEditor';
+import { usePending } from '../pulse/usePending';
 import { getToday } from '../utils/dates';
 import type { PulseRow } from '../lib/entities';
 
-export function PulseView() {
+export interface PulseViewProps {
+  /** Opens the capture sheet, from the owner's tap. Without it there is no microphone here to tap. */
+  onCapture?: () => void;
+}
+
+export function PulseView({ onCapture }: PulseViewProps) {
   const today = getToday();
   const timeZone = deviceTimeZone();
   const pulses = usePulses(today, timeZone);
+  const { waiting, unread } = usePending();
   const { profile } = useApp();
+  useIsHistoryPage();
 
   // Pinned to the bottom: arriving shows the newest, and a captured line
   // scrolls itself into view rather than landing under the fold. Before paint,
-  // so the jump is never seen.
+  // so the jump is never seen. What is waiting sits below the stream, so it
+  // arriving moves the foot of the page as well.
+  //
+  // Correcting an older line is the one change that is not an arrival. The
+  // owner is up there reading it, so the page stays where they are until
+  // something new is said.
+  const newest = pulses.today.at(-1)?.id;
+  const heldWhile = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
+    if (heldWhile.current !== undefined && heldWhile.current === newest) return;
+    heldWhile.current = undefined;
     window.scrollTo(0, document.body.scrollHeight);
-  }, [pulses.today]);
+  }, [pulses.today, waiting, newest]);
+
+  const actions: Pulses = {
+    ...pulses,
+    correct: (id, text) => {
+      if (id !== newest) heldWhile.current = newest;
+      return pulses.correct(id, text);
+    },
+  };
 
   return (
     <>
-      <PulseStream pulses={pulses.today} timeZone={timeZone} actions={pulses} />
+      <PulseStream pulses={pulses.today} timeZone={timeZone} actions={actions} />
+      <KeptRecordings waiting={waiting} unread={unread} timeZone={timeZone} />
       <Dock>
         <NutritionLine
           total={dayNutrition(pulses.today, today, timeZone)}
           target={profile?.kcal_target ?? null}
         />
-        <PulseCapture onCapture={pulses.capture} />
+        <PulseCapture onCapture={pulses.capture} onSpeak={onCapture} />
       </Dock>
     </>
   );
@@ -62,9 +96,12 @@ export function PulseView() {
  * on it. Nothing is shown when nothing has been captured — the box's own
  * placeholder is the only instruction an empty day needs.
  *
- * There is no edit. Delete is two taps behind a kebab, which is what keeps a
- * pocket from erasing a line, and which works with a finger — a hover-only
- * control is invisible on the device this app mostly runs on.
+ * Nothing here edits a line. Behind a kebab are the two ways to be rid of a
+ * wrong one: `delete`, and `correct`, which puts new words in its place at the
+ * moment it was about and leaves what was first said in the journal. Two taps
+ * either way, which is what keeps a pocket from erasing a line, and which works
+ * with a finger — a hover-only control is invisible on the device this app
+ * mostly runs on.
  */
 function PulseStream({
   pulses,
@@ -76,6 +113,7 @@ function PulseStream({
   actions: Pulses;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [correctingId, setCorrectingId] = useState<string | null>(null);
 
   if (pulses.length === 0) return null;
 
@@ -102,20 +140,44 @@ function PulseStream({
               {timeLabel(pulse.at, timeZone)}
             </time>
           </span>
-          <span className="font-read text-base text-text">
-            {pulse.text}
-          </span>
+          {correctingId === pulse.id ? (
+            <LineEditor
+              label={`correct the pulse at ${timeLabel(pulse.at, timeZone)}`}
+              initial={pulse.text}
+              onSave={async (text) => {
+                const saved = await actions.correct(pulse.id, text);
+                if (saved) setCorrectingId(null);
+                return saved;
+              }}
+              onLeave={() => setCorrectingId(null)}
+            />
+          ) : (
+            <span className="font-read text-base text-text">
+              {pulse.text}
+            </span>
+          )}
           <span className="flex items-baseline gap-3">
             {openId === pulse.id && (
-              <button
-                onClick={() => {
-                  setOpenId(null);
-                  actions.remove(pulse.id);
-                }}
-                className="text-xs text-error hover:underline"
-              >
-                delete
-              </button>
+              <>
+                <button
+                  onClick={() => {
+                    setOpenId(null);
+                    setCorrectingId(pulse.id);
+                  }}
+                  className="text-xs text-text-muted transition-colors hover:text-text"
+                >
+                  correct
+                </button>
+                <button
+                  onClick={() => {
+                    setOpenId(null);
+                    actions.remove(pulse.id);
+                  }}
+                  className="text-xs text-error hover:underline"
+                >
+                  delete
+                </button>
+              </>
             )}
             <button
               onClick={() => setOpenId(openId === pulse.id ? null : pulse.id)}
@@ -224,8 +286,17 @@ function NutritionLine({ total, target }: { total: DayNutrition; target: number 
  * `focus:outline-none` on the input is paid for by the rule above it, which
  * takes the accent while the box has focus: the affordance moves, it does not
  * disappear.
+ *
+ * The microphone beside it opens the capture sheet, where the page was given a
+ * way to. It is the same note either way.
  */
-function PulseCapture({ onCapture }: { onCapture: (text: string) => Promise<boolean> }) {
+function PulseCapture({
+  onCapture,
+  onSpeak,
+}: {
+  onCapture: (text: string) => Promise<boolean>;
+  onSpeak?: () => void;
+}) {
   const [draft, setDraft] = useState('');
   const box = useRef<HTMLInputElement>(null);
 
@@ -264,6 +335,17 @@ function PulseCapture({ onCapture }: { onCapture: (text: string) => Promise<bool
         aria-label="capture a pulse"
         className="w-full bg-transparent font-read text-base text-text placeholder:text-text-muted focus:outline-none"
       />
+      {onSpeak !== undefined && (
+        // Its reach is a finger's, and the row keeps the height it has without it.
+        <button
+          type="button"
+          onClick={onSpeak}
+          aria-label="record a pulse"
+          className="-my-2.5 flex h-11 w-11 flex-none items-center justify-center text-accent transition-colors hover:text-text"
+        >
+          <Icon name="mic" size={20} />
+        </button>
+      )}
     </div>
   );
 }
