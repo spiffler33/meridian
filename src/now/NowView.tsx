@@ -51,6 +51,7 @@ import { Lights } from './Lights';
 import './now.css';
 import { BackupSheet, LightSheet, WhySheet } from './sheets';
 import { createTravel } from './travel';
+import { usePaperFit } from './usePaperFit';
 import type { NowModel } from './viewModel';
 
 export interface NowViewProps {
@@ -119,6 +120,8 @@ export function NowView({ model, children }: NowViewProps) {
   useLayoutEffect(() => {
     travel.follow(open);
   }, [travel, open]);
+
+  usePaperFit(frame, pageRef, view, open);
 
   // ── Focus ────────────────────────────────────────────────────────────────
   //
@@ -237,8 +240,10 @@ export function NowView({ model, children }: NowViewProps) {
                 aria-controls={paperId}
                 onClick={openJournal}
               >
-                {view.pill.time ? <span className="now-later-time">{view.pill.time}</span> : null}
-                <span className="now-later-text">{view.pill.text}</span>
+                {/* The control is there from the first frame; its words come once,
+                    with the rest, rather than as "Today" and then something else. */}
+                {ready && view.pill.time ? <span className="now-later-time">{view.pill.time}</span> : null}
+                {ready ? <span className="now-later-text">{view.pill.text}</span> : null}
                 <Icon name="chevron-up" />
               </button>
             </div>
