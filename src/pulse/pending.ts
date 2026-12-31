@@ -24,6 +24,7 @@ import {
   listPendingCaptures,
   putPendingCapture,
   updatePendingCapture,
+  upsertPendingCapture,
 } from '../lib/db';
 import type { PendingCaptureRecord } from '../lib/db';
 import { compareCodeUnits } from '../lib/order';
@@ -69,20 +70,11 @@ export function keepWords(
 ): Promise<boolean> {
   return inTurn(async () => {
     if (settled.has(id)) return false;
-    const updatedAt = Date.now();
-    if (await updatePendingCapture(id, { text, heardBy, updatedAt })) return true;
-    await putPendingCapture({
-      id,
-      startedAt: at,
-      state: 'waiting',
-      mime: null,
-      bytes: 0,
-      durationMs: 0,
-      text,
-      heardBy,
-      saved: false,
-      updatedAt,
-    });
+    const words = { text, heardBy, updatedAt: Date.now() };
+    await upsertPendingCapture(
+      { id, startedAt: at, state: 'waiting', mime: null, bytes: 0, durationMs: 0, saved: false, ...words },
+      words
+    );
     return true;
   });
 }

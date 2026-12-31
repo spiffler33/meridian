@@ -151,12 +151,13 @@ export function createCapture(): Capture {
    * Write the words down now.
    *
    * On a timer while typing, and at once when the page is about to be out of
-   * anyone's hands: a phone put away, the sheet closed. A new build can reload
-   * this app without asking, so "a moment ago" is as far behind as the device
-   * is ever allowed to be.
+   * anyone's hands: a phone put away, the sheet closed. A page can go without
+   * asking, so "a moment ago" is as far behind as the device is ever allowed
+   * to be.
    */
   async function writeWords(): Promise<void> {
     window.clearTimeout(wordsTimer);
+    wordsTimer = 0;
     const { capture, text, heardBy } = state;
     if (wordsNow === wordsWritten || capture === null) return;
     const version = wordsNow;
@@ -172,13 +173,16 @@ export function createCapture(): Capture {
 
   function changeWords(): void {
     wordsNow += 1;
-    window.clearTimeout(wordsTimer);
+    // One already on its way will take these with it. Starting it again would
+    // put it off for as long as the typing lasts.
+    if (wordsTimer !== 0) return;
     wordsTimer = window.setTimeout(() => void writeWords(), WORDS_DELAY_MS);
   }
 
   /** Nothing in the sheet is owed to the device: it was saved, or thrown away, or is no longer this sheet's. */
   function forgetWords(): void {
     window.clearTimeout(wordsTimer);
+    wordsTimer = 0;
     wordsWritten = wordsNow;
   }
 
@@ -445,6 +449,7 @@ export function createCapture(): Capture {
     const { id, at } = capture;
     send({ type: 'save' });
     window.clearTimeout(wordsTimer);
+    wordsTimer = 0;
     const version = wordsNow;
     // Written down under the note's own id before the note is attempted. If the
     // page goes between the two, the next open finds either the pulse, and
