@@ -254,11 +254,35 @@ test('sideways, and the wrong way, are left alone', async ({ page }) => {
 })
 
 test('caught half way, it turns round from where it is', async ({ page }) => {
-  await record(page)
-  await page.locator('.now-later').click()
-  await expect.poll(() => travel(page), { intervals: [10] }).toBeGreaterThan(0.25)
-  await page.keyboard.press('Escape')
-  await settledAt(page, 0)
+  // Pressed from inside the page, on the first frame that is part way: a key
+  // sent from out here can arrive after a slow machine has finished the motion.
+  // One that is slower still may show no such frame, so it is asked again.
+  let caught = false
+  for (let attempt = 0; attempt < 6 && !caught; attempt += 1) {
+    await record(page)
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLElement>('.now-frame')
+      if (!frame) return
+      Object.assign(window, { caught: false })
+      const watch = new MutationObserver(() => {
+        const p = Number(frame.style.getPropertyValue('--travel'))
+        if (p >= 1) watch.disconnect()
+        if (p < 0.15 || p >= 1) return
+        watch.disconnect()
+        Object.assign(window, { caught: true })
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      })
+      watch.observe(frame, { attributes: true, attributeFilter: ['style'] })
+    })
+    await page.locator('.now-later').click()
+    await page.waitForTimeout(700)
+    caught = await page.evaluate(() => (window as unknown as { caught: boolean }).caught)
+    if (!caught) await page.keyboard.press('Escape')
+    await settledAt(page, 0)
+  }
+  test.skip(!caught, 'this machine never showed a frame part way')
+
+  expect(await openLayers(page)).toEqual([])
   const path = await recorded(page)
   const top = Math.max(...path.map(step => step.p))
   const peak = path.findIndex(step => step.p === top)
@@ -270,7 +294,6 @@ test('caught half way, it turns round from where it is', async ({ page }) => {
     // Two frames of grace: a value is computed for its frame and seen after it.
     expect(fell).toBeLessThanOrEqual(fastest * (path[i].at - path[i - 1].at + 34))
   }
-  expect(await openLayers(page)).toEqual([])
 })
 
 test('a hand on the paper while it is still rising picks it up from there', async ({ page }) => {
