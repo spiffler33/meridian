@@ -5,6 +5,9 @@
  * cache, the outbox of unpushed events, and a handful of scalars. GitHub is
  * the durable store; this is the fast, offline-capable copy.
  *
+ * Beside it, in a database of its own, is what has been said or typed and is
+ * not a note yet. That is a copy of nothing: this device is the only place it is.
+ *
  * Browser storage is IndexedDB only. No wrapper library — the IDBRequest
  * promise-wrapping below is the whole of it.
  */
@@ -15,10 +18,32 @@ import { randomToken } from './random'
 const DB_NAME = 'meridian'
 /**
  * v2 added `contentCache` for the read-only newsletters repo. v3 namespaces
- * that store's keys by repo, because a second mirror now shares it. v4 adds
- * `pendingAudio`, for what capture has recorded and not yet turned into a note.
+ * that store's keys by repo, because a second mirror now shares it.
  */
-const DB_VERSION = 4
+const DB_VERSION = 3
+
+/**
+ * Captures that are not notes yet, kept apart from everything above.
+ *
+ * Because of what a version number does. A browser will not open a database at
+ * a lower version than the one it holds, so a store added to `meridian` could
+ * never be taken back: the build from before it would be locked out of its own
+ * outbox. This way `meridian` stays as the last release left it, and a build
+ * that has never heard of this database does not open it.
+ *
+ * Builds made while this was being written did keep the store in `meridian`, as
+ * a v4. None was released, and there is deliberately no way back down from one:
+ * a test profile that has it is one to throw away.
+ */
+const CAPTURE_DB_NAME = 'meridian-capture'
+const CAPTURE_DB_VERSION = 1
+
+/**
+ * How long capture waits for its database to open before going on without it. A
+ * browser can leave an open unanswered, and then the sheet would say it was
+ * opening the microphone for as long as anyone looked at it.
+ */
+const CAPTURE_PATIENCE_MS = 3000
 
 const STATE = 'state'
 const JOURNAL_CACHE = 'journalCache'
@@ -182,19 +207,106 @@ function dbError(kind: DbErrorKind, what: string, reason?: unknown): DbError {
   )
 }
 
-// --- connection ------------------------------------------------------------
+// --- connections -----------------------------------------------------------
 
-let dbPromise: Promise<IDBDatabase> | null = null
-let openHandle: IDBDatabase | null = null
+/** One database, and this tab's connection to it. */
+interface Connection {
+  /** Opens (and creates on first run) the database. Idempotent; caches the handle. */
+  open: () => Promise<IDBDatabase>
+  /**
+   * Drops the cached promise when the connection behind it is dead. Guarded on
+   * identity so a reopen that has already happened is never clobbered.
+   */
+  invalidate: (dead: IDBDatabase) => void
+  /** Closes the cached handle. The next call to any accessor reopens. */
+  close: () => Promise<void>
+}
 
-/**
- * Drops the cached promise when the connection behind it is dead. Guarded on
- * identity so a reopen that has already happened is never clobbered.
- */
-function invalidate(dead: IDBDatabase): void {
-  if (openHandle !== dead) return
-  openHandle = null
-  dbPromise = null
+/** The same answer, or a refusal if there has been none after `ms`. */
+function within<T>(answer: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(dbError('open', 'the database did not answer', 'gave up waiting')),
+      ms
+    )
+    const settled = () => clearTimeout(timer)
+    answer.then(settled, settled)
+    answer.then(resolve, reject)
+  })
+}
+
+function connection(
+  name: string,
+  version: number,
+  upgrade: (db: IDBDatabase, tx: IDBTransaction | null, oldVersion: number) => void,
+  patienceMs?: number
+): Connection {
+  let dbPromise: Promise<IDBDatabase> | null = null
+  let openHandle: IDBDatabase | null = null
+
+  function invalidate(dead: IDBDatabase): void {
+    if (openHandle !== dead) return
+    openHandle = null
+    dbPromise = null
+  }
+
+  function request(): Promise<IDBDatabase> {
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(name, version)
+      req.onupgradeneeded = (event) => upgrade(req.result, req.transaction, event.oldVersion)
+      // Another tab is holding an older version open. Without this the promise
+      // never settles and the app freezes with nothing to show for it.
+      req.onblocked = () =>
+        reject(
+          dbError('open', 'another tab is holding an older version of the database open')
+        )
+      req.onsuccess = () => {
+        const db = req.result
+        // The connection can die out of band — storage pressure, or the user
+        // clearing site data. Every transaction on a dead handle throws
+        // synchronously, so it must not stay cached.
+        db.onclose = () => invalidate(db)
+        // Step aside so another tab's schema upgrade can proceed.
+        db.onversionchange = () => {
+          invalidate(db)
+          db.close()
+        }
+        openHandle = db
+        resolve(db)
+      }
+      req.onerror = () => reject(dbError('open', 'could not open the database', req.error))
+    })
+  }
+
+  function open(): Promise<IDBDatabase> {
+    if (dbPromise) return dbPromise
+    const opening = request()
+    const answer = patienceMs === undefined ? opening : within(opening, patienceMs)
+    dbPromise = answer
+    opening.then(
+      // Late is still open. Until then everyone who asks is told no at once,
+      // rather than each waiting their own turn to be told it.
+      () => {
+        if (dbPromise === answer) dbPromise = opening
+      },
+      // A failed open must not poison the cache for the rest of the session.
+      () => {
+        if (dbPromise === answer) dbPromise = null
+      }
+    )
+    return answer
+  }
+
+  async function close(): Promise<void> {
+    const pending = dbPromise
+    dbPromise = null
+    openHandle = null
+    if (!pending) return
+    const db = await pending.catch(() => null)
+    db?.close()
+  }
+
+  return { open, invalidate, close }
 }
 
 /**
@@ -237,82 +349,55 @@ function upgradeContentCacheKeys(tx: IDBTransaction, oldVersion: number): void {
   for (const key of ['nlHeadSha', 'nlTree', 'nlTreeFetchedAt']) meta.delete(key)
 }
 
-/** Opens (and creates on first run) the database. Idempotent; caches the handle. */
-export function openDb(): Promise<IDBDatabase> {
-  if (!dbPromise) {
-    const opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION)
-      req.onupgradeneeded = (event) => {
-        const db = req.result
-        if (!db.objectStoreNames.contains(STATE)) {
-          db.createObjectStore(STATE)
-        }
-        if (!db.objectStoreNames.contains(JOURNAL_CACHE)) {
-          db.createObjectStore(JOURNAL_CACHE, { keyPath: 'path' })
-        }
-        if (!db.objectStoreNames.contains(OUTBOX)) {
-          const outbox = db.createObjectStore(OUTBOX, { keyPath: 'id' })
-          outbox.createIndex(BY_SEQ, 'seq', { unique: false })
-        }
-        if (!db.objectStoreNames.contains(META)) {
-          db.createObjectStore(META)
-        }
-        // v2. Every store above is created only where absent, so a v1 database
-        // arrives here with its four stores and their records untouched and
-        // leaves with a fifth, empty one.
-        if (!db.objectStoreNames.contains(CONTENT_CACHE)) {
-          db.createObjectStore(CONTENT_CACHE, { keyPath: 'path' })
-        }
-        // v3. Keys in the content cache gain a repo namespace. Only that: the
-        // text and the sha of every cached file are rewritten byte for byte,
-        // under the key they will be read by from here on.
-        if (req.transaction) upgradeContentCacheKeys(req.transaction, event.oldVersion)
-        // v4. Created only where absent, like every store above, and nothing
-        // that was already here is opened: a v3 database leaves with its five
-        // stores as they were and a sixth, empty one.
-        if (!db.objectStoreNames.contains(PENDING_AUDIO)) {
-          db.createObjectStore(PENDING_AUDIO)
-        }
-      }
-      // Another tab is holding an older version open. Without this the promise
-      // never settles and the app freezes with nothing to show for it.
-      req.onblocked = () =>
-        reject(
-          dbError('open', 'another tab is holding an older version of the database open')
-        )
-      req.onsuccess = () => {
-        const db = req.result
-        // The connection can die out of band — storage pressure, or the user
-        // clearing site data. Every transaction on a dead handle throws
-        // synchronously, so it must not stay cached.
-        db.onclose = () => invalidate(db)
-        // Step aside so another tab's schema upgrade can proceed.
-        db.onversionchange = () => {
-          invalidate(db)
-          db.close()
-        }
-        openHandle = db
-        resolve(db)
-      }
-      req.onerror = () => reject(dbError('open', 'could not open the database', req.error))
-    })
-    // A failed open must not poison the cache for the rest of the session.
-    opening.catch(() => {
-      if (dbPromise === opening) dbPromise = null
-    })
-    dbPromise = opening
+function upgradeMeridian(db: IDBDatabase, tx: IDBTransaction | null, oldVersion: number): void {
+  if (!db.objectStoreNames.contains(STATE)) {
+    db.createObjectStore(STATE)
   }
-  return dbPromise
+  if (!db.objectStoreNames.contains(JOURNAL_CACHE)) {
+    db.createObjectStore(JOURNAL_CACHE, { keyPath: 'path' })
+  }
+  if (!db.objectStoreNames.contains(OUTBOX)) {
+    const outbox = db.createObjectStore(OUTBOX, { keyPath: 'id' })
+    outbox.createIndex(BY_SEQ, 'seq', { unique: false })
+  }
+  if (!db.objectStoreNames.contains(META)) {
+    db.createObjectStore(META)
+  }
+  // v2. Every store above is created only where absent, so a v1 database
+  // arrives here with its four stores and their records untouched and
+  // leaves with a fifth, empty one.
+  if (!db.objectStoreNames.contains(CONTENT_CACHE)) {
+    db.createObjectStore(CONTENT_CACHE, { keyPath: 'path' })
+  }
+  // v3. Keys in the content cache gain a repo namespace. Only that: the
+  // text and the sha of every cached file are rewritten byte for byte,
+  // under the key they will be read by from here on.
+  if (tx) upgradeContentCacheKeys(tx, oldVersion)
 }
 
-/** Closes the cached handle. The next call to any accessor reopens. */
+const meridian = connection(DB_NAME, DB_VERSION, upgradeMeridian)
+
+const captures = connection(
+  CAPTURE_DB_NAME,
+  CAPTURE_DB_VERSION,
+  (db) => {
+    db.createObjectStore(PENDING_AUDIO)
+  },
+  CAPTURE_PATIENCE_MS
+)
+
+export function openDb(): Promise<IDBDatabase> {
+  return meridian.open()
+}
+
+/** Capture's own. Rejects if it has not opened in `CAPTURE_PATIENCE_MS`. */
+export function openCaptureDb(): Promise<IDBDatabase> {
+  return captures.open()
+}
+
+/** Closes both databases. The next call to any accessor reopens the one it needs. */
 export async function closeDb(): Promise<void> {
-  const pending = dbPromise
-  dbPromise = null
-  openHandle = null
-  if (!pending) return
-  const db = await pending.catch(() => null)
-  db?.close()
+  await Promise.all([meridian.close(), captures.close()])
 }
 
 // --- request / transaction plumbing ---------------------------------------
@@ -342,21 +427,22 @@ function startTx(
 /**
  * Starts a transaction, reopening once if the cached handle turned out to be
  * dead. `db.transaction()` throws synchronously on a closed connection, and
- * the connection can die in the gap between `await openDb()` and this call.
+ * the connection can die in the gap between `await open()` and this call.
  */
 async function beginTx(
   store: StoreName,
   mode: IDBTransactionMode,
   strict = false
 ): Promise<IDBTransaction> {
+  const database = store === PENDING_AUDIO ? captures : meridian
   let last: unknown = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const db = await openDb()
+    const db = await database.open()
     try {
       return startTx(db, store, mode, strict)
     } catch (error) {
       last = error
-      invalidate(db)
+      database.invalidate(db)
     }
   }
   throw dbError('open', `could not start a ${mode} transaction on "${store}"`, last)
@@ -702,7 +788,7 @@ export async function cachedContentShas(repo: GitReadRepo): Promise<Map<string, 
  * One capture that is not a pulse yet: a recording nobody has typed out, words
  * nobody has saved, or both.
  *
- * It lives here and nowhere else. This store is never journalled, never pushed
+ * It lives here and nowhere else. This database is never journalled, never pushed
  * and never cached by the service worker, and nothing in it leaves the device.
  */
 export type PendingCaptureRecord = {

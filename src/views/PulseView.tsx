@@ -46,7 +46,7 @@ export function PulseView({ onCapture }: PulseViewProps) {
   const today = getToday();
   const timeZone = deviceTimeZone();
   const pulses = usePulses(today, timeZone);
-  const waiting = usePending();
+  const { waiting, unread } = usePending();
   const { profile } = useApp();
   useIsHistoryPage();
 
@@ -77,7 +77,7 @@ export function PulseView({ onCapture }: PulseViewProps) {
   return (
     <>
       <PulseStream pulses={pulses.today} timeZone={timeZone} actions={actions} />
-      <KeptRecordings waiting={waiting} timeZone={timeZone} />
+      <KeptRecordings waiting={waiting} unread={unread} timeZone={timeZone} />
       <Dock>
         <NutritionLine
           total={dayNutrition(pulses.today, today, timeZone)}

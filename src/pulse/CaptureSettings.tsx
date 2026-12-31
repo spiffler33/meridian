@@ -23,7 +23,8 @@ import { usePending } from './usePending';
 const MINUTES = MAX_RECORDING_MS / 60_000;
 
 export function CaptureSettings() {
-  const waiting = usePending().length;
+  const pending = usePending();
+  const waiting = pending.waiting.length;
   const [on, setOn] = useState(false);
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [failed, setFailed] = useState(false);
@@ -88,7 +89,9 @@ export function CaptureSettings() {
         and never by itself.
       </p>
       <p className="text-xs text-text-muted">
-        {waiting === 0 ? (
+        {pending.unread ? (
+          'what is waiting on this device cannot be read right now.'
+        ) : waiting === 0 ? (
           'nothing is waiting to be typed out.'
         ) : (
           <>

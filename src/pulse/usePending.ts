@@ -18,8 +18,15 @@ function same(a: readonly PendingCapture[], b: readonly PendingCapture[]): boole
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function usePending(): readonly PendingCapture[] {
+export interface Pending {
+  waiting: readonly PendingCapture[];
+  /** The last look got no answer, so `waiting` is only what was known before it. */
+  unread: boolean;
+}
+
+export function usePending(): Pending {
   const [waiting, setWaiting] = useState<readonly PendingCapture[]>([]);
+  const [unread, setUnread] = useState(false);
 
   useEffect(() => {
     // The latest look is the answer, whatever order they finish in.
@@ -32,10 +39,13 @@ export function usePending(): readonly PendingCapture[] {
         (found) => {
           // Most looks find nothing new, and a list that is only a new array
           // would still have everything downstream believe it had changed.
-          if (live && mine === latest) setWaiting((shown) => (same(shown, found) ? shown : found));
+          if (!live || mine !== latest) return;
+          setWaiting((shown) => (same(shown, found) ? shown : found));
+          setUnread(false);
         },
         (error: unknown) => {
           // What is on screen stays. An empty list would say they were gone.
+          if (live && mine === latest) setUnread(true);
           if (import.meta.env.DEV) console.error('Failed to read what is waiting:', error);
         }
       );
@@ -54,5 +64,5 @@ export function usePending(): readonly PendingCapture[] {
     };
   }, []);
 
-  return waiting;
+  return { waiting, unread };
 }

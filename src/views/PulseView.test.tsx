@@ -114,12 +114,14 @@ afterEach(async () => {
   scheduleFlushMock.mockClear();
   resetSession();
   await closeDb();
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase('meridian');
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
-    request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
-  });
+  for (const name of ['meridian', 'meridian-capture']) {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+      request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
+    });
+  }
 });
 
 describe('the capture box', () => {
@@ -656,6 +658,27 @@ describe('what is waiting', () => {
     renderPulse();
     await screen.findByLabelText('capture a pulse');
     expect(screen.queryByText('waiting')).toBeNull();
+  });
+
+  it('says so when this device cannot be asked, and the page works as ever', async () => {
+    const LINE = 'said all the same';
+    const open = indexedDB.open.bind(indexedDB);
+    const spy = vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      if (name === 'meridian-capture') throw new DOMException('not allowed here', 'SecurityError');
+      return open(name, version);
+    });
+    try {
+      renderPulse();
+      expect(await screen.findByText(/^recordings and drafts kept on this device cannot be read/)).toBeInTheDocument();
+      const box = screen.getByLabelText('capture a pulse');
+      fireEvent.change(box, { target: { value: LINE } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(await screen.findByText(LINE)).toBeInTheDocument();
+      expect(await getPulses()).toHaveLength(1);
+      await waitFor(() => expect(codedTimes(LINE)).toBe(1));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('can be played, typed out or discarded, and becomes a line at the moment it was said', async () => {

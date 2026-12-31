@@ -91,12 +91,14 @@ beforeEach(() => {
 afterEach(async () => {
   resetSession();
   await closeDb();
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase('meridian');
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
-    request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
-  });
+  for (const name of ['meridian', 'meridian-capture']) {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+      request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
+    });
+  }
 });
 
 describe('a recording, as it is made', () => {
@@ -291,12 +293,12 @@ describe('a list of what is waiting', () => {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
-      expect(result.current).toEqual([]);
+      expect(result.current).toEqual({ waiting: [], unread: false });
 
       // The sheet closes over a recording kept for later. Nothing else happens
       // on the page, so this is the only thing that can tell it.
       act(letGo);
-      await waitFor(() => expect(result.current.map((one) => one.id)).toEqual([id]));
+      await waitFor(() => expect(result.current.waiting.map((one) => one.id)).toEqual([id]));
     } finally {
       unmount();
       locks?.uninstall();
@@ -306,13 +308,18 @@ describe('a list of what is waiting', () => {
   it('keeps what it shows when the store cannot be read, rather than saying it is gone', async () => {
     const id = await cutOff();
     const { result, unmount } = renderHook(() => usePending());
-    await waitFor(() => expect(result.current).toHaveLength(1));
+    await waitFor(() => expect(result.current.waiting).toHaveLength(1));
     store.unreadable = true;
     await act(async () => {
       announceCaptureChanged();
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(result.current.map((one) => one.id)).toEqual([id]);
+    expect(result.current.waiting.map((one) => one.id)).toEqual([id]);
+    // And says that it is only what it last knew, until it can look again.
+    expect(result.current.unread).toBe(true);
+    store.unreadable = false;
+    act(announceCaptureChanged);
+    await waitFor(() => expect(result.current.unread).toBe(false));
     unmount();
   });
 });

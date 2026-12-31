@@ -41,12 +41,14 @@ afterEach(async () => {
   microphone.uninstall();
   resetSession();
   await closeDb();
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase('meridian');
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
-    request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
-  });
+  for (const name of ['meridian', 'meridian-capture']) {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+      request.onblocked = () => reject(new Error('deleteDatabase was blocked: a test leaked a connection'));
+    });
+  }
 });
 
 const box = () => screen.getByRole('checkbox') as HTMLInputElement;
@@ -130,5 +132,20 @@ describe('what is kept', () => {
     render(<CaptureSettings />);
     expect(await screen.findByText(/^2 waiting to be finished\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'open them in pulse' })).toHaveAttribute('href', '#view=pulse');
+  });
+
+  it('does not call a device it could not read an empty one', async () => {
+    const open = indexedDB.open.bind(indexedDB);
+    const spy = vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+      if (name === 'meridian-capture') throw new DOMException('not allowed here', 'SecurityError');
+      return open(name, version);
+    });
+    try {
+      render(<CaptureSettings />);
+      expect(await screen.findByText('what is waiting on this device cannot be read right now.')).toBeInTheDocument();
+      expect(screen.queryByText('nothing is waiting to be typed out.')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
