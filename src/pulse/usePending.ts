@@ -13,6 +13,11 @@ import { onCaptureChanged } from './changes';
 import { reconcile } from './pending';
 import type { PendingCapture } from './pending';
 
+/** Records this app wrote, in an order it chose: the same list serialises the same. */
+function same(a: readonly PendingCapture[], b: readonly PendingCapture[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export function usePending(): readonly PendingCapture[] {
   const [waiting, setWaiting] = useState<readonly PendingCapture[]>([]);
 
@@ -25,7 +30,9 @@ export function usePending(): readonly PendingCapture[] {
       const mine = latest;
       reconcile().then(
         (found) => {
-          if (live && mine === latest) setWaiting(found);
+          // Most looks find nothing new, and a list that is only a new array
+          // would still have everything downstream believe it had changed.
+          if (live && mine === latest) setWaiting((shown) => (same(shown, found) ? shown : found));
         },
         (error: unknown) => {
           // What is on screen stays. An empty list would say they were gone.
