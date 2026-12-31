@@ -58,7 +58,7 @@ test('open, the mark and the lights are still there, then the paper from the top
   const order = await tabThrough(page, 13)
   expect(order[0]).toBe('Meridian, open Direction')
   expect(order.slice(1, 6)).toEqual(LIGHTS)
-  expect(order[6]).toBe('Tuesday, 12 JanuaryCollapse Field Journal and return to Lakeside')
+  expect(order[6]).toBe('Tuesday, 12 January. Collapse Field Journal and return to Lakeside')
   expect(order.slice(7)).toEqual(['Mark Project sign-off done', 'Now', 'Direction', 'Pulse, capture a note', 'Read', 'Year'])
 })
 
@@ -133,6 +133,8 @@ test('each thing is said once, in either position', async ({ page, browserName }
   await settledAt(page, 1)
   const open = await accessibilityTree(page)
   expect(saying(open, 'heading', 'Project sign-off')).toHaveLength(1)
+  // Said by the fold it is written on; what is inside a button is not read twice.
+  expect(saying(open, 'button', 'Tuesday, 12 January')).toHaveLength(1)
   expect(saying(open, 'StaticText', 'Tuesday, 12 January')).toHaveLength(1)
   expect(saying(open, 'StaticText', '20 min')).toHaveLength(1)
   expect(saying(open, 'region', 'Field Journal')).toHaveLength(1)

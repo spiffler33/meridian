@@ -244,11 +244,16 @@ export function NowView({ model, children }: NowViewProps) {
                 aria-controls={paperId}
                 onClick={openJournal}
               >
-                {/* The control is there from the first frame; its words come once,
-                    with the rest, rather than as "Today" and then something else. */}
-                {ready && view.pill.time ? <span className="now-later-time">{view.pill.time}</span> : null}
-                {ready ? <span className="now-later-text">{view.pill.text}</span> : null}
-                <Icon name="chevron-up" />
+                {/* The control is there from the first frame. What is on it comes
+                    once, with the rest of the words, rather than as "Today" and
+                    then something else. */}
+                {ready ? (
+                  <>
+                    {view.pill.time ? <span className="now-later-time">{view.pill.time}</span> : null}
+                    <span className="now-later-text">{view.pill.text}</span>
+                    <Icon name="chevron-up" />
+                  </>
+                ) : null}
               </button>
             </div>
             <button
