@@ -98,7 +98,7 @@ A **fine-grained PAT**: single repo `meridian-data`, **Contents: read and write*
 
 ## Local layer
 
-IndexedDB `meridian` v4, six stores (v2 added `contentCache`, v3 namespaced its keys by repo, v4 added `pendingAudio`; every upgrade only adds):
+IndexedDB `meridian` v3, five stores (v2 added `contentCache`, v3 namespaced its keys by repo):
 
 | store | holds |
 |---|---|
@@ -107,7 +107,8 @@ IndexedDB `meridian` v4, six stores (v2 added `contentCache`, v3 namespaced its 
 | `outbox` | unpushed events, keyed by `id`, indexed `bySeq` |
 | `meta` | deviceId · seq · token · claudeApiKey · newslettersToken · lastBackupAt · lastBackupError(+Kind) · lastStateError · theme · skippedContextPrompt · codedAtRev · `gitread:<repo>:*` · `direction:profile` · `direction:lastCommand` · `direction:lastImport` · `pulse:*` |
 | `contentCache` | files of the read-only mirrors (newsletters, calendar), keyed `<repo>:<path>` |
-| `pendingAudio` | a capture that is not a pulse yet: its record under `['capture', id]`, its sound in pieces under `['audio', id, n]`. Never journalled, pushed or precached |
+
+Capture's records live in a database of their own, `meridian-capture` v1, one store `pendingAudio`: a capture that is not a pulse yet, its record under `['capture', id]` and its sound in pieces under `['audio', id, n]`; on this device only, never journalled, pushed or precached, and kept apart so that `meridian` stays at v3 and a release can be rolled back. **Never raise `meridian`'s version for a new feature**: a database cannot be opened at a lower version than it has, so the build before could not open it at all. Give the feature a database of its own.
 
 `nextSeq()` commits the incremented counter in one strict transaction before returning it — two events sharing a seq corrupt the fold order. `getDeviceId()` reads and creates in one transaction for the same reason.
 

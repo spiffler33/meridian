@@ -171,7 +171,7 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
         aria-labelledby={title ? titleId : undefined}
       >
         <button ref={closeButton} type="button" className="lk-close" aria-label="Close" onClick={onClose}>
-          <Icon name="x" size="max(22px, 5.8cqw)" />
+          <Icon name="x" />
         </button>
         {kicker ? <div className="lk-kicker">{kicker}</div> : null}
         {title ? (

@@ -309,6 +309,14 @@
   color: var(--lk-ink);
 }
 
+/* Sized here, not on the icon: as an SVG `width` attribute `max(22px, 5.8cqw)`
+   drew correctly and logged an invalid-attribute error in WebKit each time a
+   sheet opened. An attribute takes a plain length; a stylesheet takes this. */
+.lk-close > svg {
+  width: max(22px, 5.8cqw);
+  height: max(22px, 5.8cqw);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lk-mask,
   .lk-sheet {
