@@ -4,6 +4,8 @@
  * The account is where a gap could turn into a reproach, so its sentences are
  * pinned whole. The comparison is where a gap could turn into a number, so most
  * of these tests are about the cases in which it has to stay silent.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

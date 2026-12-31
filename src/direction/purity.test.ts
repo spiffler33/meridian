@@ -6,6 +6,8 @@
  * having no clock, no storage, no network and no opinion about language. One
  * convenient import would undo that without failing any other test, so the
  * source is read here as text.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

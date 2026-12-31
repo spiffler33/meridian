@@ -6,6 +6,8 @@
  * a subtraction. The cases that matter are the days a clock changes on, the
  * zones that change it at midnight itself — where the day has no 00:00 — and
  * the boundary between one year and the next.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

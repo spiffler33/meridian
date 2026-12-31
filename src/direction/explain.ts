@@ -174,12 +174,8 @@ function contextReason(moment: Moment, context: Context): string {
 }
 
 function goalReason(moment: Moment, goal: Goal): string {
-  const { anchor } = moment.horizon;
-  const room =
-    anchor === undefined
-      ? 'nothing else is on the calendar today'
-      : `nothing is on the calendar before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`;
-  return `You named this for ${labelOf(moment.preferences, goal.area)}, and ${room}.`;
+  const room = roomClause(moment);
+  return `You named this for ${labelOf(moment.preferences, goal.area)}${room === undefined ? '' : `, and ${room}`}.`;
 }
 
 function morningGround(moment: Moment): Ground {
@@ -199,17 +195,10 @@ function morningGround(moment: Moment): Ground {
 // ============================================================================
 
 function openGround(moment: Moment, direction: Direction): Ground {
-  const { anchor, empty } = moment.horizon;
   // A date that has gone by does not take the sky, but "nothing is due" would
   // not be true beside a light that says otherwise.
   const nothingDue = !moment.commitments.some(item => item.status === 'open' && isDue(moment, item));
-  const calendar =
-    anchor !== undefined
-      ? `nothing is on the calendar before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`
-      : empty
-        ? undefined
-        : 'nothing else is on the calendar today';
-  const clauses = [nothingDue ? 'nothing is due' : undefined, calendar].filter(clause => clause !== undefined);
+  const clauses = [nothingDue ? 'nothing is due' : undefined, roomClause(moment)].filter(clause => clause !== undefined);
   // What released the time counts too: a morning is covered because the owner said so.
   const reported = moment.reports.some(report => direction.reasonRefs.includes(report.ref));
   return {
@@ -217,6 +206,13 @@ function openGround(moment: Moment, direction: Direction): Ground {
     confidence: reported ? 'reported' : 'verified',
     restsOnCalendar: true,
   };
+}
+
+/** What a current calendar says about the time ahead. An empty one is left to the note beside the reason. */
+function roomClause(moment: Moment): string | undefined {
+  const { anchor, empty } = moment.horizon;
+  if (anchor !== undefined) return `nothing is on the calendar before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`;
+  return empty ? undefined : 'nothing else is on the calendar today';
 }
 
 function unknownGround(moment: Moment): Ground {

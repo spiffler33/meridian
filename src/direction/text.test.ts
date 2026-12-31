@@ -5,6 +5,8 @@
  * Two of these can mislead quietly. An interval that disagrees with the clock
  * beside it by a minute reads as a bug in the clock; and a title cut inside a
  * character renders as a broken glyph on the largest type in the app.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

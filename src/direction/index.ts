@@ -11,7 +11,7 @@ export { explain } from './explain';
 export { lightDetail } from './detail';
 export { presentNow } from './present';
 
-export { activeContexts, contextRef } from './contexts';
+export { activeContexts, contextRef, openContextLastDay } from './contexts';
 export type { ActiveContext } from './contexts';
 export { goalRef } from './goals';
 export type { DatedCalendar } from './horizon';

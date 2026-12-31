@@ -5,6 +5,8 @@
  * owner looks to decide whether to trust the rest. So each kind of direction is
  * pinned to the sentence that explains it, how firm its ground is said to be,
  * and the records it opens.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';
@@ -182,6 +184,14 @@ describe('a heading', () => {
         { ref: 'cal:gym', label: 'Gym', day: '2027-01-12', kind: 'anchor' },
       ],
       influences: [],
+    });
+  });
+
+  it('from a goal on an empty day leaves the calendar to its own note', () => {
+    const goals = [goal('Read something', 'self')];
+    expect(at({ profile: profile({ goals }), calendar: calendar() })).toMatchObject({
+      reason: 'You named this for Self.',
+      calendarNote: 'nothing on the calendar today',
     });
   });
 

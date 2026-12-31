@@ -5,6 +5,8 @@
  * told three ways, a corrected lunch counted beside the lunch it corrects, a
  * plan that turned into attendance because its time went by. Each still
  * renders a perfectly plausible light.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

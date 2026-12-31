@@ -5,6 +5,8 @@
  * because an area has been quiet. Nothing about silence, a low count or a
  * limit may ever produce it, and every state has to be able to name the
  * records it came from.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

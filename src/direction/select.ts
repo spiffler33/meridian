@@ -18,7 +18,17 @@
  * word of a calendar that cannot be read.
  */
 
-import { collision, commitmentDetail, demandLabel, dueLabel, fitOf, isDueAtATime, needMs, surfacing } from './commitments';
+import {
+  collision,
+  commitmentDetail,
+  demandLabel,
+  dueLabel,
+  fitOf,
+  isDueAtATime,
+  isDueToday,
+  needMs,
+  surfacing,
+} from './commitments';
 import { headingOf, isEased } from './contexts';
 import type { ActiveContext } from './contexts';
 import { cadenceMetBy, compareGoals, countedToward, goalRef, inForce } from './goals';
@@ -81,7 +91,8 @@ export function chooseDirection(moment: Moment, justCompleted: boolean): Directi
 // ============================================================================
 
 function collidingCommitments(moment: Moment): Direction | null {
-  const pair = collision(moment);
+  const held = moment.contexts.find(holdsNow);
+  const pair = collision(moment, item => comesThrough(moment, held, item));
   if (pair === null) return null;
   const [a, b] = pair;
   const together =
@@ -166,10 +177,11 @@ function releasedAt(moment: Moment, { context }: ActiveContext): number {
 /**
  * The commitment that bears on now, if one does.
  *
- * Inside time a context protects, only something due at a time today or before
- * comes through, and only until it is done. A fixed context lets nothing
- * through that can wait for it, except what the owner has pinned over it. What
- * is held back is still named beneath the heading (`contextNow`).
+ * Inside time a context protects, only something due at a time today comes
+ * through, and only until it is done. A date or a pin can wait, and what was
+ * already late when the break began is no more urgent for it. A fixed context
+ * lets nothing through but what the owner has pinned over it. Whatever is held
+ * back is still named beneath the heading (`contextNow`).
  */
 function commitmentNow(moment: Moment): Direction | null {
   const held = moment.contexts.find(holdsNow);
@@ -190,7 +202,7 @@ function commitmentNow(moment: Moment): Direction | null {
 
 function comesThrough(moment: Moment, held: ActiveContext | undefined, item: Commitment): boolean {
   if (held === undefined) return true;
-  if (!isDueAtATime(moment, item)) return false;
+  if (!isDueToday(moment, item)) return false;
   return held.context.strength === 'soft' || (item.pinned && !held.context.pinned);
 }
 

@@ -4,6 +4,8 @@
  * Each block is one row of the table and asserts what the owner would see: the
  * headline, the line under it, the lights. The rows this logic owns are
  * Returning, Day change, Work, Context, Scope, Evidence, Consent and Calendar.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';
@@ -110,9 +112,7 @@ describe('Returning', () => {
   it('offers a goal in the owner’s words, with no count and no word about the gap', () => {
     const { sky, projection } = see(returning('2027-01-18 20:30'));
     expect(sky).toBe('Move on most days');
-    expect(explain(returning('2027-01-18 20:30'), projection).reason).toBe(
-      'You named this for Health, and nothing else is on the calendar today.'
-    );
+    expect(explain(returning('2027-01-18 20:30'), projection).reason).toBe('You named this for Health.');
   });
 
   it('counts a single note today at once, and says nothing about the gap', () => {
@@ -335,6 +335,12 @@ describe('Context', () => {
     const pinned = commitment('Chapter three', { pinned: true });
     expect(at('2027-01-02 09:00', undefined, { commitments: [pinned] }).sky).toBe('Time together | Pinned · Chapter three');
     expect(at('2027-01-02 09:00', undefined, { commitments: [pinned] }).view.action).toBeNull();
+    // Already late when the break began. It is named, and it does not take the sky for the whole of it.
+    const lease = commitment('Greenhouse lease', { dueMs: sgt('2026-12-29 12:00'), estimateMin: 90 });
+    expect(at('2027-01-02 09:00', undefined, { commitments: [lease] }).sky).toBe(
+      'Time together | Was due on 29 December · Greenhouse lease'
+    );
+    expect(at('2027-01-02 11:00', undefined, { commitments: [lease, release] }).sky).toBe('Release note | 10 min · Due by 12:00');
   });
 
   it('expects less of an area without hiding what is due in it', () => {
@@ -424,6 +430,14 @@ describe('Scope', () => {
     expect(at([due('Field report', '15:00', 60)]).sky).toBe('Field report | 60 min · Due by 15:00 · Will not fit before then');
     expect(at([due('Field report', '17:20', 20)], '2027-01-12 16:10').sky).toBe('Field report | 20 min · Due by 17:20 · Fits after Gym');
     expect(at([due('Field report', '17:10', 20)], '2027-01-12 16:10').sky).toBe('Field report | 20 min · Due by 17:10 · Will not fit after Gym');
+  });
+
+  it('treats midnight tonight as today, and midnight tomorrow as tomorrow', () => {
+    const tonight = commitment('Field report', { areas: ['build'], dueMs: sgt('2027-01-13 00:00') });
+    const seen = at([tonight], '2027-01-12 21:00');
+    expect(seen.sky).toBe('Field report | Due by 00:00 tomorrow');
+    expect(seen.states.build).toBe('attention');
+    expect(at([{ ...tonight, dueMs: sgt('2027-01-13 00:01') }], '2027-01-12 21:00').kind).toBe('open');
   });
 
   it('orders by pin, then the earliest deadline, then the ref, and never shows waiting or held', () => {

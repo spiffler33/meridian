@@ -8,6 +8,8 @@
  * nothing is claimed that cannot be traced to a record, and the input itself
  * is left alone. The generator is seeded, so a failure is the same failure
  * every time.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

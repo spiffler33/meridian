@@ -31,16 +31,25 @@ function isOver(moment: Moment, item: Commitment): boolean {
   return item.isEvent && isPast(moment, item);
 }
 
-/** Whether a commitment is due by the end of today, overdue included. */
+/**
+ * Whether a commitment is due by the end of today, overdue included. One due
+ * at midnight tonight is: it has to be done today. An event at midnight is
+ * tomorrow's.
+ */
 export function isDue(moment: Moment, item: Commitment): boolean {
   if (isOver(moment, item)) return false;
-  if (item.dueMs !== undefined) return item.dueMs < moment.dayEndMs;
+  if (item.dueMs !== undefined) return item.isEvent ? item.dueMs < moment.dayEndMs : item.dueMs <= moment.dayEndMs;
   return item.dueDay !== undefined && item.dueDay <= moment.today;
 }
 
 /** Due today or overdue against an instant the owner recorded, rather than a day. */
 export function isDueAtATime(moment: Moment, item: Commitment): boolean {
   return item.dueMs !== undefined && isDue(moment, item);
+}
+
+/** Due at a time on today's date, gone by or not. The one reason to interrupt protected time. */
+export function isDueToday(moment: Moment, item: Commitment): boolean {
+  return isDueAtATime(moment, item) && (item.dueMs ?? 0) >= moment.dayStartMs;
 }
 
 /**
@@ -77,10 +86,14 @@ export function surfacing(moment: Moment): Commitment[] {
  * a due time. Neither due today: it is not about now. And exactly one of them
  * pinned: the owner has already said which comes first, which is also how a
  * conflict is settled once and does not come back a minute later.
+ *
+ * `eligible` leaves out what may not surface now at all, such as an old
+ * commitment that protected time is holding back.
  */
-export function collision(moment: Moment): [Commitment, Commitment] | null {
+export function collision(moment: Moment, eligible: (item: Commitment) => boolean): [Commitment, Commitment] | null {
   const timed = moment.commitments.filter(
-    item => item.status === 'open' && !item.isEvent && item.dueMs !== undefined && item.estimateMin !== undefined
+    item =>
+      item.status === 'open' && !item.isEvent && item.dueMs !== undefined && item.estimateMin !== undefined && eligible(item)
   );
 
   for (let i = 0; i < timed.length; i += 1) {
@@ -89,7 +102,7 @@ export function collision(moment: Moment): [Commitment, Commitment] | null {
       if (a.pinned !== b.pinned) continue;
       const earlier = Math.min(a.dueMs ?? 0, b.dueMs ?? 0);
       const later = Math.max(a.dueMs ?? 0, b.dueMs ?? 0);
-      if (earlier >= moment.dayEndMs || later <= moment.nowMs) continue;
+      if (earlier > moment.dayEndMs || later <= moment.nowMs) continue;
       if (needMs(a) + needMs(b) > roomMs(moment.nowMs, later, moment.horizon.taken)) return [a, b];
     }
   }
