@@ -111,7 +111,7 @@ function AppContent() {
   const goRead = useCallback(() => setView('read'), [setView]);
   const goYear = useCallback(() => setView('year'), [setView]);
   const capture = useCallback(() => openLayer('pulse'), []);
-  const now = useNow({ goDirection, goRead, goYear, capture });
+  const now = useNow({ calendar, goDirection, goRead, goYear, capture });
 
   const handleHabitsDateSelect = (date: string) => {
     nav.setSelectedDate(date);
