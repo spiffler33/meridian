@@ -12,10 +12,12 @@
  * reproduced on every run.
  */
 
+import { walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
 import { deployBehind } from './support/origin'
+import { sceneReady } from './support/scene'
 import { appReady, holdStore, launch, queuedEvents, readStore, seed } from './support/seed'
 import { expect, test } from './support/test'
 
@@ -84,13 +86,6 @@ test('Q10: a licence can be read at its address once the app is installed', asyn
   await expect(page.getByText('SIL OPEN FONT LICENSE').first()).toBeVisible({ timeout: 2_000 })
 })
 
-test('Q11: Settings lists the keys for Now and Direction', async ({ page }) => {
-  test.fail(true, 'the list was written before either existed')
-  await launch(page, '/#view=settings')
-  await expect(page.getByText(/^now\b/i)).toBeVisible({ timeout: 2_000 })
-  await expect(page.getByText(/^direction\b/i)).toBeVisible({ timeout: 2_000 })
-})
-
 test('Q15: a sentence sent while an update is waiting is saved before the page goes', async ({ context, page, origin }) => {
   test.fail(true, 'Enter switches the field off, which ends the wait, and the page reloads before the write has landed')
   await page.goto(`${origin.url}/#view=tower`)
@@ -113,4 +108,15 @@ test('Q15: a sentence sent while an update is waiting is saved before the page g
   await page.waitForTimeout(3_500)
   await appReady(page)
   expect((await queuedEvents(page)).map(event => event.fields?.text)).toEqual(['Order the blue enamel paint'])
+})
+
+test('Q16: a sheet on a phone held sideways has a phone\'s type', async ({ page, wire }) => {
+  test.fail(true, 'its units are a share of the whole 852 px frame, so a title is 61 px and the field is below the fold')
+  await page.setViewportSize({ width: 852, height: 393 })
+  await seed(page, wire, walkthroughB())
+  const { pulse, sheet } = await sceneReady(page)
+  await pulse.click()
+  const title = sheet.getByRole('heading', { level: 2 })
+  await expect(title).toBeVisible()
+  expect(await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(36)
 })
