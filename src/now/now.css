@@ -804,6 +804,24 @@
   color: #24704d;
 }
 
+/* Taking back the last thing done. One quiet line under the words it follows,
+   and a thumb's height to press: the rest of that height lies over the line
+   above and the space below, where there is nothing else to press. */
+.now-earlier {
+  display: flex;
+  height: calc(var(--lk-scale) * 5.6 * var(--u));
+  align-items: center;
+  margin-top: calc(1.2 * var(--u));
+}
+
+.now-paper .now-earlier button {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: flex-start;
+  color: var(--lk-blue);
+  font: 700 calc(var(--lk-scale) * max(12px, 3.4 * var(--u))) / 1.2 var(--lk-sans);
+}
+
 /* Two things that cannot both be met: one short choice. */
 .now-choices {
   display: grid;

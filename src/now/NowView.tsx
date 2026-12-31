@@ -117,8 +117,12 @@ export function NowView({ model, children }: NowViewProps) {
     return travel.attach({ frame, pill, paper, page }, { show, hide, isOpen: () => isLayerOpen('journal') });
   }, [travel, frame, show, hide]);
 
+  // True when the last Back came with a transition of the browser's own.
+  const browserMoved = useRef(false);
+
   useLayoutEffect(() => {
-    travel.follow(open);
+    travel.follow(open, browserMoved.current);
+    browserMoved.current = false;
   }, [travel, open]);
 
   usePaperFit(frame, pageRef, view, open);
@@ -138,6 +142,11 @@ export function NowView({ model, children }: NowViewProps) {
     const { signal } = listening;
     window.addEventListener('keydown', () => (byKey.current = true), { signal, capture: true });
     window.addEventListener('pointerdown', () => (byKey.current = false), { signal, capture: true });
+    // Captured, so that it is known before the layers hear the same event.
+    window.addEventListener('popstate', event => (browserMoved.current = event.hasUAVisualTransition === true), {
+      signal,
+      capture: true,
+    });
     return () => listening.abort();
   }, []);
 

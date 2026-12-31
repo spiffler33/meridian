@@ -160,6 +160,27 @@ describe('the journal', () => {
     expect(document.querySelector('.now-act')).toBeNull();
   });
 
+  it('keeps the way back from the last thing done when the next has taken the sky', () => {
+    const commands = commandSpies();
+    const { rerender } = render(<NowView model={modelOf(FIXTURES.second, {}, commands)} />);
+    const back = screen.getByRole('button', { name: 'Undo Seed list', hidden: true });
+    // On the paper, never on the lake, and beside a check that is for something else.
+    expect(paper()).toContainElement(back);
+    expect(screen.getAllByText('Undo Seed list')).toHaveLength(1);
+    const check = within(paper()).getByRole('button', { name: 'Mark Harbour survey done', hidden: true });
+
+    fireEvent.click(back, { detail: 1 });
+    expect(commands.undo).toHaveBeenCalledTimes(1);
+    expect(commands.act).not.toHaveBeenCalled();
+    expect(check).not.toHaveFocus();
+    // By key, focus goes to the check: the line it was on is about to go.
+    fireEvent.click(back, { detail: 0 });
+    expect(check).toHaveFocus();
+
+    rerender(<NowView model={modelOf(FIXTURES.reference, {}, commands)} />);
+    expect(screen.queryByRole('button', { name: /Undo/, hidden: true })).toBeNull();
+  });
+
   it('puts a conflict as one short choice', () => {
     const commands = commandSpies();
     render(<NowView model={modelOf(FIXTURES.conflict, {}, commands)} />);
@@ -197,6 +218,28 @@ describe('the two positions', () => {
     await historySettled();
     expect(travel()).toBe('0');
     expect(paper()).toHaveAttribute('inert');
+  });
+
+  it('do not travel a second time after the browser’s own swipe Back', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    openLayer('journal');
+    render(<NowView model={modelOf(FIXTURES.reference)} />);
+    const seen: string[] = [];
+    const watching = new MutationObserver(() => seen.push(travel()));
+    watching.observe(frame(), { attributes: true, attributeFilter: ['style'] });
+
+    // What Safari does with an edge swipe: the entry goes, and it says it has
+    // already shown the going.
+    window.history.replaceState(null, '', '/');
+    const swiped = new PopStateEvent('popstate');
+    Object.defineProperty(swiped, 'hasUAVisualTransition', { value: true });
+    act(() => {
+      window.dispatchEvent(swiped);
+    });
+    expect(travel()).toBe('0');
+    await historySettled();
+    watching.disconnect();
+    expect(seen.filter(value => value !== '0' && value !== '1')).toEqual([]);
   });
 
   it('come back as they were left: mounted open, it is painted open', () => {
