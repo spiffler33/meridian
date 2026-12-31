@@ -59,6 +59,7 @@ import { createPulse, getPulses } from '../services/data';
 import type { PulseSheetProps } from './contract';
 import { FakeMediaRecorder, FakeRecogniser, installMicrophone, installRecogniser, setVisible } from './fakes';
 import type { Microphone, MicrophoneOptions } from './fakes';
+import { useIsHistoryPage } from './historyPage';
 import { MAX_KEPT_RECORDINGS } from './limits';
 import { PulseSheet } from './PulseSheet';
 import { chooseProvider } from './settings';
@@ -141,6 +142,12 @@ function mount(initial: Partial<PulseSheetProps> = {}) {
     /** The lead's side of any close: Back, Escape, the mask, a control. */
     back: () => view.rerender(element({ ...initial, open: false })),
   };
+}
+
+/** Stands in for the Pulse page, as far as the sheet can tell. */
+function HistoryPage() {
+  useIsHistoryPage();
+  return null;
 }
 
 const title = (name: string) => screen.findByRole('heading', { name });
@@ -321,14 +328,27 @@ describe('nobody asked for a microphone', () => {
     expect(button('Record')).toBeEnabled();
   });
 
-  it('when the browser says no tap brought it up, and asks for one when it says otherwise', async () => {
+  describe('where the browser says whether a tap is fresh', () => {
     const activation = { isActive: false };
-    Object.defineProperty(navigator, 'userActivation', { value: activation, configurable: true });
-    try {
+    beforeEach(() => {
+      Object.defineProperty(navigator, 'userActivation', { value: activation, configurable: true });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'userActivation');
+    });
+
+    /** Long enough for a microphone that was going to be asked for to have been. */
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+    it('opens it for one that is, and not for one that is not', async () => {
       const { tap, back } = mount();
-      tap(); // The browser's own Forward, say.
+      activation.isActive = false;
+      tap();
       await title('A quick note');
-      await act(async () => undefined);
+      await settle();
       expect(microphone.asked()).toBe(0);
       back();
 
@@ -336,9 +356,39 @@ describe('nobody asked for a microphone', () => {
       tap();
       await title('Recording');
       expect(microphone.asked()).toBe(1);
-    } finally {
-      Reflect.deleteProperty(navigator, 'userActivation');
-    }
+    });
+
+    it('does not open it when Back returns to a view with the sheet up, a moment after a tap', async () => {
+      // The other view's sheet is gone; this one arrives open, with the tap that
+      // led here still counted as fresh.
+      activation.isActive = true;
+      mount({ open: true });
+      await title('A quick note');
+      await settle();
+      expect(microphone.asked()).toBe(0);
+    });
+
+    it('does not open it when the browser moves forward to it, a moment after a tap', async () => {
+      activation.isActive = true;
+      const { tap, back } = mount();
+      // As the layer store does it: opened from inside the browser's own event.
+      const onMove = () => tap();
+      window.addEventListener('popstate', onMove);
+      try {
+        act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+      } finally {
+        window.removeEventListener('popstate', onMove);
+      }
+      await title('A quick note');
+      await settle();
+      expect(microphone.asked()).toBe(0);
+      back();
+
+      // And a tap after that is a tap.
+      tap();
+      await title('Recording');
+      expect(microphone.asked()).toBe(1);
+    });
   });
 
   it('but the owner can ask from inside the sheet', async () => {
@@ -696,6 +746,32 @@ describe('closing never destroys anything', () => {
     await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
   });
 
+  it('and when it comes back as another view\'s sheet', async () => {
+    device.refusesDrafts = true;
+    device.refusesNotes = true;
+    const lake = mount({ open: true });
+    await title('A quick note');
+    typeNote('the ferry left early');
+    // Going to another view takes this sheet away for good, not just off screen.
+    lake.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const page = mount();
+    page.tap();
+    await waitFor(() => expect(field().value).toBe('the ferry left early'));
+    device.refusesDrafts = false;
+    device.refusesNotes = false;
+    fireEvent.click(button('Save'));
+    await title('Saved');
+    expect(await getPulses()).toHaveLength(1);
+
+    // Once. It is not offered to the next one as well.
+    page.back();
+    page.tap();
+    await title('Recording');
+    fireEvent.click(button('Cancel'));
+  });
+
   it('a save that lands after the sheet has closed is a save, and is not offered back', async () => {
     const view = mount({ open: true });
     await title('A quick note');
@@ -770,6 +846,19 @@ describe('what is waiting', () => {
     await leave(2);
     const { onOpenHistory } = mount({ open: true });
     fireEvent.click(await screen.findByRole('button', { name: 'Pulse history · 2 waiting' }));
+    expect(onOpenHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('steps aside when the place to finish it is already underneath', async () => {
+    await leave(1);
+    const { onClose, onOpenHistory } = mount({ open: true });
+    const page = render(<HistoryPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pulse history · 1 waiting' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenHistory).not.toHaveBeenCalled();
+
+    page.unmount();
+    fireEvent.click(button('Pulse history · 1 waiting'));
     expect(onOpenHistory).toHaveBeenCalledTimes(1);
   });
 
