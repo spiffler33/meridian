@@ -179,7 +179,7 @@ function AppContent() {
       case 'tower':
         return <TowerView mirror={calendar.mirror} />;
       case 'pulse':
-        return <PulseView />;
+        return <PulseView onCapture={capture} />;
       case 'habits':
         return (
           <HabitsView
