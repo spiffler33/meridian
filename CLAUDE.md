@@ -94,7 +94,7 @@ A **fine-grained PAT**: single repo `meridian-data`, **Contents: read and write*
 - It lives **only** in the IndexedDB `meta` store under `token`. Never in source, a bundle, an env file, a commit, a log, a URL, or an error message. `github.ts` takes it as a parameter and stores nothing.
 - `verifyAccess` proves write access by attempting a write that cannot land: `PUT journal/.gitkeep` carrying a `sha` of forty zeros. **409 = writable** (GitHub reached the sha check, and the sha guarantees nothing was committed), **403 = not writable**, any other status = could not confirm. Status code only, never the message text. It takes no push lock: a failed verify is not a failed backup.
 - Never "simplify" that back to reading `permissions.push` off the repo body. Measured against the owner's real PAT: `permissions` reports the authenticated **user's role on the repo**, not the token's grant, so it returns `push: true` for a Contents:read-only PAT on a repo the owner owns. The check then cannot fail, and that is exactly the token the button exists to catch.
-- The Claude API key is a separate device-local `meta` key (`claudeApiKey`). `meta` is never journalled, which is why secrets may live there.
+- The Claude API key is a separate device-local `meta` key (`claudeApiKey`), and the OpenAI API key another (`openaiApiKey`, `src/pulse/voiceKey.ts`). `meta` is never journalled, which is why secrets may live there. `src/lib/openai.ts` takes its key as a parameter and stores nothing, exactly as `github.ts` does; an `OpenAIError` is a `kind` and fixed words, never the response's text.
 
 ## Local layer
 
@@ -105,7 +105,7 @@ IndexedDB `meridian` v3, five stores (v2 added `contentCache`, v3 namespaced its
 | `state` | folded state under key `current` — a read shortcut, not the record |
 | `journalCache` | fetched journal files by path (`text`, `sha`, `fetchedAt`) |
 | `outbox` | unpushed events, keyed by `id`, indexed `bySeq` |
-| `meta` | deviceId · seq · token · claudeApiKey · newslettersToken · lastBackupAt · lastBackupError(+Kind) · lastStateError · theme · skippedContextPrompt · codedAtRev · `gitread:<repo>:*` · `direction:profile` · `direction:lastCommand` · `direction:lastImport` · `pulse:*` |
+| `meta` | deviceId · seq · token · claudeApiKey · openaiApiKey · newslettersToken · lastBackupAt · lastBackupError(+Kind) · lastStateError · theme · skippedContextPrompt · codedAtRev · `gitread:<repo>:*` · `direction:profile` · `direction:lastCommand` · `direction:lastImport` · `pulse:*` |
 | `contentCache` | files of the read-only mirrors (newsletters, calendar), keyed `<repo>:<path>` |
 
 Capture's records live in a database of their own, `meridian-capture` v1, one store `pendingAudio`: a capture that is not a pulse yet, its record under `['capture', id]` and its sound in pieces under `['audio', id, n]`; on this device only, never journalled, pushed or precached, and kept apart so that `meridian` stays at v3 and a release can be rolled back. **Never raise `meridian`'s version for a new feature**: a database cannot be opened at a lower version than it has, so the build before could not open it at all. Give the feature a database of its own.
@@ -153,12 +153,14 @@ First paint reads IndexedDB and never awaits the network. `navigator.storage.per
 
 **The coder is untouched.** `CODER_REV`, the model, the prompt, `SWEEP_MIN_INTERVAL_MS` and the backfill are exactly as before. Capture offers structured chips derived from *state*; it never derives an action from a note's words.
 
+**A recording leaves the device only on the owner's stop or tap.** Voice has three providers (`src/pulse/transcription.ts`): none (the default), the browser's own recogniser, and OpenAI (`openaiSpeech.ts`, model `gpt-transcribe`, the owner's own key) — off until switched on in Settings, one at a time, and the third cannot be switched on without a key. Sending is charged by the minute, so what may call `transcribe` is fixed: `capture.ts` when the owner stops a recording with the sheet still open on it (or it runs to its limit under their hand), and the "turn into words" control in the sheet and on a waiting recording (`KeptRecordings.tsx`). Never on a timer, on opening the app, on a sync, for a recording that ended by itself (interrupted, hidden, closed), or after the owner turned to the keyboard. One request per tap and **no automatic retry** — not for a timeout, a busy service or a lost connection. The single exception costs nothing: a file the service *refused as sound* (400/415/422) was not charged for and is offered once more as 16 kHz mono WAV (`wav.ts`). What comes back is a draft beside its recording, labelled "Heard by OpenAI", and is a note only when the owner saves it; a recording is never removed for having been sent. A failure names its kind (offline, key, credit, busy, failed) and keeps the recording; no words are ever made up. Tests count `fetch`; nothing in any test has ever spoken to the real service, and none may.
+
 ## Hard fences
 
 - **No regex, no keyword lists, no string-pattern heuristics in shipped logic.** `JSON.parse` and splitting a machine-defined filename are fine; rules over natural language never are.
 - **No browser localStorage — IndexedDB only.** `grep -rn "localStorage" src/` must stay `0` — that counts comments and names.
-- **No third-party CDN**, no external script, style, or font. Bundle everything. CSP `connect-src` is exactly `'self' https://api.github.com https://api.anthropic.com`; `script-src 'self'`.
-- **No new services.** GitHub plus the browser: no server, no accounts, no realtime.
+- **No third-party CDN**, no external script, style, or font. Bundle everything. CSP `connect-src` is exactly `'self' https://api.github.com https://api.anthropic.com https://api.openai.com`; `script-src 'self'`. The third host was added on the owner's instruction (1 Jan 2027) for one request shape: a recording in, its words out.
+- **No new services.** GitHub plus the browser: no server, no accounts, no realtime. The two APIs the owner brings a key for — Anthropic for the coder, OpenAI for a recording's words — are called straight from the browser, and are the whole exception.
 - **Secrets never reach source, a bundle, a committed env file, a log, or an error.** Data sits plaintext in a private repo — accepted; do not add encryption.
 - `tsconfig.app.json` sets `erasableSyntaxOnly: true`: no TS parameter properties, no enums.
 - **AI is on life support** pending a deliberate rebuild. `parseTowerInput` is now only its local fallback; `claude.ts` is unchanged except its key source. Invest nothing in AI quality — leave the seams obvious.

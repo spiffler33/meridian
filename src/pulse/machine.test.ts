@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  canAskForWords,
   canRecord,
   canSave,
   INITIAL,
@@ -19,6 +20,7 @@ import {
   showsRecorder,
 } from './machine';
 import type { CaptureEvent, CaptureState } from './machine';
+import type { Unheard } from './transcription';
 
 const A = { id: 'capture-a', at: '2027-01-12T06:15:00.000Z' };
 const B = { id: 'capture-b', at: '2027-01-12T06:20:00.000Z' };
@@ -266,5 +268,89 @@ describe('saving', () => {
   it('cannot be thrown away once it has started', () => {
     const saving = run(typed('the gate is open'), { type: 'save' });
     expect(reduce(saving, { type: 'discard' })).toBe(saving);
+  });
+});
+
+describe('a recording sent for its words', () => {
+  const expecting: CaptureEvent = { ...ended, expecting: true };
+  const expect_: CaptureEvent = { type: 'expect', id: A.id };
+  const unheard = (why?: Unheard): CaptureEvent => ({ type: 'unheard', id: A.id, why });
+
+  it('can be asked for only where there is a recording with nothing typed beside it', () => {
+    expect(canAskForWords(INITIAL)).toBe(false);
+    expect(canAskForWords(run(ask, granted))).toBe(false);
+    expect(canAskForWords(run(ask, granted, stop, ended))).toBe(true);
+    expect(canAskForWords(run(ask, granted, stop, ended, typed('my own words')))).toBe(false);
+    expect(canAskForWords(run(typed('only ever typed')))).toBe(false);
+  });
+
+  it('is asked for once: not again while the first is on its way', () => {
+    const asked = run(ask, granted, stop, ended, expect_);
+    expect(asked.expecting).toBe(true);
+    expect(canAskForWords(asked)).toBe(false);
+    expect(reduce(asked, expect_)).toBe(asked);
+  });
+
+  it('is not asked for on behalf of another capture', () => {
+    const resting = run(ask, granted, stop, ended);
+    expect(reduce(resting, { type: 'expect', id: B.id })).toBe(resting);
+  });
+
+  const reasons = [
+    ['offline', 'words-offline'],
+    ['key', 'words-key'],
+    ['credit', 'words-credit'],
+    ['busy', 'words-busy'],
+    ['failed', 'words-failed'],
+    ['silent', 'no-words'],
+  ] as const;
+  for (const [why, notice] of reasons) {
+    it(`says "${notice}" when it comes back "${why}", and can be asked again`, () => {
+      const state = run(ask, granted, stop, expecting, unheard(why));
+      expect(state).toMatchObject({ phase: 'recorded', expecting: false, notice, text: '', clip: CLIP });
+      expect(canAskForWords(state)).toBe(true);
+    });
+  }
+
+  it('says nothing about one the owner threw away while it was out', () => {
+    const state = run(ask, granted, stop, expecting, unheard('abandoned'));
+    expect(state).toMatchObject({ expecting: false, notice: null });
+  });
+
+  it('lets the reason for this attempt replace what was said about the last', () => {
+    const tooLong: CaptureEvent = { ...expecting, why: 'too-long' };
+    expect(run(ask, granted, tooLong).notice).toBe('too-long');
+    expect(run(ask, granted, tooLong, unheard('credit')).notice).toBe('words-credit');
+  });
+
+  it('still says first that the recording is not stored, whatever happened to its words', () => {
+    const unkept: CaptureEvent = { ...expecting, clip: { durationMs: 12_000, kept: false } };
+    expect(run(ask, granted, stop, unkept, unheard('offline')).notice).toBe('not-kept');
+    const again = run(ask, granted, stop, unkept, unheard('offline'), expect_);
+    expect(again).toMatchObject({ expecting: true, notice: 'not-kept' });
+  });
+
+  it('moves past the last failure when it is asked for again, and takes the words when they come', () => {
+    const failed = run(ask, granted, stop, expecting, unheard('offline'));
+    const again = reduce(failed, expect_);
+    expect(again).toMatchObject({ expecting: true, notice: null });
+    const heard = reduce(again, { type: 'heard', id: A.id, text: 'the gate was left open', by: 'OpenAI', complete: true });
+    expect(heard).toMatchObject({ text: 'the gate was left open', heardBy: 'OpenAI', expecting: false, notice: null });
+    expect(canSave(heard)).toBe(true);
+    // Words are there now: there is nothing left to ask for.
+    expect(canAskForWords(heard)).toBe(false);
+  });
+
+  it('never replaces what the owner typed while it was out', () => {
+    const typing = run(ask, granted, stop, expecting, typed('my own words'));
+    expect(typing.expecting).toBe(false);
+    const late = reduce(typing, { type: 'heard', id: A.id, text: 'something else', by: 'OpenAI', complete: true });
+    expect(late.text).toBe('my own words');
+    expect(late.heardBy).toBeNull();
+  });
+
+  it('ignores a reason that arrives for a recording nobody is waiting on', () => {
+    const resting = run(ask, granted, stop, ended);
+    expect(reduce(resting, unheard('credit'))).toBe(resting);
   });
 });

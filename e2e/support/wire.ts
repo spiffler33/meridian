@@ -29,6 +29,8 @@ import { FakeGitHub } from './github'
 
 export const GITHUB_HOST = 'api.github.com'
 export const ANTHROPIC_HOST = 'api.anthropic.com'
+/** Where a recording goes to be turned into words, once the owner has switched that on. */
+export const OPENAI_HOST = 'api.openai.com'
 
 export interface WireRequest {
   host: string
@@ -57,7 +59,7 @@ export interface WireLine {
   outcome: number | 'dropped'
 }
 
-/** What GitHub and Anthropic both answer to a browser: any origin may read, and these headers are exposed. */
+/** What GitHub, Anthropic and OpenAI all answer to a browser: any origin may read, and these headers are exposed. */
 const CORS: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
@@ -93,7 +95,7 @@ export class Wire {
   private down = false
 
   constructor() {
-    certificate ??= mintCertificate([GITHUB_HOST, ANTHROPIC_HOST])
+    certificate ??= mintCertificate([GITHUB_HOST, ANTHROPIC_HOST, OPENAI_HOST])
     this.secure = https.createServer(certificate, (request, response) => {
       void this.answer(request, response, request.headers.host ?? 'unknown')
     })

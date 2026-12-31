@@ -3,8 +3,10 @@
  *
  * Each can be played, typed out, or thrown away, and nothing here happens by
  * itself: a recording is not removed for being old, and is not turned into
- * words by waiting. The section is there only while something is in it, or while
- * this device cannot say whether anything is.
+ * words by waiting. Where the owner has switched on a service that reads
+ * recordings, each has one more control, and that too does nothing until it is
+ * tapped: one tap, one recording sent. The section is there only while
+ * something is in it, or while this device cannot say whether anything is.
  *
  * Typing one out saves it as the pulse it always was going to be — under the id
  * it was given when the owner began, at the moment they began — so it lands in
@@ -18,12 +20,15 @@ import { dayKey, timeLabel } from '../lib/calendar';
 import { formatShortDate, getToday } from '../utils/dates';
 import { announceCaptureChanged } from './changes';
 import { ClipPlayer } from './ClipPlayer';
+import { NOTICE_TEXT, noticeForUnheard } from './copy';
 import { WORDS_DELAY_MS } from './limits';
 import { LineEditor } from './LineEditor';
 import { isBlank } from './machine';
 import { discard, keepWords, loadSound, settle } from './pending';
 import type { PendingCapture } from './pending';
+import { useRecordingReader } from './reader';
 import { saveNote } from './save';
+import type { RecordingReader, Unheard } from './transcription';
 import { TwoTap } from './TwoTap';
 import './capture.css';
 
@@ -44,6 +49,7 @@ interface KeptRecordingsProps {
 }
 
 export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProps) {
+  const reader = useRecordingReader();
   if (waiting.length === 0 && !unread) return null;
   return (
     <div className="mt-6">
@@ -60,7 +66,7 @@ export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProp
         )}
         <ul className="space-y-4">
           {waiting.map((capture) => (
-            <KeptRow key={capture.id} capture={capture} timeZone={timeZone} />
+            <KeptRow key={capture.id} capture={capture} timeZone={timeZone} reader={reader} />
           ))}
         </ul>
       </Section>
@@ -68,9 +74,23 @@ export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProp
   );
 }
 
-function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: string }) {
+interface KeptRowProps {
+  capture: PendingCapture;
+  timeZone: string;
+  /** What the owner switched on to read recordings, or null. */
+  reader: RecordingReader | null;
+}
+
+function KeptRow({ capture, timeZone, reader }: KeptRowProps) {
   const [typing, setTyping] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** This recording is out being read. */
+  const [reading, setReading] = useState(false);
+  /** Why the last reading came back with nothing. */
+  const [unheard, setUnheard] = useState<Unheard | null>(null);
+  const out = useRef<AbortController | null>(null);
+  // Leaving the page calls it back. What it would have said has nowhere to go.
+  useEffect(() => () => out.current?.abort(), []);
   const when = whenLabel(capture.at, timeZone);
   const name = `${capture.audio === null ? 'the words' : 'the recording'} from ${when}`;
 
@@ -127,6 +147,37 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
     return true;
   };
 
+  const { audio } = capture;
+  /** The owner's tap: this one recording, sent once, and its words written beside it to be checked. */
+  const hear = async () => {
+    if (reader === null || audio === null || reading) return;
+    const control = new AbortController();
+    out.current = control;
+    setReading(true);
+    setUnheard(null);
+    try {
+      const { mime, durationMs } = audio;
+      const sound = { blob: new Blob([await loadSound(id)], { type: mime }), mime, durationMs };
+      const read = await reader.transcribe(sound, control.signal);
+      if (control.signal.aborted) return;
+      if (read.text === null) setUnheard(read.why);
+      else if (isBlank(read.text)) setUnheard('silent');
+      else {
+        // Kept as a draft under the recording's own id. It is not a note until
+        // the owner has read it and saved it.
+        await keepWords({ id, at }, { text: read.text, heardBy: reader.label });
+        announceCaptureChanged();
+      }
+    } catch (error) {
+      if (import.meta.env.DEV) console.error('Failed to read a kept recording:', error);
+      if (!control.signal.aborted) setUnheard('failed');
+    } finally {
+      if (out.current === control) out.current = null;
+      if (!control.signal.aborted) setReading(false);
+    }
+  };
+  const told = unheard === null ? null : noticeForUnheard(unheard);
+
   return (
     <li className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-3">
@@ -137,6 +188,17 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
           <ClipPlayer load={() => loadSound(id)} durationMs={capture.audio.durationMs} name={name} />
         ) : null}
         <span className="ml-auto flex items-baseline gap-4 text-xs">
+          {!typing && reader !== null && audio !== null && isBlank(capture.text) ? (
+            <button
+              type="button"
+              onClick={() => void hear()}
+              disabled={reading}
+              aria-label={`turn ${name} into words`}
+              className="py-2 text-accent hover:underline disabled:text-text-muted disabled:no-underline"
+            >
+              {reading ? 'waiting for words' : 'turn into words'}
+            </button>
+          ) : null}
           {typing ? null : (
             <button
               type="button"
@@ -172,6 +234,11 @@ function KeptRow({ capture, timeZone }: { capture: PendingCapture; timeZone: str
       )}
       {heardBy !== null && !isBlank(capture.text) ? (
         <p className="text-xs text-text-muted">heard by {heardBy}. it can be wrong: read it before you save.</p>
+      ) : null}
+      {told !== null ? (
+        <p role="status" className="text-xs lowercase text-text-muted">
+          {NOTICE_TEXT[told]}
+        </p>
       ) : null}
       {failed ? (
         <p role="alert" className="text-xs text-error">

@@ -202,3 +202,27 @@ The bundle grew from 411 kB to 660 kB of script (205 kB gzipped) and the offline
 3. **Your calendars.** The file cannot name them, because nobody here has seen them. Settings shows their names; say which area each belongs to.
 4. **The microphone.** Allow it when asked. If you want speech turned into words by the browser, turn that on in Settings and read what it says first.
 5. **The assistant.** `docs/meridian-2027/EXCHANGE.md` has the format an assistant must answer in. Until one does, the two buttons in Direction are a careful way to copy and paste.
+
+## After the review: 1 January 2027
+
+Everything above describes the branch as it was reviewed. Three things happened after, on the owner's instruction, and each makes a line above out of date.
+
+**It went live.** `meridian-2027` was merged to `main` as one commit (`39eca4d`) and deployed. Checked on the live site afterwards: the script it serves is byte-for-byte the one that was tested, the painting and the three fonts match `ASSETS.sha256`, and the live service worker precaches all four. So "Nothing is merged" under *Going back* is no longer true; going back is now reverting that one commit, and the rest of that section stands.
+
+**A crashed view offers its own way out.** Now and Direction draw their own frame with no rail around them, and Now is what a plain launch opens. The error boundary's fallback offered only "reload" there, so a crash in the home view on real data would have been a phone with no way to any other view. The fallback now links to every other view, as addresses the router already answers.
+
+**A recording can be sent for its words.** "No paid transcription was added" was true of the review night and is not true now. Settings → Voice has a third choice beside the two that were there: OpenAI's `gpt-transcribe`, with the owner's own API key, kept in the device's `meta` store and never journalled. The page's `connect-src` gained `https://api.openai.com` for it, and CLAUDE.md's fences were changed to say so.
+
+- It is off until switched on, and cannot be switched on without a key.
+- A recording is sent once: when the owner stops it with the sheet still open, or taps "turn into words" on one that is waiting. Never on a timer, on opening the app, on a sync, for a recording that ended by itself, or after turning to the keyboard.
+- Nothing is tried again by itself. The one exception costs nothing: a file the service refused as sound was not charged for, and is offered once more as 16 kHz mono WAV, decoded by the browser.
+- What comes back is a draft beside its recording, labelled "Heard by OpenAI". It is a note only when the owner saves it, and the recording is never removed for having been sent.
+- A failure says which kind it was — no connection, key refused, no credit, busy, failed — and keeps the recording. No words are made up.
+
+What was run on it: 2,042 unit tests in 95 files, which count `fetch` because a request is what is charged for; type-check, lint and build; and in the browser suite, the full suite in Chromium and WebKit — 479 passed, 27 skipped, 2 failed. Both failures were the one test that pins the page's policy to the baseline's, once in each engine: that test doing its job on a policy that had changed on purpose. It now allows exactly the one added host and nothing else, and passes with the thirteen beside it. The scene suite: 129 passed, 7 skipped. The new browser spec is Chromium only (it needs a fake microphone): Chromium's own recorder, the real request through the production policy, and a local stand-in answering as the service. It includes the WAV path, with Chromium decoding its own recording.
+
+**Not checked by anyone, in addition to the list above**
+
+- The real service. No test has ever sent it a request, and none may: whether it accepts what an iPhone records, how well it hears, and what it costs are all unknown from here.
+- A real key and a real account: the key check, the out-of-credit answer and the refused-key answer were each exercised against a stand-in only.
+- Safari's recorder and decoder. The WAV fallback was run in Chromium; WebKit in this harness has no microphone to record with.

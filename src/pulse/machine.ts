@@ -31,6 +31,7 @@
  */
 
 import type { CapturedNote } from './contract';
+import type { Unheard } from './transcription';
 
 export type Phase = 'ready' | 'asking' | 'recording' | 'stopping' | 'recorded' | 'saving' | 'saved';
 
@@ -72,6 +73,12 @@ export type Notice =
   | 'not-kept'
   | 'no-words'
   | 'part-heard'
+  /** The recording was to be sent for its words, and they did not come back. One for each reason worth telling apart. */
+  | 'words-offline'
+  | 'words-key'
+  | 'words-credit'
+  | 'words-busy'
+  | 'words-failed'
   | 'restored'
   | 'not-saved';
 
@@ -89,7 +96,7 @@ export interface CaptureState {
   clip: Clip | null;
   /** The owner chose to type while a recording was running, and the recorder has not finished with it yet. */
   typing: boolean;
-  /** A recogniser was listening to this recording and has not answered yet. */
+  /** Words have been asked for — a recogniser was listening, or the recording has been sent — and have not come yet. */
   expecting: boolean;
   notice: Notice | null;
   /** The saved note. Set only once its write is durable. */
@@ -113,8 +120,10 @@ export type CaptureEvent =
   | { type: 'ended'; id: string; clip: Clip | null; why: StopReason; expecting?: boolean }
   /** A recogniser the owner switched on heard something. Never sent for anything less than its actual text. */
   | { type: 'heard'; id: string; text: string; by: string; complete: boolean }
-  /** It heard nothing, or never said. */
-  | { type: 'unheard'; id: string }
+  /** It heard nothing, or never said. `why` when what was asked can say why not. */
+  | { type: 'unheard'; id: string; why?: Unheard }
+  /** The owner has asked for the words of the recording beside the field, and it is on its way to be read. */
+  | { type: 'expect'; id: string }
   /** Thrown away on purpose, at any point before a save. */
   | { type: 'discard' }
   /** `capture` is used only when this is what begins one. */
@@ -177,6 +186,25 @@ export function offersRecording(state: CaptureState): boolean {
 
 export function canSave(state: CaptureState): boolean {
   return isWriting(state) && state.capture !== null && !isBlank(state.text);
+}
+
+/**
+ * What to say when words were asked for and did not come. Null for the one
+ * reason that needs no saying: the owner threw the recording away meanwhile.
+ */
+export const UNHEARD_NOTICE: Readonly<Record<Unheard, Notice | null>> = {
+  offline: 'words-offline',
+  key: 'words-key',
+  credit: 'words-credit',
+  busy: 'words-busy',
+  failed: 'words-failed',
+  silent: 'no-words',
+  abandoned: null,
+};
+
+/** A recording with nothing typed beside it, whose words can be asked for: once, and not while they are on their way. */
+export function canAskForWords(state: CaptureState): boolean {
+  return state.phase === 'recorded' && state.clip !== null && isBlank(state.text) && !state.expecting;
 }
 
 function isCurrent(state: CaptureState, id: string): boolean {
@@ -272,9 +300,21 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
         notice: event.complete ? state.notice : (state.notice ?? 'part-heard'),
       };
 
-    case 'unheard':
+    case 'unheard': {
       if (state.phase !== 'recorded' || !isCurrent(state, event.id) || !state.expecting) return state;
-      return { ...state, expecting: false, notice: state.notice ?? 'no-words' };
+      if (event.why === undefined) return { ...state, expecting: false, notice: state.notice ?? 'no-words' };
+      const told = UNHEARD_NOTICE[event.why];
+      // A reason is news about this attempt, so it replaces what was said about
+      // the last one. Except that the recording is not stored: that is still
+      // the thing the owner has to act on first.
+      const notice = told === null || state.notice === 'not-kept' ? state.notice : told;
+      return { ...state, expecting: false, notice };
+    }
+
+    case 'expect':
+      if (!isCurrent(state, event.id) || !canAskForWords(state)) return state;
+      // Asking again is moving past whatever the last attempt came to.
+      return { ...state, expecting: true, notice: state.notice === 'not-kept' ? state.notice : null };
 
     case 'discard':
       if (state.phase === 'saving' || state.phase === 'saved') return state;

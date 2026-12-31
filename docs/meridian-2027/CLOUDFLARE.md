@@ -109,13 +109,13 @@ new services", and that fence would have to be moved on purpose first.
 **1. The page's CSP.** In `index.html`, `connect-src` is exactly this today, and stays so:
 
 ```
-connect-src 'self' https://api.github.com https://api.anthropic.com;
+connect-src 'self' https://api.github.com https://api.anthropic.com https://api.openai.com;
 ```
 
 It would have to become exactly this, with the relay's real origin and nothing wider, no `*.workers.dev`:
 
 ```
-connect-src 'self' https://api.github.com https://api.anthropic.com https://<relay-host>;
+connect-src 'self' https://api.github.com https://api.anthropic.com https://api.openai.com https://<relay-host>;
 ```
 
 Until that line changes, a browser refuses the connection whatever the code does. CLAUDE.md states the same

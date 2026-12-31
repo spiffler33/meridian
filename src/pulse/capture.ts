@@ -20,7 +20,7 @@ import { announceCaptureChanged, onCaptureChanged } from './changes';
 import type { CapturedNote } from './contract';
 import { MAX_KEPT_RECORDINGS, MIN_RECORDING_MS, WORDS_DELAY_MS } from './limits';
 import { holdLive } from './live';
-import { canRecord, canSave, INITIAL, isBlank, reduce } from './machine';
+import { canAskForWords, canRecord, canSave, INITIAL, isBlank, reduce } from './machine';
 import type { CaptureEvent, CaptureIdentity, CaptureState, Clip, RefusalReason, StopReason } from './machine';
 import {
   discard as discardPending,
@@ -36,8 +36,10 @@ import type { PendingCapture, RecordingKeeper } from './pending';
 import { recordingSupport, startRecorder } from './recorder';
 import type { Recorder } from './recorder';
 import { saveNote } from './save';
+import { recordingReader } from './reader';
 import { chosenProvider } from './settings';
-import type { TranscriptionSession } from './transcription';
+import { readsRecordings } from './transcription';
+import type { RecordedSound, RecordingReader, TranscriptionSession } from './transcription';
 
 export interface Capture {
   getState: () => CaptureState;
@@ -59,6 +61,14 @@ export interface Capture {
   save: () => Promise<CapturedNote | null>;
   /** Throw away what is in the sheet: its words and its recording. */
   discard: () => void;
+  /**
+   * Whether the recording in the sheet can be sent for its words: the owner
+   * switched that on and gave it a key, there is a recording with nothing typed
+   * beside it, and it is not already out.
+   */
+  getCanHear: () => boolean;
+  /** Send the recording in the sheet for its words. The owner's tap, and one request. */
+  hear: () => void;
   /** The sound of the recording in the sheet, for playing it back. */
   loadClip: () => Promise<ArrayBuffer>;
 }
@@ -73,6 +83,8 @@ interface Recording {
   pieces: Blob[];
   /** A recogniser listening alongside, and what to call it. */
   words: { session: TranscriptionSession; by: string } | null;
+  /** The owner turned to the keyboard: their own words are coming, and nobody else's are wanted. */
+  toType: boolean;
 }
 
 /** A new capture's identity: the id its pulse will carry, and the instant it began. */
@@ -103,7 +115,16 @@ export function createCapture(): Capture {
   /** Recordings that have stopped and are still being written down. They may outlast the sheet. */
   const finishing = new Set<string>();
   /** The sound of the clip in the sheet, while it is still in memory. */
-  let heldSound: { id: string; pieces: readonly Blob[] } | null = null;
+  let heldSound: { id: string; pieces: readonly Blob[]; mime: string } | null = null;
+
+  /**
+   * What the owner switched on to read a finished recording, once it has been
+   * looked up and found usable. Null until then, and null when there is none:
+   * either way nothing is sent.
+   */
+  let reader: RecordingReader | null = null;
+  /** Recordings that are out being read, and the way to call each back. */
+  const reading = new Map<string, AbortController>();
 
   /**
    * The words on screen are at one version, and the device has another. They are
@@ -242,6 +263,7 @@ export function createCapture(): Capture {
       keeper: null,
       pieces: [],
       words: null,
+      toType: false,
     };
     recording = mine;
 
@@ -268,7 +290,7 @@ export function createCapture(): Capture {
     // better a short recording that says so than three minutes of one that
     // was never going to be kept.
     mine.keeper = keepRecording(capture, recorder.mime, () => recorder.stop());
-    heldSound = { id: capture.id, pieces: mine.pieces };
+    heldSound = { id: capture.id, pieces: mine.pieces, mime: recorder.mime };
     send({ type: 'granted', id: capture.id });
     void hearAlong(mine);
   }
@@ -277,6 +299,8 @@ export function createCapture(): Capture {
   async function hearAlong(mine: Recording): Promise<void> {
     try {
       const provider = await chosenProvider();
+      // One that reads the finished recording has nothing to do until it is.
+      if (readsRecordings(provider)) return;
       if (!(await provider.availability()).available) return;
       // The recording may be over by the time that was read, or the sheet gone.
       if (!isOpen || recording !== mine || state.phase !== 'recording') return;
@@ -308,8 +332,15 @@ export function createCapture(): Capture {
 
       const kept = (await mine.keeper?.finish(end.durationMs)) ?? false;
       const clip: Clip = { durationMs: end.durationMs, kept };
-      send({ type: 'ended', id, clip, why: end.why, expecting: words !== null });
+      // Words are expected only where something is really about to fetch them:
+      // a sheet that says it is waiting has to be waiting for something.
+      const mime = mine.recorder?.mime;
+      const sendNow = words === null && mime !== undefined ? readerFor(mine, end.why) : null;
+      send({ type: 'ended', id, clip, why: end.why, expecting: words !== null || sendNow !== null });
       if (words !== null) await takeWords(capture, words);
+      else if (sendNow !== null && mime !== undefined) {
+        await readSound(capture, sendNow, { blob: new Blob(mine.pieces, { type: mime }), mime, durationMs: end.durationMs });
+      }
     } finally {
       finishing.delete(id);
       updateHolds();
@@ -325,16 +356,114 @@ export function createCapture(): Capture {
       send({ type: 'unheard', id });
       return;
     }
+    await putHeard(capture, heard.text, words.by, heard.complete);
+  }
+
+  /** Words that came back for a recording: into the field if it is still this sheet's, and written down either way. */
+  async function putHeard(capture: CaptureIdentity, text: string, by: string, complete: boolean): Promise<void> {
+    const { id } = capture;
     if (state.capture?.id !== id) {
       // The sheet has moved on. The words belong with their recording, which is
       // waiting on this device; if that was thrown away they are not kept.
-      await keepWords(capture, { text: heard.text, heardBy: words.by }).catch(() => undefined);
+      await keepWords(capture, { text, heardBy: by }).catch(() => undefined);
       return;
     }
-    send({ type: 'heard', id, text: heard.text, by: words.by, complete: heard.complete });
-    if (state.text !== heard.text) return;
+    send({ type: 'heard', id, text, by, complete });
+    if (state.text !== text) return;
     changeWords();
     await writeWords();
+  }
+
+  // ── A recording sent for its words ───────────────────────────────────────
+
+  /** Look up what reads a finished recording here, if the owner switched anything on. Asked when the sheet comes up. */
+  async function findReader(): Promise<void> {
+    const mine = opening;
+    let found: RecordingReader | null = null;
+    try {
+      found = await recordingReader();
+    } catch (error) {
+      if (import.meta.env.DEV) console.error('Failed to look up what reads a recording:', error);
+    }
+    if (mine !== opening || found === reader) return;
+    reader = found;
+    notify();
+  }
+
+  /**
+   * Whether the recording that has just ended goes for its words by itself.
+   *
+   * Only when stopping it was the owner asking for a note: they stopped it, or
+   * it ran to its limit under their hand, with the sheet still open on it and
+   * no turn to the keyboard. A recording that ended because a call came in, or
+   * because Meridian left the screen, waits — sending is charged for, and
+   * nobody was there to want it. It is one tap away when they come back.
+   */
+  function readerFor(mine: Recording, why: StopReason): RecordingReader | null {
+    if (reader === null || mine.toType) return null;
+    if (why !== 'stopped' && why !== 'too-long') return null;
+    if (!isOpen || state.capture?.id !== mine.capture.id) return null;
+    return reader;
+  }
+
+  /** Send one recording, once, and put what comes back where the owner can correct it. */
+  async function readSound(capture: CaptureIdentity, by: RecordingReader, sound: RecordedSound): Promise<void> {
+    const { id } = capture;
+    const out = new AbortController();
+    reading.set(id, out);
+    try {
+      const read = await by.transcribe(sound, out.signal);
+      if (read.text === null) send({ type: 'unheard', id, why: read.why });
+      else if (isBlank(read.text)) send({ type: 'unheard', id, why: 'silent' });
+      else await putHeard(capture, read.text, by.label, true);
+    } catch (error) {
+      // A provider is asked never to reject. One that does has still not returned words.
+      if (import.meta.env.DEV) console.error('Failed to read a recording:', error);
+      send({ type: 'unheard', id, why: 'failed' });
+    } finally {
+      if (reading.get(id) === out) reading.delete(id);
+    }
+  }
+
+  /** The sound of the recording in the sheet, with what the recorder called it. */
+  async function soundInSheet(id: string, durationMs: number): Promise<RecordedSound | null> {
+    try {
+      if (heldSound?.id === id) {
+        const { mime } = heldSound;
+        return { blob: new Blob([...heldSound.pieces], { type: mime }), mime, durationMs };
+      }
+      const mime = waiting.find((one) => one.id === id)?.audio?.mime ?? (await look())?.find((one) => one.id === id)?.audio?.mime;
+      if (mime === undefined) return null;
+      return { blob: new Blob([await loadSound(id)], { type: mime }), mime, durationMs };
+    } catch (error) {
+      if (import.meta.env.DEV) console.error('Failed to load a recording to be read:', error);
+      return null;
+    }
+  }
+
+  /** The owner's tap on "turn into words": one request for the recording beside the field. */
+  function hear(): void {
+    const by = reader;
+    const { capture, clip } = state;
+    if (!isOpen || by === null || capture === null || clip === null || !canAskForWords(state)) return;
+    const { id } = capture;
+    // Already out, for this recording: a second tap is not a second request.
+    if (reading.has(id) || finishing.has(id)) return;
+    send({ type: 'expect', id });
+    if (!state.expecting) return;
+    finishing.add(id);
+    updateHolds();
+    void (async () => {
+      try {
+        const sound = await soundInSheet(id, clip.durationMs);
+        if (sound === null) send({ type: 'unheard', id, why: 'failed' });
+        else await readSound(capture, by, sound);
+      } finally {
+        finishing.delete(id);
+        updateHolds();
+        announceCaptureChanged();
+      }
+    })();
   }
 
   /** Stop waiting for the browser's prompt. If it is answered later, the stream is released as it arrives. */
@@ -421,6 +550,7 @@ export function createCapture(): Capture {
     send({ type: 'opened' });
     updateHolds();
     watchPage();
+    void findReader();
     if (left !== null) {
       send(left);
       changeWords();
@@ -478,6 +608,8 @@ export function createCapture(): Capture {
     if (id === undefined || state.capture !== null) return;
     forgetWords();
     heldSound = null;
+    // Out being read: called back. Whatever it would have said is not wanted.
+    reading.get(id)?.abort();
     void discardPending(id).catch(() => undefined);
   }
 
@@ -525,13 +657,18 @@ export function createCapture(): Capture {
       // The owner has chosen their own words. A recogniser's would only arrive
       // on top of them.
       recording?.words?.session.abandon();
-      if (recording !== null) recording.words = null;
+      if (recording !== null) {
+        recording.words = null;
+        recording.toType = true;
+      }
       send({ type: 'stop', id: state.capture.id, toType: true });
       recording?.recorder?.stop();
     },
     type,
     save,
     discard,
+    getCanHear: () => reader !== null && isOpen && canAskForWords(state),
+    hear,
     loadClip: async () => {
       const id = state.capture?.id;
       if (id === undefined) throw new Error('there is no recording here');

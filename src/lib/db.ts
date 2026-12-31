@@ -99,6 +99,12 @@ export type MetaKey =
    */
   | 'claudeApiKey'
   /**
+   * The OpenAI API key, for turning a recording into words (`src/pulse/voiceKey.ts`).
+   * Device-local for the same reason, and a different key from the one above:
+   * clearing either must not disarm the other.
+   */
+  | 'openaiApiKey'
+  /**
    * The read-only PAT for the mirror repos. A different grant from `token`,
    * and kept apart from it for that reason: clearing one must not silently
    * disarm the other. One token now selects both mirrors; the name predates

@@ -2,28 +2,37 @@
  * The boundary between a recording and words.
  *
  * Everything that could turn speech into text goes through `TranscriptionProvider`,
- * and two are shipped: one that does nothing, which is the default, and one
- * that asks the browser's own recogniser, which the owner has to switch on.
+ * and three are shipped: one that does nothing, which is the default; one that
+ * asks the browser's own recogniser to listen while the owner records; and one
+ * that sends the finished recording to a service (`openaiSpeech.ts`). The last
+ * two are off until the owner switches one on, and only one is on at a time.
  *
  * The rule on this side of the boundary is that words only ever come from a
  * provider that actually returned them. Not switched on, not available, an
  * error, silence, an answer that never arrives — all of those are "no
  * transcript", said plainly, with the recording still there to type out.
  *
- * ── The seam for another provider ──────────────────────────────────────────
+ * ── Two ways of being a provider ───────────────────────────────────────────
  *
- * A service that takes a recording and returns text belongs here, as a third
- * entry in `PROVIDERS`. It would be the first thing in this app to send a
- * recording off the device, so adding one is a decision and not a patch:
+ * `start` is for one that listens to the microphone itself, beside the
+ * recorder. `transcribe` is for one that is handed the recording once it is
+ * over. A provider has one or the other.
  *
- *   - its host has to be added to `connect-src` in index.html, which today
- *     names GitHub and Anthropic and nothing else;
- *   - its key belongs in the `meta` store beside `claudeApiKey`, and nowhere
- *     in source;
- *   - `privacy` has to say where the sound goes, and `CaptureSettings` has to
- *     show that before the owner can switch it on;
- *   - it stays off until they do.
+ * A provider with `transcribe` sends a recording off the device, and may be
+ * charged for doing it. So what may call it is not left to whoever finds the
+ * method: capture's own stop and the "turn into words" control are the only
+ * two callers, and each is the owner's tap. What adding another such provider
+ * takes:
+ *
+ *   - its host in `connect-src` in index.html, which names GitHub, Anthropic
+ *     and OpenAI and nothing else;
+ *   - its key in the `meta` store beside `claudeApiKey`, and nowhere in source;
+ *   - `privacy` saying where the sound goes, shown by `CaptureSettings` before
+ *     the owner can switch it on;
+ *   - off until they do.
  */
+
+import { openaiSpeech } from './openaiSpeech';
 
 /** Whether a provider can be used at this moment. Asked at use time, never at startup. */
 export type Availability = { available: true } | { available: false; why: string };
@@ -38,6 +47,31 @@ export interface TranscriptionSession {
   abandon: () => void;
 }
 
+/** A finished recording, as this device holds it. */
+export interface RecordedSound {
+  blob: Blob;
+  /** The media type the recorder gave it. */
+  mime: string;
+  durationMs: number;
+}
+
+/**
+ * Why a recording came back without words. Each is something the owner can be
+ * told plainly, and most are something they can act on.
+ *
+ * - `offline`   it could not be sent
+ * - `key`       there is no key, or the service refused it
+ * - `credit`    the account behind the key has nothing left to spend
+ * - `busy`      the service is turning requests away for now
+ * - `failed`    it was sent and no words came back
+ * - `silent`    the service answered, and found nothing said
+ * - `abandoned` the owner threw the recording away while it was out
+ */
+export type Unheard = 'offline' | 'key' | 'credit' | 'busy' | 'failed' | 'silent' | 'abandoned';
+
+/** What came of sending a recording: its words exactly as returned, or the reason there are none. */
+export type Transcribed = { text: string } | { text: null; why: Unheard };
+
 export interface TranscriptionProvider {
   id: string;
   /** Names the source of a transcript on screen: "Heard by <label>". */
@@ -45,8 +79,24 @@ export interface TranscriptionProvider {
   /** Where what is said goes, in words the owner can act on. Shown in Settings, and in its register. */
   privacy: string;
   availability: () => Promise<Availability>;
-  /** Begin listening to the owner. Null when it could not. */
+  /** Begin listening to the owner. Null when it could not, or when this provider works from the recording instead. */
   start: () => TranscriptionSession | null;
+  /**
+   * Turn a finished recording into words. Never rejects.
+   *
+   * Every call sends the recording off this device and may be charged for. It
+   * is for the owner's own stop or tap and nothing else; see the note above.
+   */
+  transcribe?: (sound: RecordedSound, signal: AbortSignal) => Promise<Transcribed>;
+}
+
+/** A provider that works from the finished recording. */
+export type RecordingReader = TranscriptionProvider & {
+  transcribe: NonNullable<TranscriptionProvider['transcribe']>;
+};
+
+export function readsRecordings(provider: TranscriptionProvider): provider is RecordingReader {
+  return provider.transcribe !== undefined;
 }
 
 /** The default. A recording stays a recording until the owner types it out. */
@@ -222,5 +272,7 @@ export const browserSpeech: TranscriptionProvider = {
   },
 };
 
+export { openaiSpeech };
+
 /** Everything that can be chosen, the default first. */
-export const PROVIDERS: readonly TranscriptionProvider[] = [none, browserSpeech];
+export const PROVIDERS: readonly TranscriptionProvider[] = [none, browserSpeech, openaiSpeech];

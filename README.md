@@ -14,6 +14,8 @@ Backup needs a fine-grained GitHub PAT (that one repo, Contents: read and write)
 
 A plain launch opens **Now**: the Lakeside painting, the day and one direction in the sky, five lights on the water — Health, Work, Family, Build, Self — and the next scheduled thing in a small cream control. Tap that control and the same scene lifts into the **Field Journal**, with the rest of the day on paper. The mark opens **Direction**: what enough means for each area, the contexts in force, and why Meridian is pointing where it is. The microphone, in both positions, starts a **Pulse**.
 
+A Pulse can be spoken. The recording is kept on the device, and whether it is turned into words is a choice in Settings that starts off: the browser's own recogniser, or OpenAI with a key of your own. With the second, a recording is sent once when you stop it — or when you tap "turn into words" on one that is waiting — and never by itself; what comes back is put in front of you to correct, and is a note only when you save it.
+
 A commitment is something recorded, never inferred. In **Tower**, an active item asks `when?`: give it a time, the minutes it takes and the areas it belongs to, and it can take the sky when it is due. Nothing reads an item's words to decide that.
 
 Your own names for the five areas, a work morning, what enough means and a break in force belong in a **private settings file** (`docs/meridian-2027/SETTINGS_FORMAT.md`), imported through a preview in Direction and kept on the device unless you choose the journal. A real one never belongs in this repository.
