@@ -15,11 +15,12 @@
 
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import type { Page } from '@playwright/test'
 
 import { facesSettled, workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { REPO_ROOT } from './support/origin'
-import { appReady, readStore, startClock } from './support/seed'
+import { appReady, queuedEvents, startClock } from './support/seed'
 import { expect, test } from './support/test'
 
 const AT = sgt('2027-01-12', '14:15')
@@ -38,8 +39,8 @@ test('one online visit is enough to reload with the server gone', async ({ conte
   await page.reload()
   await appReady(page)
   await facesSettled(page)
-  await expect(page.getByRole('button', { name: 'Meridian direction' })).toBeVisible()
-  await expect(page.getByText('Tuesday 12 January')).toBeVisible()
+  await expect(page.getByRole('main', { name: 'Now' })).toBeVisible()
+  await expect(page.getByText('Tuesday, 12 January').first()).toBeVisible()
 
   expect(failed, 'requests that needed a network').toEqual([])
   expect(origin.served.length).toBe(served)
@@ -54,14 +55,13 @@ test('a new tab opens cold on any route with the server gone', async ({ context,
   await origin.stop()
 
   for (const [route, landmark] of [
-    ['/', 'Meridian direction'],
-    ['/#view=tower', 'tower'],
-    ['/#/read/tape', 'read'],
+    ['/', (cold: Page) => cold.getByRole('main', { name: 'Now' })],
+    ['/#view=tower', (cold: Page) => cold.getByRole('heading', { name: 'Day shape' })],
+    ['/#/read/tape', (cold: Page) => cold.getByRole('tab', { name: 'Tape', selected: true })],
   ] as const) {
     const cold = await context.newPage()
     await cold.goto(`${origin.url}${route}`)
-    await appReady(cold)
-    await expect(cold.getByRole('button', { name: landmark, exact: true })).toBeVisible()
+    await expect(landmark(cold)).toBeVisible()
     await cold.close()
   }
 })
@@ -83,12 +83,11 @@ test('what is written offline is there after an offline reload, once', async ({ 
   const box = page.getByPlaceholder('what needs doing?')
   await box.fill('Return the borrowed ladder')
   await box.press('Enter')
-  await expect(page.getByText('Return the borrowed ladder')).toBeVisible()
+  await expect.poll(async () => (await queuedEvents(page)).length).toBe(1)
   await page.reload()
 
   await expect(page.getByText('Return the borrowed ladder')).toHaveCount(1)
-  const queued = await readStore<{ entity: string; fields: { text?: string } }>(page, 'outbox')
-  expect(queued.map(row => row.value.fields.text)).toEqual(['Return the borrowed ladder'])
+  expect((await queuedEvents(page)).map(event => event.fields?.text)).toEqual(['Return the borrowed ladder'])
 })
 
 /** The current build with a mark on it, and a worker that knows its page has changed. */
@@ -115,7 +114,7 @@ test('a new build takes over once, and what was queued survives it', async ({ pa
   const box = page.getByPlaceholder('what needs doing?')
   await box.fill('Return the borrowed ladder')
   await box.press('Enter')
-  await expect(page.getByText('Return the borrowed ladder')).toBeVisible()
+  await expect.poll(async () => (await queuedEvents(page)).length).toBe(1)
 
   await origin.deploy(nextBuild())
   const mark = page.locator('meta[name="e2e-build"]')
@@ -128,7 +127,7 @@ test('a new build takes over once, and what was queued survives it', async ({ pa
   await expect(mark).toHaveCount(1)
   await appReady(page)
   await expect(page.getByText('Return the borrowed ladder')).toHaveCount(1)
-  expect(await readStore(page, 'outbox')).toHaveLength(1)
+  expect(await queuedEvents(page)).toHaveLength(1)
 
   // The reload the update caused is the only one: no loop.
   await workerInControl(page)

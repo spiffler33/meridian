@@ -18,7 +18,6 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 
 import {
-  facesSettled,
   hashThroughPage,
   lockedAssets,
   recordResponses,
@@ -27,7 +26,7 @@ import {
 } from './support/assets'
 import type { Received } from './support/assets'
 import { REPO_ROOT } from './support/origin'
-import { appReady } from './support/seed'
+import { sceneReady } from './support/scene'
 import { expect, test } from './support/test'
 
 const locked = lockedAssets()
@@ -104,13 +103,7 @@ test('the locked sources are the approved bytes', () => {
 test('the page receives the locked painting and faces, and nothing in their place', async ({ context, page }) => {
   const responses = recordResponses(context)
   await page.goto('/')
-  await appReady(page)
-  await facesSettled(page)
-  // Direction is where the regular weight is set on this build. Now will need
-  // all three on its own once the scene has replaced the placeholder.
-  await page.goto('/#view=direction')
-  await appReady(page)
-  await facesSettled(page)
+  await sceneReady(page)
 
   const received = await responses.received()
   for (const { file, hash } of locked) {
@@ -129,7 +122,7 @@ test('the page receives the locked painting and faces, and nothing in their plac
 test('the painting on screen is the locked file, decoded at its own size', async ({ context, page }) => {
   const responses = recordResponses(context)
   await page.goto('/')
-  await appReady(page)
+  await sceneReady(page)
 
   const file = receivedPath(await responses.received(), painting.hash)
   const pictures = (await paintedPictures(page)).filter(picture => picture.width > 0 && picture.height > 0)
@@ -148,10 +141,7 @@ test('the painting on screen is the locked file, decoded at its own size', async
 test('the stylesheet sets its type in the locked faces', async ({ context, page }) => {
   const responses = recordResponses(context)
   await page.goto('/')
-  await appReady(page)
-  await page.goto('/#view=direction')
-  await appReady(page)
-  await facesSettled(page)
+  const { heading } = await sceneReady(page)
   const received = await responses.received()
 
   const declared = await declaredFaces(page)
@@ -169,14 +159,13 @@ test('the stylesheet sets its type in the locked faces', async ({ context, page 
       .sort()
   )
   expect(loaded).toEqual(Object.keys(FACE_FILES).sort())
-  const heading = await page.getByRole('heading', { level: 1 }).evaluate(node => getComputedStyle(node).fontFamily)
-  expect(heading.replaceAll('"', '').split(',')[0]).toBe('Fraunces')
+  const family = await heading.getByText('Today').evaluate(node => getComputedStyle(node).fontFamily)
+  expect(family.replaceAll('"', '').split(',')[0]).toBe('Fraunces')
 })
 
 test('text is measured in the loaded face, not a fallback', async ({ page }) => {
-  await page.goto('/#view=direction')
-  await appReady(page)
-  await facesSettled(page)
+  await page.goto('/')
+  await sceneReady(page)
   // Computed style names the wanted face even when the glyphs come from the
   // next one in the list. Widths cannot: the same words set with and without
   // the face at the head of the list differ only if it is really in use.
@@ -207,11 +196,9 @@ test('text is measured in the loaded face, not a fallback', async ({ page }) => 
 test('the same bytes come back from the service worker with the server gone', async ({ context, page, origin }) => {
   const online = recordResponses(context)
   await page.goto(`${origin.url}/`)
-  await appReady(page)
+  await sceneReady(page)
   await workerInControl(page)
   const files = new Map<string, string>()
-  await page.goto(`${origin.url}/#view=direction`)
-  await facesSettled(page)
   for (const { file, hash } of locked) files.set(file, receivedPath(await online.received(), hash))
 
   await origin.stop()
@@ -221,13 +208,10 @@ test('the same bytes come back from the service worker with the server gone', as
   const offline = recordResponses(context)
   await page.goto(`${origin.url}/boot.js`)
   await page.goto(`${origin.url}/`)
-  await appReady(page)
-  await facesSettled(page)
+  await sceneReady(page)
   const received = await offline.received()
-  expect(received.map(entry => entry.hash)).toContain(painting.hash)
-  expect(received.filter(entry => entry.type.startsWith('font/') || entry.path.endsWith('.woff')).length).toBeGreaterThan(0)
-  for (const entry of received.filter(candidate => candidate.path.endsWith('.woff'))) {
-    expect(faces.map(face => face.hash), entry.path).toContain(entry.hash)
+  for (const { file, hash } of locked) {
+    expect(received.map(entry => entry.hash), `${file}, opened offline`).toContain(hash)
   }
 
   // And every one of the four, asked for outright. The HTTP cache is ruled out

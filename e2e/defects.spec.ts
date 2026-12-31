@@ -7,8 +7,9 @@
  * `test.fail()` line and the test becomes the regression check.
  *
  * The numbers are the entries in docs/meridian-2027/review/qa/README.md, where
- * severity and origin are recorded. Findings that cannot be reproduced on
- * every run are written there and are not here.
+ * severity and origin are recorded. A gap in them is a finding that has been
+ * fixed, that lives beside the feature it is about, or that cannot be
+ * reproduced on every run.
  */
 
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,7 +19,7 @@ import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
 import { REPO_ROOT } from './support/origin'
-import { appReady, jumpTo, launch, readStore, seed, startClock } from './support/seed'
+import { appReady, jumpTo, launch, queuedEvents, readStore, seed, startClock } from './support/seed'
 import { expect, test } from './support/test'
 
 const AFTERNOON = sgt('2027-01-12', '14:15')
@@ -66,13 +67,6 @@ test('Q4: something expected today is due today at seven in the morning', async 
   await seed(page, wire, { name: 'due-today', at: sgt('2027-01-12', '07:00'), events: device.events }, '/#view=tower')
   await expect(page.getByText('Kite permit form')).toBeVisible()
   await expect(page.getByText(/today · added/)).toBeVisible({ timeout: 2_000 })
-})
-
-test('Q5: the date over the lake is set the way the design sets it', async ({ page }) => {
-  test.fail(true, 'Intl decides the punctuation, and neither engine puts the comma in')
-  await startClock(page, AFTERNOON)
-  await launch(page)
-  await expect(page.getByText('Tuesday, 12 January')).toBeVisible({ timeout: 2_000 })
 })
 
 test('Q6: two open tabs back an edit up once', async ({ context, page, wire }) => {
@@ -174,4 +168,17 @@ test('Q11: Settings lists the keys for Now and Direction', async ({ page }) => {
   await launch(page, '/#view=settings')
   await expect(page.getByText(/^now\b/i)).toBeVisible({ timeout: 2_000 })
   await expect(page.getByText(/^direction\b/i)).toBeVisible({ timeout: 2_000 })
+})
+
+test('Q12: one thing added to Tower is one row', async ({ page }) => {
+  test.fail(true, 'the re-read after a write already has it, and then the write appends it again')
+  await launch(page, '/#view=tower')
+  const box = page.getByPlaceholder('what needs doing?')
+  await box.fill('Wind the clock')
+  await box.press('Enter')
+  await expect(page.getByText('Wind the clock').first()).toBeVisible()
+  await page.waitForTimeout(500)
+  // Only the screen is wrong: one event was written, and a reload shows one.
+  expect(await queuedEvents(page)).toHaveLength(1)
+  await expect(page.getByText('Wind the clock')).toHaveCount(1, { timeout: 2_000 })
 })
