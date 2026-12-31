@@ -364,6 +364,19 @@ describe('food', () => {
     expect(kcalOn(evidence, '2027-01-11')).toBe(ledger.kcal);
   });
 
+  it('does not count a supper that has not been eaten yet', async () => {
+    prefs({ mapActivities: HEALTH_FOOD });
+    pulse('p-tonight', 'note', '2027-01-12T11:00:00.000Z', {
+      activity: 'eating',
+      at: '2027-01-12T05:00:00.000Z',
+      nutrition: { kcal: 700, kcalSource: 'estimated' },
+    });
+    await pull();
+    const [fact] = (await build()).evidence;
+    expect(fact).toMatchObject({ ref: 'pulse:p-tonight', kind: 'planned' });
+    expect(fact).not.toHaveProperty('measure');
+  });
+
   it('is Health\'s business only where the owner mapped it to Health', async () => {
     prefs({ mapDomains: { kin: ['family'] } });
     pulse('p-dinner', 'event', '2027-01-11T11:00:00.000Z', {

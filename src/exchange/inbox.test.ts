@@ -303,6 +303,16 @@ describe('accepting', () => {
     expect(await outboxSize()).toBe(3);
   });
 
+  it('leaves a finished thing finished when its source takes it back afterwards', async () => {
+    await applyInbound(deadline(), at);
+    await completeCommitment('exchange:demo-assistant:item-7', NOW + 1_000);
+    await applyInbound(cancel(), { nowMs: NOW + 2_000 });
+    const { commitments, evidence } = await input(NOW + 3_000);
+    expect(commitments).toEqual([]);
+    // It was done. That it need not have been does not change that.
+    expect(evidence).toMatchObject([{ ref: 'exchange:demo-assistant:item-7', kind: 'confirmed', observedAt: NOW + 1_000 }]);
+  });
+
   it('will not undo over a correction that arrived after the completion', async () => {
     await applyInbound(deadline(), at);
     await completeCommitment('exchange:demo-assistant:item-7', NOW + 1_000);

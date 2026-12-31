@@ -56,6 +56,11 @@ import {
   isFields,
   isLocalDay,
   isTimeZone,
+  MAX_MORNING_PARTS,
+  MAX_NAME,
+  MAX_WORDS,
+  MAX_YEAR,
+  MIN_YEAR,
   oneOf,
   prefsFieldsOf,
   readAreaReportRows,
@@ -306,25 +311,53 @@ export function withoutRecord(tier: ProfileTier, kind: RecordKind, id: string): 
   return { ...tier, [kind]: withoutKey(tier[kind], id) };
 }
 
+/** What one decision over the whole profile calls for. */
+export type Amendment<T> = {
+  /** Every draft goes in ONE commit. */
+  journal: EventDraft[];
+  /** The device tier as it should now read, or null to leave it alone. */
+  device: ProfileTier | null;
+  /**
+   * Which tier is written first when both are. The journal, unless something is
+   * on its way INTO the device tier: the destination always comes first, so that
+   * a crash between the two leaves a record in both places and never in neither.
+   */
+  deviceFirst?: boolean;
+  /** Run when not one of these writes landed, to put back anything stored ahead of them. */
+  abandoned?: () => Promise<void>;
+  result: T;
+};
+
 /**
  * One decision over the whole profile, and the writes it calls for.
  *
- * For a change that touches many records at once — a settings import, or
- * taking one back. `decide` is handed both tiers held still, in the same queue
- * as every other write here, and answers with what should happen: every journal
- * draft in ONE commit, so an import lands whole or not at all, and then the
- * device tier as it should now read.
+ * For a change that touches many records at once — a settings import, taking one
+ * back, accepting something from an assistant. `decide` is handed both tiers
+ * held still, in the same queue as every other write here.
  *
  * It may await, so that whatever has to be durable first — the way back — can
- * be stored before the first write. It must not write either tier itself.
+ * be stored before the first write. It must not write either tier itself, and
+ * it must not call anything else in this module that does: they share a queue,
+ * and it would be waiting for itself.
  */
-export async function amendProfile<T>(
-  decide: (tiers: Tiers) => Promise<{ journal: EventDraft[]; device: ProfileTier | null; result: T }>
-): Promise<T> {
+export async function amendProfile<T>(decide: (tiers: Tiers) => Promise<Amendment<T>>): Promise<T> {
   return serialize(async () => {
-    const { journal, device, result } = await decide(await loadTiers());
-    await commitAndFlush(journal);
-    if (device !== null) await writeDeviceTier(device);
+    const { journal, device, deviceFirst, abandoned, result } = await decide(await loadTiers());
+    const writes: (() => Promise<void>)[] = [];
+    if (journal.length > 0) writes.push(() => commitAndFlush(journal));
+    if (device !== null) writes.push(() => writeDeviceTier(device));
+    if (deviceFirst) writes.reverse();
+
+    let landed = 0;
+    try {
+      for (const write of writes) {
+        await write();
+        landed += 1;
+      }
+    } catch (error) {
+      if (landed === 0) await abandoned?.().catch(() => undefined);
+      throw error;
+    }
     return result;
   });
 }
@@ -356,6 +389,14 @@ export function changedFields<T extends Fields>(next: T, current: Fields): Parti
 function isoOf(ms: number, what: string): string {
   if (!Number.isFinite(ms)) throw invalid(`${what} is not an instant`);
   return new Date(ms).toISOString();
+}
+
+/** Trimmed, and short enough to be exported and read back. Blank is the caller's to rule on. */
+function checkedWords(text: string, max: number, what: string): string {
+  if (typeof text !== 'string') throw invalid(`${what} is not text`);
+  const words = text.trim();
+  if (words.length > max) throw invalid(`${what} is longer than ${max} characters`);
+  return words;
 }
 
 /** `value` when given, else `fallback`. `undefined` is "not being changed". */
@@ -398,10 +439,8 @@ export function toGoal(row: GoalRow, scope: Scope): Goal {
     scope,
     provenance: provenanceOf(row.source, row.sourceRef, row.at),
   };
-  // A ceiling never comes back as something to reach, nor a target as a ceiling,
-  // whatever two devices' merged fields say.
-  if (row.kind !== 'limit' && row.cadence !== null) goal.cadence = row.cadence;
-  if (row.kind === 'limit' && row.limit !== null) goal.limit = row.limit;
+  if (row.cadence !== null) goal.cadence = row.cadence;
+  if (row.limit !== null) goal.limit = row.limit;
   if (row.window !== null) goal.window = row.window;
   if (row.counts !== null) goal.counts = row.counts;
   if (row.intentionYear !== null) goal.intentionYear = row.intentionYear;
@@ -542,12 +581,14 @@ function checkedTable(table: unknown, what: string): AreaMapRow {
 function checkedWorkMorning(lens: WorkMorning): NonNullable<DirectionPrefsRow['workMorning']> {
   const window = checkedWindow(lens.window, 'the work morning window');
   if (window === null) throw invalid('the work morning has no window');
+  if (lens.parts.length > MAX_MORNING_PARTS) throw invalid(`a work morning has at most ${MAX_MORNING_PARTS} parts`);
   const ids = new Set<string>();
   const parts = lens.parts.map(({ id, label }) => {
-    if (typeof id !== 'string' || id.length === 0 || ids.has(id)) throw invalid('the work morning parts need distinct ids');
-    if (typeof label !== 'string' || label.trim().length === 0) throw invalid('a work morning part has no label');
+    if (typeof id !== 'string' || id.trim().length === 0 || ids.has(id)) throw invalid('the work morning parts need distinct ids');
+    const name = checkedWords(label, MAX_NAME, 'a work morning part');
+    if (name.length === 0) throw invalid('a work morning part has no label');
     ids.add(id);
-    return { id, label: label.trim() };
+    return { id, label: name };
   });
   return { enabled: lens.enabled, window, parts };
 }
@@ -614,7 +655,7 @@ function planPreferences(patch: PreferencesPatch, tiers: Tiers, scope: Scope): P
     for (const [area, wanted] of Object.entries(patch.labels)) {
       if (!isArea(area)) throw invalid('labels names something that is not an area');
       if (wanted === undefined) continue;
-      const label = wanted === null || wanted.trim().length === 0 ? DEFAULT_AREA_LABELS[area] : wanted.trim();
+      const label = checkedWords(wanted ?? '', MAX_NAME, 'an area name') || DEFAULT_AREA_LABELS[area];
       if (label === (seen.labels[area] ?? DEFAULT_AREA_LABELS[area])) continue;
       if (scope === 'device') {
         const beneath = base.labels[area] ?? DEFAULT_AREA_LABELS[area];
@@ -779,15 +820,15 @@ function provenanceFields(
 export function nextGoalRow(id: string, input: GoalInput, existing: GoalRow | null, nowIso: string): GoalRow {
   const area = given(input.area, existing?.area);
   const kind = given(input.kind, existing?.kind);
-  const words = given(input.text, existing?.text)?.trim();
+  const words = checkedWords(given(input.text, existing?.text) ?? '', MAX_WORDS, 'a goal');
   if (!isArea(area)) throw invalid('a goal needs an area');
   if (oneOf(kind, GOAL_KINDS) === undefined || kind === undefined) throw invalid('a goal needs a kind');
-  if (words === undefined || words.length === 0) throw invalid('a goal needs its own words');
+  if (words.length === 0) throw invalid('a goal needs its own words');
 
   if (kind === 'limit' && input.cadence) throw invalid('a limit is a ceiling, and has no cadence to reach');
   if (kind !== 'limit' && input.limit) throw invalid('only a limit has a ceiling');
   const intentionYear = given(input.intentionYear, existing?.intentionYear ?? null);
-  if (intentionYear !== null && (!Number.isInteger(intentionYear) || intentionYear < 1 || intentionYear > 9999)) {
+  if (intentionYear !== null && (!Number.isInteger(intentionYear) || intentionYear < MIN_YEAR || intentionYear > MAX_YEAR)) {
     throw invalid('the intention year is not a year');
   }
 
@@ -858,8 +899,8 @@ export function nextContextRow(
   defaultZone: string,
   nowIso: string
 ): ContextRow {
-  const label = given(input.label, existing?.label)?.trim();
-  if (label === undefined || label.length === 0) throw invalid('a context needs a label');
+  const label = checkedWords(given(input.label, existing?.label) ?? '', MAX_NAME, 'a context label');
+  if (label.length === 0) throw invalid('a context needs a label');
   const effect = given(input.effect, existing?.effect);
   if (effect === undefined || oneOf(effect, EFFECTS) === undefined) throw invalid('a context needs an effect');
   const strength = given(input.strength, existing?.strength ?? 'soft');
@@ -877,7 +918,7 @@ export function nextContextRow(
     ? contextInstants(startDay, endDay, zone)
     : { startAt: existing.startAt, endAt: existing.endAt };
 
-  const heading = given(input.heading, existing?.heading ?? null)?.trim() ?? null;
+  const heading = checkedWords(given(input.heading, existing?.heading ?? null) ?? '', MAX_NAME, 'a context heading');
   const from = provenanceFields(
     input.provenance,
     existing === null ? null : { source: existing.source, sourceRef: existing.sourceRef, at: existing.createdAt },
@@ -886,7 +927,7 @@ export function nextContextRow(
   return {
     id,
     label,
-    heading: heading === null || heading.length === 0 ? null : heading,
+    heading: heading.length === 0 ? null : heading,
     ...instants,
     zone,
     startDay,

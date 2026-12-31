@@ -13,8 +13,9 @@
  *   - **Words are carried, never read.** A label comes along so an explanation
  *     can show it. Areas come from the owner's own links, or from exact lookups
  *     of labels a machine already produced — never from what a note says.
- *   - **One occurrence, one fact.** A pulse yields at most one `Evidence`, and a
- *     pulse that claimed a calendar event says which one it is the same as.
+ *   - **One occurrence, one fact.** A pulse yields at most one fact about itself,
+ *     and one that claimed a calendar event says which it is the same as. What a
+ *     pulse says about a whole day's food is a second fact, about the day.
  *
  * The ledger's arithmetic is reused, not restated: when a span ends, what a day
  * of food came to, and which meals a correction swallowed are all asked of
@@ -424,7 +425,8 @@ export function pulseEvidence(
       case undefined:
         if (!linked && !isMeal) continue;
         observedAt = isMeal ? happenedAt(pulse) : Date.parse(pulse.at);
-        kind = 'reported';
+        // A supper placed later today is still ahead, however it was coded.
+        kind = observedAt > nowMs ? 'planned' : 'reported';
         break;
     }
     if (!covers(window, kind, observedAt)) continue;
