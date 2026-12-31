@@ -36,6 +36,14 @@ import { deleteMeta, getMeta, setMeta } from '../lib/db';
 import {
   EFFECTS,
   GOAL_KINDS,
+  MAX_FADE_DAYS,
+  MAX_MORNING_PARTS,
+  MAX_NAME,
+  MAX_RATE,
+  MAX_RECORD_ID,
+  MAX_WORDS,
+  MAX_YEAR,
+  MIN_YEAR,
   PER,
   prefsFieldsOf,
   STRENGTHS,
@@ -76,14 +84,8 @@ export const SETTINGS_VERSION = 1;
 /** Longer than any settings a person writes, short enough to refuse a wrong file unread. */
 export const SETTINGS_MAX_CHARS = 100_000;
 
-const MAX_NAME = 60;
-const MAX_WORDS = 500;
-const MAX_ID = 120;
 const MAX_ENTRIES = 500;
 const MAX_RECORDS = 200;
-const MAX_PARTS = 12;
-const MAX_RATE = 1000;
-const MAX_FADE_DAYS = 366;
 
 export type SettingsGoal = {
   id: string;
@@ -162,7 +164,7 @@ function readCounts(reading: Reading, value: unknown, path: string): SettingsGoa
   let sound = true;
   for (const name of names) {
     if (fields[name] === undefined) continue;
-    const tags = reading.list(fields[name], within(path, name), MAX_ENTRIES, (item, at) => reading.text(item, at, MAX_ID));
+    const tags = reading.list(fields[name], within(path, name), MAX_ENTRIES, (item, at) => reading.text(item, at, MAX_RECORD_ID));
     if (tags === undefined) sound = false;
     else if (tags.length > 0) counts[name] = tags;
   }
@@ -178,7 +180,7 @@ function readGoal(reading: Reading, value: unknown, path: string): SettingsGoal 
   const at = (key: string) => within(path, key);
   const kind = reading.choice(fields.kind, at('kind'), GOAL_KINDS);
   const goal = complete({
-    id: reading.text(fields.id, at('id'), MAX_ID),
+    id: reading.text(fields.id, at('id'), MAX_RECORD_ID),
     area: reading.choice(fields.area, at('area'), AREAS),
     kind,
     text: reading.text(fields.text, at('text'), MAX_WORDS),
@@ -186,7 +188,7 @@ function readGoal(reading: Reading, value: unknown, path: string): SettingsGoal 
     limit: reading.optional(fields.limit, (v) => readRate(reading, v, at('limit'), 'max', 0)),
     window: reading.optional(fields.window, (v) => reading.window(v, at('window'))),
     counts: reading.optional(fields.counts, (v) => readCounts(reading, v, at('counts'))),
-    intentionYear: reading.optional(fields.intentionYear, (v) => reading.whole(v, at('intentionYear'), 1900, 2200)),
+    intentionYear: reading.optional(fields.intentionYear, (v) => reading.whole(v, at('intentionYear'), MIN_YEAR, MAX_YEAR)),
     active: reading.flag(fields.active, at('active'), true),
   });
   if (kind === 'limit' && isFields(fields.cadence)) return reading.fail(at('cadence'), 'does not belong on a limit: it is a ceiling, not a target');
@@ -203,7 +205,7 @@ function readContext(reading: Reading, value: unknown, path: string): SettingsCo
   if (fields === undefined) return undefined;
   const at = (key: string) => within(path, key);
   const context = complete({
-    id: reading.text(fields.id, at('id'), MAX_ID),
+    id: reading.text(fields.id, at('id'), MAX_RECORD_ID),
     label: reading.text(fields.label, at('label'), MAX_NAME),
     heading: reading.optional(fields.heading, (v) => reading.text(v, at('heading'), MAX_NAME)),
     startDay: reading.day(fields.startDay, at('startDay')),
@@ -232,14 +234,14 @@ function readWorkMorning(reading: Reading, value: unknown): DirectionPrefsRow['w
     const part = reading.object(item, where, ['id', 'label']);
     if (part === undefined) return undefined;
     return complete({
-      id: reading.text(part.id, within(where, 'id'), MAX_ID),
+      id: reading.text(part.id, within(where, 'id'), MAX_RECORD_ID),
       label: reading.text(part.label, within(where, 'label'), MAX_NAME),
     });
   };
   const lens = complete({
     enabled: reading.flag(fields.enabled, within(path, 'enabled'), true),
     window: reading.window(fields.window, within(path, 'window')),
-    parts: fields.parts === undefined ? [] : reading.list(fields.parts, within(path, 'parts'), MAX_PARTS, readPart),
+    parts: fields.parts === undefined ? [] : reading.list(fields.parts, within(path, 'parts'), MAX_MORNING_PARTS, readPart),
   });
   if (lens !== undefined) reading.distinct(lens.parts, within(path, 'parts'));
   return lens;
@@ -634,7 +636,7 @@ function planImport(tiers: Tiers, incoming: SettingsFile, target: Scope, nowIso:
       key: null,
       value: incoming.openContextFadeDays,
       fallback: DEFAULT_OPEN_CONTEXT_FADE_DAYS,
-      words: (value) => `${String(value ?? DEFAULT_OPEN_CONTEXT_FADE_DAYS)} days`,
+      words: (value) => (value === 1 ? '1 day' : `${String(value ?? DEFAULT_OPEN_CONTEXT_FADE_DAYS)} days`),
     });
   }
 
@@ -827,33 +829,33 @@ export async function applySettings(
   target: Scope,
   selected?: readonly string[]
 ): Promise<ImportReceipt> {
-  const previous = await getMeta<unknown>(LAST_IMPORT);
-  try {
-    return await amendProfile(async (tiers) => {
-      const now = new Date();
-      const steps = planImport(tiers, incoming, target, now.toISOString());
-      const taken = steps.filter(
-        ({ change }) => change.blocked === undefined && (selected === undefined || selected.includes(change.path))
-      );
-      const receipt: ImportReceipt = {
-        id: newId(),
-        atMs: now.getTime(),
-        target,
-        applied: taken.map((step) => step.change),
-        skipped: steps.filter((step) => !taken.includes(step)).map((step) => step.change),
-      };
-      if (taken.length === 0) return { journal: [], device: null, result: receipt };
-      const traces = taken.map((step) => step.trace);
-      const stored: StoredImport = { receipt, traces };
-      await setMeta(LAST_IMPORT, stored);
-      return { ...writesFor(tiers, traces, 'after'), result: receipt };
-    });
-  } catch (error) {
-    // Nothing landed, so there is nothing new to take back.
-    const putBack = previous === undefined ? deleteMeta(LAST_IMPORT) : setMeta(LAST_IMPORT, previous);
-    await putBack.catch(() => undefined);
-    throw error;
-  }
+  return amendProfile<ImportReceipt>(async (tiers) => {
+    const now = new Date();
+    const steps = planImport(tiers, incoming, target, now.toISOString());
+    const taken = steps.filter(
+      ({ change }) => change.blocked === undefined && (selected === undefined || selected.includes(change.path))
+    );
+    const receipt: ImportReceipt = {
+      id: newId(),
+      atMs: now.getTime(),
+      target,
+      applied: taken.map((step) => step.change),
+      skipped: steps.filter((step) => !taken.includes(step)).map((step) => step.change),
+    };
+    if (taken.length === 0) return { journal: [], device: null, result: receipt };
+
+    const traces = taken.map((step) => step.trace);
+    const previous = await getMeta<unknown>(LAST_IMPORT);
+    const stored: StoredImport = { receipt, traces };
+    await setMeta(LAST_IMPORT, stored);
+    return {
+      ...writesFor(tiers, traces, 'after'),
+      // Nothing landed, so there is nothing new to take back, and the import
+      // before this one can still be.
+      abandoned: () => (previous === undefined ? deleteMeta(LAST_IMPORT) : setMeta(LAST_IMPORT, previous)),
+      result: receipt,
+    };
+  });
 }
 
 /** This module writes the record and nothing else does, so the check is that it is one of these at all. */
@@ -897,6 +899,8 @@ export async function undoLastImport(): Promise<ImportUndo> {
     const status = kept.length === 0 ? 'undone' : standing.length === 0 ? 'stale' : 'partial';
     return {
       ...writesFor(tiers, standing, 'before'),
+      // A record the import saved out of the private tier is on its way back in.
+      deviceFirst: true,
       result: { status, restored: standing.map((trace) => trace.path), kept },
     };
   });
@@ -912,9 +916,10 @@ export async function undoLastImport(): Promise<ImportUndo> {
  * The current profile in the file's own terms: what the owner chose, and not
  * the defaults that fill in around it.
  *
- * Both tiers together, since it describes what applies here. A context the
- * owner has ended is left out — it no longer applies, and a file that carried
- * it would start it again on the next device that read it.
+ * Both tiers together, since it describes what applies here. A context that is
+ * over is left out, whether the owner ended it or its last day passed: it no
+ * longer applies, and a file that carried an ended one would start it again on
+ * the next device that read it.
  */
 export async function currentSettings(): Promise<SettingsFile> {
   const tiers = await readTiers();
@@ -935,8 +940,12 @@ export async function currentSettings(): Promise<SettingsFile> {
   );
   if (goals.length > 0) settings.goals = goals;
 
+  const now = Date.now();
   const contexts = rowsIn(tiers, 'contexts', toContextRow)
-    .filter((row) => row.endedAt === null)
+    .filter((row) => row.endedAt === null && (row.endAt === null || Date.parse(row.endAt) > now))
+    // Two devices can each move one end of a context, offline, and meet at one
+    // that ends before it starts. It applies on no day, so there is nothing to say.
+    .filter((row) => row.endDay === null || row.endDay >= row.startDay)
     .map(({ id, label, heading, startDay, endDay, zone, areas, window, effect, strength, pinned }): SettingsContext => ({
       id, label, heading, startDay, endDay, zone, areas, window, effect, strength, pinned,
     }));

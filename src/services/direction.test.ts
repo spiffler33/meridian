@@ -303,6 +303,23 @@ describe('goals', () => {
     expect(await outboxSize()).toBe(0);
   });
 
+  it('takes no more words than an export could hold', async () => {
+    const long = 'x'.repeat(61);
+    for (const save of [
+      saveGoal({ area: 'health', kind: 'wish', text: 'x'.repeat(501) }, 'device'),
+      saveGoal({ area: 'health', kind: 'wish', text: 'x', intentionYear: 27 }, 'device'),
+      saveContext({ label: long, startDay: '2027-01-12', effect: 'ease' }, 'device'),
+      saveContext({ label: 'x', heading: long, startDay: '2027-01-12', effect: 'ease' }, 'device'),
+      savePreferences({ labels: { work: long } }, 'device'),
+    ]) {
+      const error = await refusal(save);
+      expect(error.kind).toBe('invalid');
+      // The rule, and not the words that broke it.
+      expect(error.message).not.toContain('xxx');
+    }
+    expect(await getMeta('direction:profile')).toBeUndefined();
+  });
+
   it('keeps a device-only goal out of the journal, through every kind of edit', async () => {
     const goal = await saveGoal({ area: 'family', kind: 'commitment', text: 'supper together' }, 'device');
     await saveGoal({ id: goal.id, text: 'supper at the long table' }, 'device');

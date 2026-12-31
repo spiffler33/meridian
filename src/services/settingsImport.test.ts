@@ -15,14 +15,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/sync', () => ({ scheduleFlush: vi.fn() }));
 
-const failures = vi.hoisted(() => ({ enqueue: false }));
+/** The two writes an import can make, each able to fail on demand: the outbox, and the device-only profile. */
+const failures = vi.hoisted(() => ({ enqueue: false, profile: false }));
 vi.mock('../lib/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/db')>();
+  const profileWrite = (key: string) => {
+    if (failures.profile && key === 'direction:profile') throw new Error('the profile could not be stored');
+  };
   return {
     ...actual,
     enqueue: async (events: Parameters<typeof actual.enqueue>[0]) => {
       if (failures.enqueue) throw new Error('the outbox is unavailable');
       return actual.enqueue(events);
+    },
+    setMeta: async (key: Parameters<typeof actual.setMeta>[0], value: unknown) => {
+      profileWrite(key);
+      return actual.setMeta(key, value);
+    },
+    deleteMeta: async (key: Parameters<typeof actual.deleteMeta>[0]) => {
+      profileWrite(key);
+      return actual.deleteMeta(key);
     },
   };
 });
@@ -69,6 +81,7 @@ const CONTEXT = { id: 'c-1', label: 'Lantern week', startDay: '2027-01-11', endD
 
 beforeEach(() => {
   failures.enqueue = false;
+  failures.profile = false;
   resetSession();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
@@ -440,6 +453,47 @@ describe('taking it back', () => {
   });
 });
 
+describe('interrupted between the two places', () => {
+  it('never leaves a record in neither, whichever way it was going', async () => {
+    const incoming = read(file({ goals: [GOAL] }));
+    const words = async () => (await getProfile()).goals.map((goal) => goal.text);
+
+    // Out of the private tier: the journal has it before this device lets go.
+    await applySettings(incoming, 'device');
+    failures.profile = true;
+    await expect(applySettings(incoming, 'journal')).rejects.toThrow('the profile could not be stored');
+    failures.profile = false;
+    expect(await words()).toEqual(['move most days']);
+
+    // And back into it: this device has it before the journal lets go.
+    await applySettings(read(file({ labels: { self: 'Me' } })), 'journal');
+    await removeGoal('g-1');
+    await applySettings(incoming, 'device');
+    await applySettings(incoming, 'journal');
+    failures.enqueue = true;
+    await expect(undoLastImport()).rejects.toThrow('the outbox is unavailable');
+    failures.enqueue = false;
+    expect(await words()).toEqual(['move most days']);
+    expect(await getMeta('direction:profile')).toMatchObject({ goals: { 'g-1': { text: 'move most days' } } });
+  });
+
+  it('keeps the way back for an import that landed in one place and failed in the other', async () => {
+    await applySettings(read(file({ labels: { work: 'Studio' } })), 'device');
+    failures.profile = true;
+    await expect(applySettings(read(file({ labels: { work: 'Studio', self: 'Me' } })), 'journal')).rejects.toThrow();
+    failures.profile = false;
+    expect(await outboxSize()).toBe(1);
+    expect((await getLastImport())?.applied.map((row) => row.path)).toEqual(['labels.work', 'labels.self']);
+    // Nothing landed at all: the way back is still the last one that did.
+    failures.enqueue = true;
+    await expect(applySettings(read(file({ labels: { family: 'Kin' } })), 'journal')).rejects.toThrow();
+    failures.enqueue = false;
+    expect((await getLastImport())?.applied.map((row) => row.path)).toEqual(['labels.work', 'labels.self']);
+    await undoLastImport();
+    expect((await getProfile()).preferences.labels.self).toBe('Self');
+  });
+});
+
 describe('out again', () => {
   it('writes a file that reads back as exactly what it came from', async () => {
     await applySettings(EXAMPLE, 'device');
@@ -456,6 +510,8 @@ describe('out again', () => {
     await applySettings(read(file({ contexts: [CONTEXT] })), 'journal');
     await endContext('c-1', NOW);
     await saveGoal({ id: 'g-2', area: 'self', kind: 'wish', text: 'read slowly', active: false }, 'device');
+    // Over by the calendar rather than by hand, and over all the same.
+    await saveContext({ id: 'c-past', label: 'Lantern week', startDay: '2027-01-01', endDay: '2027-01-11', zone: 'Asia/Singapore', effect: 'protect' }, 'device');
     expect(await currentSettings()).toMatchObject({ goals: [{ id: 'g-2', active: false }] });
     expect(await currentSettings()).not.toHaveProperty('contexts');
   });
