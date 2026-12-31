@@ -4,6 +4,8 @@
  * The walkthrough pins the ordinary case. This is what real data does to it:
  * titles that do not fit, areas the owner renamed, a calendar entry with no
  * area, an interval that must survive whatever is cut around it.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

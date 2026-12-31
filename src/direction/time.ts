@@ -35,6 +35,15 @@ export function usableZone(zone: string): string {
   }
 }
 
+/**
+ * Newest first, for two recorded instants. One that cannot be read counts as
+ * the oldest there is: a comparison that answers NaN is no order at all, and
+ * would leave the result to how the list happened to arrive.
+ */
+export function newestFirst(aMs: number, bMs: number): number {
+  return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+}
+
 // ============================================================================
 // Days
 // ============================================================================
@@ -63,6 +72,14 @@ export function isoWeekday(day: string): number {
 }
 
 /**
+ * Day openings already worked out. Each costs several `Intl` calls, every
+ * projection asks for the same month of them, and the answer never changes.
+ * Emptied when it is full, so a long-lived tab cannot grow it without end.
+ */
+const DAY_STARTS = new Map<string, number>();
+const MOST_DAY_STARTS = 1000;
+
+/**
  * The first instant of a local day.
  *
  * Usually midnight. Some zones put their clocks forward AT midnight, and on
@@ -71,9 +88,15 @@ export function isoWeekday(day: string): number {
  * moment the clock jumps — is looked for from there.
  */
 export function startOfDayMs(day: string, zone: string): number {
+  const key = `${zone} ${day}`;
+  const known = DAY_STARTS.get(key);
+  if (known !== undefined) return known;
   const at = startOfLocalDayMs(day, zone);
-  if (!Number.isFinite(at) || dayKey(at, zone) === day) return at;
-  return firstMinute(at, 180, instant => dayKey(instant, zone) >= day);
+  const opening =
+    !Number.isFinite(at) || dayKey(at, zone) === day ? at : firstMinute(at, 180, instant => dayKey(instant, zone) >= day);
+  if (DAY_STARTS.size >= MOST_DAY_STARTS) DAY_STARTS.clear();
+  DAY_STARTS.set(key, opening);
+  return opening;
 }
 
 /** The first instant of the day after the one `instantMs` falls on. */
@@ -124,6 +147,7 @@ export function minuteLabel(minute: number): string {
  * clock jumped past it; where it happens twice, the first.
  */
 export function instantAtMinute(day: string, minute: number, zone: string): number {
+  if (!Number.isFinite(minute)) return NaN;
   if (minute >= MINUTES_PER_DAY) return startOfDayMs(addDays(day, 1), zone);
   const guess = startOfDayMs(day, zone) + minute * MINUTE_MS;
   const off = minute - minuteOfDay(guess, zone);

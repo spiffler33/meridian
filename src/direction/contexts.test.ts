@@ -5,6 +5,8 @@
  * context must run to its last included day however old it is, and an
  * open-ended one must let go by itself — a wish from three weeks ago that is
  * still steering the sky is exactly the stale season this design refused.
+ *
+ * @vitest-environment node
  */
 
 import { describe, expect, it } from 'vitest';

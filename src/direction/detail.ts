@@ -7,7 +7,7 @@
  * and it is not made. A plan stays a plan until somebody says it happened.
  */
 
-import { dueLabel } from './commitments';
+import { dueLabel, isPast } from './commitments';
 import { comparisonFor } from './compare';
 import { headingOf } from './contexts';
 import { compareGoals, inForce, yearOf } from './goals';
@@ -119,8 +119,7 @@ function dueSentence(moment: Moment, due: readonly Commitment[]): string {
   const [first] = due;
   if (due.length > 1) return `${due.length} open items are due today or before.`;
   const when = midSentence(dueLabel(moment, first) ?? '');
-  const past = first.dueMs !== undefined ? first.dueMs <= moment.nowMs : (first.dueDay ?? '') < moment.today;
-  return past ? `${titleOf(first)} ${when} and is still open.` : `${titleOf(first)} is ${when}.`;
+  return isPast(moment, first) ? `${titleOf(first)} ${when} and is still open.` : `${titleOf(first)} is ${when}.`;
 }
 
 function planSentence(moment: Moment, plans: readonly DatedFact[]): string | undefined {
