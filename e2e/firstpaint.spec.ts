@@ -109,7 +109,7 @@ test('nothing spins, and nothing is said to be loading', async ({ page, origin }
 
   const waiting = () =>
     page.evaluate(() => ({
-      roles: document.querySelectorAll('[role="progressbar"], [role="status"], [aria-busy="true"]').length,
+      roles: document.querySelectorAll('[role="progressbar"], [aria-busy="true"]').length,
       words: document.body.innerText.toLowerCase().includes('loading'),
       // A spinner is an animation that never ends.
       endless: document

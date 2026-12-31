@@ -20,15 +20,13 @@ const TODAY = '2027-01-12'
 type View = 'now' | 'direction' | 'tower' | 'pulse' | 'habits' | 'year' | 'read' | 'settings'
 
 /**
- * Which view is showing, by what the owner could see: the rail marks the older
- * ones as current, Settings is marked on its own button, and the two Lakeside
- * surfaces have no rail and are known by what only they have.
+ * Which view is showing, by what a screen reader would be told: the rail marks
+ * the older ones as current, Settings is marked on its own button, and the two
+ * Lakeside surfaces have no rail and are landmarks of their own.
  */
 async function expectView(page: Page, view: View): Promise<void> {
-  if (view === 'now') {
-    await expect(page.getByRole('button', { name: 'Meridian direction' })).toBeVisible()
-  } else if (view === 'direction') {
-    await expect(page.getByRole('heading', { name: 'This week', level: 1 })).toBeVisible()
+  if (view === 'now' || view === 'direction') {
+    await expect(page.getByRole('main', { name: view === 'now' ? 'Now' : 'Direction' })).toBeVisible()
   } else {
     const name = view === 'settings' ? 'Settings' : view
     await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page')

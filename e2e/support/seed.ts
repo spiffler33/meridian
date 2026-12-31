@@ -78,6 +78,25 @@ export async function startClock(page: Page, at: number): Promise<void> {
 }
 
 /**
+ * Move `Date` to `at` and leave everything else alone: timers, animation frames
+ * and `performance` stay the browser's own.
+ *
+ * For measuring motion, and only for that. The day cannot be jumped under this
+ * clock, and it has to be chosen before the first page is opened.
+ */
+export async function startWallClock(page: Page, at: number): Promise<void> {
+  await page.addInitScript(offset => {
+    const Real = Date
+    const shifted = () => Real.now() + offset
+    globalThis.Date = new Proxy(Real, {
+      construct: (target, given) => Reflect.construct(target, given.length === 0 ? [shifted()] : given),
+      apply: () => new Real(shifted()).toString(),
+      get: (target, key) => (key === 'now' ? shifted : Reflect.get(target, key)),
+    })
+  }, at - Date.now())
+}
+
+/**
  * Jump to an instant, as if the lid had been closed until then: every timer
  * that came due fires once.
  */
@@ -169,6 +188,21 @@ export async function readStore<T = unknown>(page: Page, store: string): Promise
   }, store)
 }
 
+export interface QueuedEvent {
+  id: string
+  seq: number
+  type: 'upsert' | 'delete'
+  entity: string
+  entityId: string
+  fields?: Record<string, unknown>
+}
+
+/** What is durable and not yet backed up, in the order it was written. The store itself is in id order. */
+export async function queuedEvents(page: Page): Promise<QueuedEvent[]> {
+  const rows = await readStore<QueuedEvent>(page, 'outbox')
+  return rows.map(row => row.value).sort((a, b) => a.seq - b.seq)
+}
+
 /** One device-local scalar, or undefined. */
 export async function readMeta<T = unknown>(page: Page, key: string): Promise<T | undefined> {
   return (await readStore<T>(page, 'meta')).find(row => row.key === key)?.value
@@ -181,8 +215,14 @@ export async function readMeta<T = unknown>(page: Page, key: string): Promise<T 
  * from a quiet page; then `route` is opened cold, so the first paint is the
  * first paint of a device that already held this data.
  */
-export async function seed(page: Page, wire: Wire, scenario: Scenario, route = '/'): Promise<void> {
-  await startClock(page, scenario.at)
+export async function seed(
+  page: Page,
+  wire: Wire,
+  scenario: Scenario,
+  route = '/',
+  clock: (page: Page, at: number) => Promise<void> = startClock
+): Promise<void> {
+  await clock(page, scenario.at)
   await page.goto('/')
   await appReady(page)
 

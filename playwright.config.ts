@@ -43,6 +43,8 @@ for (const [name, value] of Object.entries(process.env)) {
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
+  // Generated and throwaway: a copied build, recordings, a spec being tried out.
+  testIgnore: '**/.artifacts/**',
   outputDir: 'test-results',
   // One at a time: every test owns the origin's IndexedDB and service worker.
   fullyParallel: false,
