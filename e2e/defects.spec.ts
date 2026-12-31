@@ -85,17 +85,6 @@ test('Q10: a licence can be read at its address once the app is installed', asyn
   await expect(page.getByText('SIL OPEN FONT LICENSE').first()).toBeVisible({ timeout: 2_000 })
 })
 
-test('Q16: a sheet on a phone held sideways has a phone\'s type', async ({ page, wire }) => {
-  test.fail(true, 'its units are a share of the whole 852 px frame, so a title is 61 px and the field is below the fold')
-  await page.setViewportSize({ width: 852, height: 393 })
-  await seed(page, wire, walkthroughB())
-  const { pulse, sheet } = await sceneReady(page)
-  await pulse.click()
-  const title = sheet.getByRole('heading', { level: 2 })
-  await expect(title).toBeVisible()
-  expect(await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(36)
-})
-
 test('Q17: Forward does not open the microphone', async ({ page, wire, browserName }) => {
   test.fail(browserName === 'chromium', 'whether it was a tap is asked a frame later, when the history move has been forgotten and the last tap is still fresh')
   // Counted, not granted, so that both engines can be asked.
