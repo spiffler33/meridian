@@ -9,7 +9,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 
 import { DirectionView } from './DirectionView';
 import { SEEDS } from './direction/dev/seeds';
@@ -146,7 +146,10 @@ describe('reading', () => {
     await turn();
 
     expect(screen.queryByRole('heading', { level: 1, name: 'Time together' })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Back to training' })).toBeInTheDocument();
+    // What begins that Tuesday is in force instead.
+    const thisWeek = within(screen.getByRole('region', { name: 'This week' }));
+    expect(thisWeek.getByText('Back to training')).toBeInTheDocument();
+    expect(thisWeek.queryByText('Break with guests')).toBeNull();
   });
 });
 

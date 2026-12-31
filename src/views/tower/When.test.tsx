@@ -32,6 +32,7 @@ import { commitmentWords, committing, towerRef } from './commitment';
 
 /** Tuesday 12 January 2027, 14:15 in Singapore. */
 const TUESDAY = Date.parse('2027-01-12T06:15:00.000Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SGT = 'Asia/Singapore';
 
 describe('the words', () => {
@@ -105,7 +106,10 @@ describe('on the Tower', () => {
       .sort();
 
   it('asks on every active item, wherever it is on the page, and on nothing else', async () => {
-    for (const text of ['Kite permit form', 'Seed list', 'Lantern glue', 'Oar varnish', 'Bell rope']) {
+    // A day apart. Tower puts what has waited longest first, and between things
+    // written in one instant it has no order to give.
+    for (const [day, text] of ['Kite permit form', 'Seed list', 'Lantern glue', 'Oar varnish', 'Bell rope'].entries()) {
+      vi.setSystemTime(TUESDAY + day * DAY_MS);
       await createTowerItem({ text });
     }
     await createTowerItem({ text: 'Ferry timetable', status: 'waiting', waitingOn: 'the harbour' });
@@ -116,7 +120,7 @@ describe('on the Tower', () => {
 
     await screen.findByText('Kite permit form');
     // The hero and the two behind it; then the rest, once they are asked for.
-    expect(asked()).toHaveLength(3);
+    expect(asked()).toEqual(['when? Kite permit form', 'when? Lantern glue', 'when? Seed list']);
     fireEvent.click(screen.getByText('[+2 more]'));
     fireEvent.click(screen.getByRole('button', { name: /Follow Up/ }));
     fireEvent.click(screen.getByRole('button', { name: /Someday/ }));
