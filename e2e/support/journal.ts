@@ -252,8 +252,13 @@ export class FakeDevice {
   }
 
   /** `ref` is the linked record's own ref and becomes the entity id: `tower:<id>`, `pulse:<id>`. */
-  areaLink(at: number, ref: string, fields: Pick<AreaLinkRow, 'areas'> & Partial<Omit<AreaLinkRow, 'id'>>): this {
-    const row: Omit<AreaLinkRow, 'id'> = {
+  areaLink(
+    at: number,
+    ref: string,
+    fields: Pick<AreaLinkRow, 'areas'> & Partial<Omit<AreaLinkRow, 'id' | 'hasAreas'>>
+  ): this {
+    // `hasAreas` is derived by the app's reader and never stored, so it is not a field to write.
+    const row: Omit<AreaLinkRow, 'id' | 'hasAreas'> = {
       dueAt: null,
       estimateMin: null,
       pinned: false,
