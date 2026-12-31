@@ -7,7 +7,7 @@
 
 import type { Page } from '@playwright/test'
 
-import { walkthroughB } from './fixtures/scenarios'
+import { fresh, walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { deployBehind } from './support/origin'
@@ -179,4 +179,18 @@ test('Q16: on a phone held sideways a sheet is a phone wide, and so is its type'
     await page.keyboard.press('Escape')
     await expect(sheet).toHaveCount(0)
   }
+})
+
+test('Q18: a note given an area moves its light at once', async ({ page, wire }) => {
+  await seed(page, wire, fresh())
+  const { pulse, sheet, light } = await sceneReady(page)
+  // Any moment but the first instant of a minute.
+  await page.clock.runFor(3_000)
+  await pulse.click()
+  await sheet.getByRole('textbox', { name: 'The note' }).fill('Back on the water')
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await sheet.getByRole('button', { name: 'Self', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Undo Self' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(light('Self')).toHaveAccessibleName('Self, some evidence this week', { timeout: 3_000 })
 })

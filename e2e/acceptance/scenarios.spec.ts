@@ -87,8 +87,6 @@ test.describe('Returning', () => {
       await sheet.getByRole('button', { name: 'Build', exact: true }).click()
       await expect(sheet.getByRole('button', { name: 'Undo Build' })).toBeVisible()
       await sheet.getByRole('button', { name: 'Done', exact: true }).click()
-      // The light follows by the next minute. That it should not have to wait is Q18.
-      await page.clock.runFor(61_000)
       await expect(light('Build')).toHaveAccessibleName('Build, some evidence this week')
       expect(await read(page, 'Build')).toContain('Back on the water')
 
