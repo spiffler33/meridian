@@ -75,7 +75,9 @@ function fromContext(context: Context): ExplainedRef {
 }
 
 function fromGoal(moment: Moment, goal: Goal): ExplainedRef {
-  return { ref: goalRef(goal.id), label: goal.text.trim(), day: localDay(goal.provenance.atMs, moment.zone), kind: 'goal' };
+  const { atMs } = goal.provenance;
+  const day = Number.isFinite(atMs) ? localDay(atMs, moment.zone) : moment.today;
+  return { ref: goalRef(goal.id), label: goal.text.trim(), day, kind: 'goal' };
 }
 
 function spoken(label: string | undefined): string | undefined {

@@ -37,7 +37,7 @@ import { morningCoverage, standingStance } from './lights';
 import type { Moment } from './moment';
 import { labelOf } from './moment';
 import { inAreaOrder } from './normalise';
-import { estimateLabel, joinFacts, shorten, titleOf } from './text';
+import { joinFacts, shorten, titleOf } from './text';
 import { MINUTE_MS, clockLabel, instantAtMinute, windowCovers } from './time';
 import type { Area, Commitment, Direction, Goal } from './types';
 
@@ -94,15 +94,7 @@ function collidingCommitments(moment: Moment): Direction | null {
   const held = moment.contexts.find(holdsNow);
   const pair = collision(moment, item => comesThrough(moment, held, item));
   if (pair === null) return null;
-  const [a, b] = pair;
-  const together =
-    a.dueMs === b.dueMs && a.dueMs !== undefined
-      ? [
-          `${estimateLabel(a.estimateMin ?? 0)} and ${estimateLabel(b.estimateMin ?? 0)}`,
-          `Both due by ${clockLabel(a.dueMs, moment.zone)}`,
-        ]
-      : [demandLabel(moment, a), demandLabel(moment, b)];
-  return { ...choiceBetween(commitmentChoice(a), commitmentChoice(b)), detail: joinFacts(together) };
+  return { ...choiceBetween(commitmentChoice(pair[0]), commitmentChoice(pair[1])), detail: demandLabel(moment, pair) };
 }
 
 /**

@@ -403,6 +403,16 @@ describe('Scope', () => {
     expect(at([due('Field report', '17:00', 90), dayOnly]).kind).toBe('commitment');
   });
 
+  it('says which day when one of them is due tomorrow', () => {
+    const night = [due('Field report', '23:45', 60), commitment('Grant letter', { dueMs: sgt('2027-01-13 00:30'), estimateMin: 60 })];
+    const { kind, sky, projection } = at(night, '2027-01-12 23:00');
+    expect(kind).toBe('conflict');
+    expect(sky).toBe('Two things at once | 60 min by 23:45 · 60 min by 00:30 tomorrow');
+    expect(explain(input('2027-01-12 23:00', { commitments: night, calendar: calendar([gym]) }), projection).reason).toBe(
+      'Together they need 2 hours, with 1 hour 30 minutes left before 00:30 tomorrow.'
+    );
+  });
+
   it('counts the gym only when it sits before the later due', () => {
     const pair = [due('Field report', '18:00', 90), due('Grant letter', '18:00', 90)];
     expect(at(pair, '2027-01-12 14:15', []).kind).toBe('commitment');
@@ -778,6 +788,35 @@ describe('Undo', () => {
       see(input('2027-01-12 14:15', { profile: profile({ goals }), commitments: [done], lastCommand, calendar: calendar() })).sky;
     expect(seen(null)).toBe('Unhurried walk');
     expect(seen(command)).toBe('Open | Seed list done');
+  });
+});
+
+describe('A record that cannot be read', () => {
+  it('is left out, and never stops the lake from being drawn', () => {
+    const bad = Number.NaN;
+    const now = input('2027-01-12 14:15', {
+      profile: profile({
+        preferences: preferences({ timeZone: 'Nowhere/Lakeside', openContextFadeDays: bad, workMorning: { ...workMorning, window: { startMin: bad, endMin: bad } } }),
+        goals: [goal('Unhurried walk', 'health', { provenance: { source: 'import', atMs: bad }, window: { startMin: bad, endMin: 900 } }), goal('Read something', 'self', { provenance: { source: 'import', atMs: bad } })],
+        contexts: [
+          context('No start', '2027-01-01', null, { startMs: bad }),
+          context('No end', '2027-01-01', '2027-01-31', { endMs: bad }),
+          context('No word when', '2027-01-10', null, { affirmedAtMs: bad, effect: 'ease', areas: ['work'] }),
+          context('', '2027-01-10', '2027-01-20', { effect: 'emphasise' }),
+        ],
+      }),
+      evidence: [fact('a', 'no time', ['self'])],
+      commitments: [commitment('Seed list', { dueMs: bad, dueDay: 'someday', estimateMin: bad, status: 'done', doneAtMs: bad })],
+      calendar: calendar([event('Gym', 'no time', 'no time')]),
+      lastCommand: { id: 'c', kind: 'complete', ref: 'tower:seed-list', title: 'Seed list', areas: [], atMs: bad, prior: { status: 'open', rev: 'r0' }, revAfter: 'r1' },
+    });
+    const { sky, projection, states } = see(now);
+    expect(sky).toBe('Read something');
+    expect(states).toEqual(QUIET);
+    expect(projection.influences).toEqual(['no-word-when', '']);
+    expect(Number.isFinite(projection.reevaluateAtMs)).toBe(true);
+    expect(explain(now, projection).refs).toEqual([{ ref: 'goal:read-something', label: 'Read something', day: '2027-01-12', kind: 'goal' }]);
+    for (const area of AREAS) expect(lightDetail(now, area).week).toHaveLength(7);
   });
 });
 

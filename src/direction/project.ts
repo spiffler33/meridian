@@ -6,11 +6,11 @@
  * and at `reevaluateAtMs`, whichever comes first.
  */
 
+import { openContextLastDay } from './contexts';
 import { lightsOf } from './lights';
 import { readMoment } from './moment';
 import type { Moment } from './moment';
 import { chooseDirection } from './select';
-import { openContextLastDay } from './contexts';
 import { MINUTE_MS, addDays, instantAtMinute, localDay, startOfDayMs } from './time';
 import type { DayWindow, LastCommand, NowProjection, ProjectionInput } from './types';
 
@@ -41,7 +41,7 @@ export function project(input: ProjectionInput): NowProjection {
  * tab — the current truth stands and no undo is offered over it.
  */
 function undoable(moment: Moment, command: LastCommand | null): LastCommand | null {
-  if (command === null || localDay(command.atMs, moment.zone) !== moment.today) return null;
+  if (command === null || !Number.isFinite(command.atMs) || localDay(command.atMs, moment.zone) !== moment.today) return null;
   const source = moment.commitments.find(item => item.ref === command.ref);
   return source !== undefined && source.rev === command.revAfter ? command : null;
 }

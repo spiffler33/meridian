@@ -180,19 +180,34 @@ export function dueLabel(moment: Moment, item: Commitment): string | undefined {
   }
 
   const day = localDay(item.dueMs, zone);
-  const time = clockLabel(item.dueMs, zone);
   // A time that has gone by on another day is only a date by now.
   if (past && day !== today) return `${item.isEvent ? 'Was' : 'Was due'} ${dayWords(day, today)}`;
-  const at = day === today ? time : `${time} ${dayWords(day, today)}`;
+  const at = timeWords(moment, item.dueMs);
   if (item.isEvent) return past ? `Was at ${at}` : `At ${at}`;
   return past ? `Was due at ${at}` : `Due by ${at}`;
 }
 
-/** One side of a conflict: `90 min by 17:00`. */
-export function demandLabel(moment: Moment, item: Commitment): string {
-  const estimate = estimateLabel(item.estimateMin ?? 0);
-  const due = midSentence(dueLabel(moment, item) ?? '');
-  return isPast(moment, item) ? `${estimate}, ${due}` : `${estimate} ${due.slice('due '.length)}`;
+/** A clock time, with its day when that is not today: `17:00`, `09:00 tomorrow`. */
+export function timeWords(moment: Moment, instantMs: number): string {
+  const day = localDay(instantMs, moment.zone);
+  const time = clockLabel(instantMs, moment.zone);
+  return day === moment.today ? time : `${time} ${dayWords(day, moment.today)}`;
+}
+
+/** What two commitments ask of the same time: `90 min and 60 min · Both due by 17:00`. */
+export function demandLabel(moment: Moment, pair: readonly [Commitment, Commitment]): string | undefined {
+  const [a, b] = pair;
+  const estimate = (item: Commitment) => estimateLabel(item.estimateMin ?? 0);
+  if (a.dueMs !== undefined && a.dueMs === b.dueMs) {
+    return joinFacts([`${estimate(a)} and ${estimate(b)}`, `Both due by ${timeWords(moment, a.dueMs)}`]);
+  }
+  return joinFacts(
+    pair.map(item =>
+      isPast(moment, item)
+        ? `${estimate(item)}, ${midSentence(dueLabel(moment, item) ?? '')}`
+        : `${estimate(item)} by ${timeWords(moment, item.dueMs ?? moment.nowMs)}`
+    )
+  );
 }
 
 function dayWords(day: string, today: string): string {

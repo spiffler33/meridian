@@ -35,6 +35,15 @@ export function usableZone(zone: string): string {
   }
 }
 
+/**
+ * Newest first, for two recorded instants. One that cannot be read counts as
+ * the oldest there is: a comparison that answers NaN is no order at all, and
+ * would leave the result to how the list happened to arrive.
+ */
+export function newestFirst(aMs: number, bMs: number): number {
+  return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+}
+
 // ============================================================================
 // Days
 // ============================================================================
@@ -138,6 +147,7 @@ export function minuteLabel(minute: number): string {
  * clock jumped past it; where it happens twice, the first.
  */
 export function instantAtMinute(day: string, minute: number, zone: string): number {
+  if (!Number.isFinite(minute)) return NaN;
   if (minute >= MINUTES_PER_DAY) return startOfDayMs(addDays(day, 1), zone);
   const guess = startOfDayMs(day, zone) + minute * MINUTE_MS;
   const off = minute - minuteOfDay(guess, zone);

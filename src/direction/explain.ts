@@ -7,7 +7,7 @@
  * between two of them.
  */
 
-import { dueLabel, fitOf, isDue, isPast, needMs } from './commitments';
+import { dueLabel, fitOf, isDue, isPast, needMs, timeWords } from './commitments';
 import { contextRef, openContextLastDay, throughDay } from './contexts';
 import { goalRef } from './goals';
 import { calendarNote, roomMs } from './horizon';
@@ -144,7 +144,7 @@ function conflictReason(moment: Moment, direction: Direction): string {
     const room = Math.floor(roomMs(moment.nowMs, later, moment.horizon.taken) / MINUTE_MS);
     // Without a calendar to go by, what is left is a ceiling and is called one.
     const left = `${moment.horizon.reliable ? '' : 'at most '}${spokenMinutes(room)}`;
-    return `Together they need ${spokenMinutes(need / MINUTE_MS)}, with ${left} left before ${clockLabel(later, moment.zone)}.`;
+    return `Together they need ${spokenMinutes(need / MINUTE_MS)}, with ${left} left before ${timeWords(moment, later)}.`;
   }
   if (items.length === 1 && contexts.length === 1) {
     const due = midSentence(dueLabel(moment, items[0]) ?? '');

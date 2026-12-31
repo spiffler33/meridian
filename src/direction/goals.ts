@@ -9,6 +9,7 @@
 
 import { compareCodeUnits } from '../lib/order';
 import type { DatedFact, Moment } from './moment';
+import { newestFirst } from './time';
 import type { Evidence, EvidenceKind, Goal } from './types';
 
 export function goalRef(id: string): string {
@@ -72,6 +73,5 @@ export function cadenceMetBy(moment: Moment, goal: Goal): DatedFact[] | null {
 
 /** Most recently affirmed first, then by id: the order goals are considered in when nothing else separates them. */
 export function compareGoals(a: Goal, b: Goal): number {
-  if (a.provenance.atMs !== b.provenance.atMs) return b.provenance.atMs - a.provenance.atMs;
-  return compareCodeUnits(a.id, b.id);
+  return newestFirst(a.provenance.atMs, b.provenance.atMs) || compareCodeUnits(a.id, b.id);
 }
