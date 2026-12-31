@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { addDaysTo, daysBetween, endMinutesOfTime, isDay, minutesOfTime, timeOfMinutes, weekdayOf } from './days';
+import { daysBetween, endMinutesOfTime, isDay, minutesOfTime, timeOfMinutes } from './days';
 import {
   countWords,
   dateWords,
@@ -42,15 +42,6 @@ describe('days', () => {
     // Both sides of a night with 23 hours in it, and one with 25, in Europe.
     expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2);
     expect(daysBetween('2027-10-30', '2027-11-01')).toBe(2);
-    expect(addDaysTo('2026-12-31', 1)).toBe('2027-01-01');
-    expect(addDaysTo('2027-03-01', -1)).toBe('2027-02-28');
-  });
-
-  it('names weekdays by the ISO week', () => {
-    expect(weekdayOf('2027-01-04')).toBe(1);
-    expect(weekdayOf('2027-01-01')).toBe(5);
-    expect(weekdayOf('2027-01-03')).toBe(7);
-    expect(weekdayOf('1969-12-31')).toBe(3);
   });
 });
 

@@ -59,7 +59,8 @@ describe('the list', () => {
     expect(row('Lantern release')).toHaveTextContent('Leaning toward Build');
     expect(row('Evening study')).toHaveTextContent('From 20 December, open-ended');
     expect(row('Evening study')).toHaveTextContent('Leaning toward Self 19:00 to 21:00 on weekdays');
-    expect(row('Evening study')).toHaveTextContent('Still true as of 30 December');
+    // Seven days on from the 30th, when it was last said to be true.
+    expect(row('Evening study')).toHaveTextContent('Fades after 6 January');
   });
 
   it('separates what is coming, and what ended lately, from what is in force', async () => {
@@ -142,7 +143,7 @@ describe('adding one', () => {
     expect(context.endMs).toBeUndefined();
     expect(row('Slow mornings')).toHaveTextContent('From 12 January, open-ended');
     expect(row('Slow mornings')).toHaveTextContent('Going easy on everything');
-    expect(row('Slow mornings')).toHaveTextContent('Still true as of today');
+    expect(row('Slow mornings')).toHaveTextContent('Fades after 22 January');
   });
 
   it('collects the rest of it behind More', async () => {
@@ -221,6 +222,15 @@ describe('adding one', () => {
       'The end has to be after the start, on the same day.'
     );
     expect(gateway.fake.writes()).toEqual([]);
+  });
+
+  it('holds a name to the length a settings file will read back', async () => {
+    await showDirection(SEEDS.empty);
+    await tap(button('Add a context'));
+    await tap(button('More'));
+
+    expect(screen.getByLabelText('Name')).toHaveAttribute('maxlength', '60');
+    expect(screen.getByLabelText('Shown in the sky as')).toHaveAttribute('maxlength', '60');
   });
 
   it('keeps every field as it was typed when the write is refused', async () => {
@@ -332,7 +342,8 @@ describe('changing one', () => {
     expect((await now()).profile.contexts.find(context => context.id === 'c-study')?.affirmedAtMs).toBe(
       SEEDS.break.nowMs
     );
-    expect(row('Evening study')).toHaveTextContent('Still true as of today');
+    expect(row('Evening study')).toHaveTextContent('Fades after 8 January');
+    expect(within(row('Evening study')).getByRole('status')).toHaveTextContent('Noted: still true today.');
     // A dated one has its own end and needs no such thing.
     expect(within(row('Break with guests')).queryByRole('button', { name: /^Still true/ })).toBeNull();
   });
@@ -344,20 +355,33 @@ describe('changing one', () => {
     // A Friday evening, when it would otherwise be what the moment is about.
     seed.nowMs = Date.parse('2027-01-01T19:30:00+08:00');
     const { now } = await showDirection(seed);
-    expect(row('Evening study')).toHaveTextContent('Faded, last true as of 20 December');
+    expect(row('Evening study')).toHaveTextContent('Faded after 27 December');
     expect((await now()).influences.map(influence => influence.label)).not.toContain('Evening study');
 
     await tap(button('Still true: Evening study'));
 
-    expect(row('Evening study')).toHaveTextContent('Still true as of today');
+    expect(row('Evening study')).toHaveTextContent('Fades after 8 January');
     expect((await now()).influences.map(influence => influence.label)).toContain('Evening study');
+  });
+
+  it('gives an open-ended one its last day whole, and says faded only from the next', async () => {
+    const seed = structuredClone(SEEDS.break);
+    seed.nowMs = Date.parse('2027-01-06T10:00:00+08:00');
+    const { unmount } = await showDirection(seed);
+    // In the morning, outside its hours, it influences nothing and has still not faded.
+    expect(row('Evening study')).toHaveTextContent('Fades after 6 January');
+    unmount();
+
+    seed.nowMs = Date.parse('2027-01-07T10:00:00+08:00');
+    await showDirection(seed);
+    expect(row('Evening study')).toHaveTextContent('Faded after 6 January');
   });
 
   it('does not ask whether something that has not begun is still true', async () => {
     await showDirection(SEEDS.break);
 
     expect(row('Back to training')).toHaveTextContent('From 5 January, open-ended');
-    expect(row('Back to training')).not.toHaveTextContent('true as of');
+    expect(row('Back to training')).not.toHaveTextContent('Fades');
     expect(screen.queryByRole('button', { name: 'Still true: Back to training' })).toBeNull();
   });
 
@@ -405,7 +429,7 @@ describe('how long an open-ended one lasts', () => {
     fill(screen.getByLabelText('Days until it fades'), '0');
     await tap(button('Save'));
     expect(screen.getByLabelText('Days until it fades')).toHaveAccessibleDescription(
-      'A whole number of days, 1 or more.'
+      'A whole number of days, 1 to 366.'
     );
     fill(screen.getByLabelText('Days until it fades'), '1');
     await tap(button('Save'));

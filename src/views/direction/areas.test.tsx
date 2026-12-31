@@ -222,9 +222,21 @@ describe('what enough means', () => {
     await tap(screen.getByLabelText('Put a number on it'));
     fill(screen.getByLabelText('At least, how many times'), 'three');
     await tap(button('Save'));
-    expect(screen.getByLabelText('At least, how many times')).toHaveAccessibleDescription('A whole number, 1 or more.');
+    expect(screen.getByLabelText('At least, how many times')).toHaveAccessibleDescription('A whole number, 1 to 1000.');
     expect(screen.getByLabelText('At least, how many times')).toHaveFocus();
+    // One more than any reader of the record would give back.
+    fill(screen.getByLabelText('At least, how many times'), '1001');
+    await tap(button('Save'));
     expect(gateway.fake.writes()).toEqual([]);
+  });
+
+  it('still shows one a settings file paused', async () => {
+    const seed = structuredClone(SEEDS.populated);
+    seed.goals[0].active = false;
+    await showDirection(seed);
+    await openArea('Health');
+
+    expect(goalRow('Move enough to sleep well')).toHaveTextContent('Paused · protected · at least 3 times a week');
   });
 
   it('edits one in place, and a number changes sides with its kind', async () => {

@@ -9,10 +9,11 @@
  * reach, as something remaining, or as a count so far.
  */
 
+import { isoWeekday } from '../../direction';
 import type { Area, Context, DayWindow, Goal, Provenance } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import type { InboundVerdict, ShareOutcome } from './gateway';
-import { MINUTES_IN_DAY, daysBetween, formatDay, isDay, timeOfMinutes, weekdayOf } from './days';
+import { MINUTES_IN_DAY, daysBetween, formatDay, isDay, timeOfMinutes } from './days';
 
 // ============================================================================
 // Small joins
@@ -70,7 +71,7 @@ export function nearDayWords(day: string, today: string): string {
   if (away === 0) return 'today';
   if (away === 1) return 'tomorrow';
   if (away === -1) return 'yesterday';
-  if (away > 1 && away < 7) return WEEKDAYS[weekdayOf(day) - 1];
+  if (away > 1 && away < 7) return WEEKDAYS[isoWeekday(day) - 1];
   return dateWords(day, today);
 }
 

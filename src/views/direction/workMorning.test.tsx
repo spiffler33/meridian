@@ -129,6 +129,7 @@ describe('covering a morning', () => {
     expect(section().getByRole('status')).toHaveTextContent('The whole morning is covered');
     // Nothing is left to tap but the way back: this is not a list to finish.
     expect(buttons()).toEqual(['Undo', 'Turn off', 'Edit']);
+    expect(section().queryByText('Tap what is covered')).toBeNull();
 
     await tap(button('Undo The whole morning is covered'));
     expect((await now()).morning).toEqual({ inWindow: true, covered: [], reports: [] });

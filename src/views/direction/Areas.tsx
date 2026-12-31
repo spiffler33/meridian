@@ -14,7 +14,7 @@ import type { Area, Goal } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import { GoalEditor } from './GoalEditor';
 import { Keeping } from './Keeping';
-import { Dot, Editor, Field, Outcome, Problem, Remove, Section } from './parts';
+import { Dot, Editor, Field, MAX_SENTENCE, Outcome, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
 import { KIND_WORDS, areaLabel, countWords, sentence, windowWords } from './words';
 
@@ -36,6 +36,8 @@ function GoalRow({ goal }: { goal: Goal }) {
   }
 
   const facts = [
+    // Only a settings file pauses one. It is still the owner's, so it is still shown.
+    goal.active ? null : 'paused',
     KIND_WORDS[goal.kind],
     countWords(goal),
     goal.window ? windowWords(goal.window) : null,
@@ -67,7 +69,7 @@ function GoalRow({ goal }: { goal: Goal }) {
 function Enough({ area }: { area: Area }) {
   const { snapshot } = useDirection();
   const { open, show, hide, opener } = useInlineEditor();
-  const goals = snapshot.profile.goals.filter(goal => goal.area === area && goal.active);
+  const goals = snapshot.profile.goals.filter(goal => goal.area === area);
 
   return (
     <>
@@ -175,6 +177,7 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
               className="lk-field"
               rows={2}
               autoFocus
+              maxLength={MAX_SENTENCE}
               value={note}
               onChange={event => setNote(event.target.value)}
             />
