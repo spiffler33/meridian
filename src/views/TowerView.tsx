@@ -23,6 +23,8 @@ import { getToday } from '../utils/dates';
 import { dueLabel, getAge, sortByUrgency } from '../utils/tower';
 import type { CalendarMirror } from '../lib/calendar';
 import type { TowerItem } from '../types';
+import { CommitSheet } from './tower/CommitSheet';
+import { When, useCommitmentWords } from './tower/When';
 
 export default function TowerView({ mirror }: { mirror: CalendarMirror | null }) {
   const {
@@ -39,6 +41,7 @@ export default function TowerView({ mirror }: { mirror: CalendarMirror | null })
   const [timerItemId, setTimerItemId] = useState<string | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const [showOverflow, setShowOverflow] = useState(false);
+  const whenOf = useCommitmentWords();
 
   // Group and sort items by status with smart prioritization
   const activeItems = sortByUrgency(state.tower.filter(i => i.status === 'active'));
@@ -152,6 +155,7 @@ export default function TowerView({ mirror }: { mirror: CalendarMirror | null })
             onStartTimer={() => handleStartTimer(nowItem.id)}
             isTimerRunning={timerItemId === nowItem.id}
             onEdit={(text) => handleEdit(nowItem.id, text)}
+            when={whenOf(nowItem)}
           />
         ) : (
           // A sentence, in the app's own register. An absence is a fact about
@@ -166,6 +170,7 @@ export default function TowerView({ mirror }: { mirror: CalendarMirror | null })
           <QueueList
             items={queueItems}
             onComplete={completeTowerItemById}
+            whenOf={whenOf}
           />
         </section>
       )}
@@ -184,6 +189,7 @@ export default function TowerView({ mirror }: { mirror: CalendarMirror | null })
               <QueueList
                 items={overflowItems}
                 onComplete={completeTowerItemById}
+                whenOf={whenOf}
               />
             </div>
           )}
@@ -261,6 +267,9 @@ export default function TowerView({ mirror }: { mirror: CalendarMirror | null })
           onStop={handleTimerStop}
         />
       )}
+
+      {/* When something is due, how long it takes and what it is for. */}
+      <CommitSheet />
     </div>
   );
 }
@@ -283,7 +292,7 @@ interface NowItemProps {
  * the section it sits in is already labelled, and a bordered card inside a
  * labelled section is the second frame saying the first frame's sentence.
  */
-function NowItem({ item, onComplete, onHold, onSomeday, onStartTimer, isTimerRunning, onEdit }: NowItemProps & { onEdit: (text: string) => void }) {
+function NowItem({ item, onComplete, onHold, onSomeday, onStartTimer, isTimerRunning, onEdit, when }: NowItemProps & { onEdit: (text: string) => void; when: string }) {
   const [showHoldInput, setShowHoldInput] = useState(false);
   const [waitingOnText, setWaitingOnText] = useState('');
   const [isEditing, setIsEditing] = useState(false);
@@ -342,6 +351,8 @@ function NowItem({ item, onComplete, onHold, onSomeday, onStartTimer, isTimerRun
             {item.expectsBy && `${dueLabel(item.expectsBy, item.isEvent)} · `}
             {age && `added ${age}`}
             {item.effort && ` · ${item.effort}`}
+            {' · '}
+            <When item={item} words={when} />
           </p>
         </div>
       </div>
@@ -408,9 +419,10 @@ function NowItem({ item, onComplete, onHold, onSomeday, onStartTimer, isTimerRun
 interface QueueListProps {
   items: TowerItem[];
   onComplete: (id: string) => void;
+  whenOf: (item: TowerItem) => string;
 }
 
-function QueueList({ items, onComplete }: QueueListProps) {
+function QueueList({ items, onComplete, whenOf }: QueueListProps) {
   return (
     <ul className="space-y-2 border-l border-border pl-4 ml-2">
       {items.map((item) => (
@@ -430,6 +442,10 @@ function QueueList({ items, onComplete }: QueueListProps) {
               <span className="text-xs text-text-muted">· {dueLabel(item.expectsBy, item.isEvent)}</span>
             )}
           </div>
+          {/* Under the words, as on the item above: beside them it squeezed them. */}
+          <p className="ml-7 text-xs text-text-muted">
+            <When item={item} words={whenOf(item)} />
+          </p>
         </li>
       ))}
     </ul>

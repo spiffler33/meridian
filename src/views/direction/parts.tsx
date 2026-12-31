@@ -244,16 +244,16 @@ export function PillGroup({ legend, hint, children }: PillGroupProps) {
 export function AreaPills({
   legend,
   hint,
+  labels,
   value,
   onChange,
 }: {
   legend: string;
   hint?: React.ReactNode;
+  labels: Readonly<Record<Area, string>>;
   value: readonly Area[];
   onChange: (areas: Area[]) => void;
 }) {
-  const { snapshot } = useDirection();
-  const { labels } = snapshot.profile.preferences;
   return (
     <PillGroup legend={legend} hint={hint}>
       {AREAS.map(area => (
