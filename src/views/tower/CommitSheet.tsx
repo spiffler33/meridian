@@ -103,21 +103,30 @@ function CommitForm({ held, onClose }: { held: Held; onClose: () => void }) {
     onClose();
   };
 
-  const changedAreas: AreaLinkPatch = sameAreas(areas, wasAreas) ? {} : { areas };
+  /** What was changed besides the due time. It is kept whichever button ends the form. */
+  const others = (): AreaLinkPatch => ({
+    ...(sameAreas(areas, wasAreas) ? {} : { areas }),
+    ...(minutes.trim() === wasMinutes ? {} : { estimateMin: amount }),
+  });
+
+  /** The due time and nothing else: how long it takes is still true without one. */
+  const removeDue = () => {
+    if (minutesError !== null) setAttempt(attempt + 1);
+    else void write({ ...others(), dueAtMs: null });
+  };
 
   const save = () => {
     if (dayError !== null || timeError !== null || minutesError !== null) {
       setAttempt(attempt + 1);
       return;
     }
-    const patch: AreaLinkPatch = { ...changedAreas };
+    const patch = others();
     // Compared as they read on the form, not as instants: a due time recorded
     // to the second by something else is not changed by being looked at.
     if (day !== wasDay || time !== wasTime) {
       const on = day === '' ? localDay(Date.now(), timeZone) : day;
       patch.dueAtMs = clock === null ? null : instantAtMinute(on, clock, timeZone);
     }
-    if (minutes.trim() !== wasMinutes) patch.estimateMin = amount;
     void write(patch);
   };
 
@@ -158,11 +167,7 @@ function CommitForm({ held, onClose }: { held: Held; onClose: () => void }) {
             {timeZone === deviceTimeZone() ? null : ` These are ${timeZone} times.`}
           </p>
           {dueMs === null ? null : (
-            <button
-              type="button"
-              className="lk-link lkd-add"
-              onClick={() => void write({ ...changedAreas, dueAtMs: null, estimateMin: null })}
-            >
+            <button type="button" className="lk-link lkd-add" onClick={removeDue}>
               Remove the due time
             </button>
           )}
