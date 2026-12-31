@@ -166,7 +166,7 @@ for (const screen of SCREENS) {
       await shoot(page, `${size}-direction-${browserName}`)
       expect.soft(await audit(page, main), 'closed').toEqual(CLEAN)
       const health = await open('Health')
-      await health.getByRole('button', { name: 'Add', exact: true }).click()
+      await health.getByRole('button', { name: 'Add to Health' }).click()
       await health.getByRole('button', { name: 'With a note' }).click()
       await shoot(page, `${size}-direction-open-${browserName}`)
       expect.soft(await audit(page, main), 'an area open').toEqual(CLEAN)
