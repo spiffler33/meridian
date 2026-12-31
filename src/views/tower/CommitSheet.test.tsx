@@ -232,14 +232,35 @@ describe('changing one', () => {
     expect((await getAreaLink(towerRef(id)))?.dueAt).toBe('2027-01-12T09:00:30.000Z');
   });
 
-  it('removes the due time and its minutes in one write, and keeps the areas', async () => {
+  it('removes the due time and only that: the minutes and the areas stay', async () => {
     const id = await recorded();
     await open(id);
     press('Remove the due time');
     await sheetGone();
 
-    expect((await links()).at(-1)).toEqual({ dueAt: null, estimateMin: null });
-    expect(await getAreaLink(towerRef(id))).toMatchObject({ areas: ['work', 'build'], dueAt: null, estimateMin: null });
+    expect((await links()).at(-1)).toEqual({ dueAt: null });
+    expect(await getAreaLink(towerRef(id))).toMatchObject({ areas: ['work', 'build'], dueAt: null, estimateMin: 20 });
+  });
+
+  it('keeps minutes that were being changed when the due time was removed', async () => {
+    const id = await recorded();
+    await open(id);
+    fill(field('Takes, in minutes'), '35');
+    press('Remove the due time');
+    await sheetGone();
+
+    expect((await links()).at(-1)).toEqual({ dueAt: null, estimateMin: 35 });
+  });
+
+  it('does not remove it over minutes that cannot be kept', async () => {
+    const id = await recorded();
+    await open(id);
+    const before = await links();
+    fill(field('Takes, in minutes'), 'soon');
+    press('Remove the due time');
+
+    expect(field('Takes, in minutes')).toHaveFocus();
+    expect(await links()).toEqual(before);
   });
 
   it('offers to remove one only when there is one', async () => {
