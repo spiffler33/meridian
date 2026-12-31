@@ -77,8 +77,14 @@
   margin: 10px 0 8px;
 }
 
-.lkd-reason {
-  margin-top: 8px;
+/* A sentence of one or two lines, and never one word left over on the second. */
+.lkd-first .lk-text {
+  text-wrap: balance;
+}
+
+/* The answer, and then what else is in force. */
+.lkd-first .lk-text + .lkd-list {
+  margin-top: 6px;
 }
 
 .lkd-section {

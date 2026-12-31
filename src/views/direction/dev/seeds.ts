@@ -6,7 +6,7 @@
  * the app ships.
  */
 
-import type { WorkMorning } from '../../../direction/types';
+import type { Commitment, WorkMorning } from '../../../direction/types';
 import type { FakeSeed } from '../fakeGateway';
 import { seedContext, seedGoal } from '../fakeGateway';
 
@@ -58,6 +58,19 @@ const GOALS: FakeSeed['goals'] = [
   }),
 ];
 
+/** Due at five, twenty minutes of it, both written down. */
+export const SIGN_OFF: Commitment = {
+  ref: 'tower:fictional',
+  title: 'Project sign-off',
+  areas: ['work'],
+  status: 'open',
+  dueMs: at('2027-01-12T17:00:00'),
+  estimateMin: 20,
+  pinned: false,
+  isEvent: false,
+  rev: 'r1',
+};
+
 const BREAK = seedContext({
   id: 'c-break',
   label: 'Break with guests',
@@ -107,11 +120,7 @@ export const SEEDS = {
     labels: { build: 'Making' },
     workMorning: LANTERN_MORNING,
     goals: GOALS,
-    heading: {
-      title: 'Project sign-off',
-      detail: '20 min · Due by 17:00',
-      reason: 'You recorded it on Monday, with a due time and an estimate.',
-    },
+    commitments: [SIGN_OFF],
     lights: { health: 'some', work: 'enough', family: 'some', build: 'attention' },
     contexts: [
       seedContext({
@@ -160,18 +169,13 @@ export const SEEDS = {
     ],
   },
 
-  /** Inside the work-morning window, with one part already covered. */
+  /** Inside the work-morning window, with nothing said about it yet. */
   morning: {
     nowMs: at('2027-01-12T10:20:00'),
     timeZone: ZONE,
     workMorning: LANTERN_MORNING,
     goals: GOALS,
     lights: { work: 'some' },
-    heading: {
-      title: 'A working morning',
-      detail: 'Until 12:30.',
-      reason: 'Your work-morning lens is on for weekdays.',
-    },
   },
 } satisfies Record<string, FakeSeed>;
 
