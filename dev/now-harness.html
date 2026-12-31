@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="lakeside" data-surface="now">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Development only. Mounts the Now scene with fictional fixtures so it can
+      be looked at, measured and photographed without the app around it.
+
+        npx vite --port 5201
+        http://127.0.0.1:5201/dev/now-harness.html?scenario=reference
+
+      Nothing links here, index.html does not know it exists, and a production
+      build only builds index.html.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Now harness (development)</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/now/dev/harness.tsx"></script>
+  </body>
+</html>
