@@ -21,7 +21,7 @@ vi.mock('../services/coder', async (importOriginal) => {
   return { ...actual, codePulse: codePulseMock };
 });
 
-const device = vi.hoisted(() => ({ full: false, unreadable: false, refusesNotes: false }));
+const device = vi.hoisted(() => ({ full: false, unreadable: false, refusesNotes: false, refusesDrafts: false }));
 vi.mock('../lib/db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/db')>();
   return {
@@ -34,6 +34,10 @@ vi.mock('../lib/db', async (importOriginal) => {
       if (device.full) throw new actual.DbError('transaction', 'QuotaExceededError: the device is full');
       return actual.appendPendingAudio(...args);
     },
+    updatePendingCapture: async (...args: Parameters<typeof actual.updatePendingCapture>) => {
+      if (device.refusesDrafts) throw new actual.DbError('transaction', 'QuotaExceededError: the device is full');
+      return actual.updatePendingCapture(...args);
+    },
     listPendingCaptures: async () => {
       if (device.unreadable) throw new actual.DbError('open', 'another tab is in the way');
       return actual.listPendingCaptures();
@@ -41,13 +45,21 @@ vi.mock('../lib/db', async (importOriginal) => {
   };
 });
 
-import { appendPendingAudio, closeDb, getPendingAudio, listPendingCaptures, peekOutbox, putPendingCapture } from '../lib/db';
+import {
+  appendPendingAudio,
+  closeDb,
+  getPendingAudio,
+  listPendingCaptures,
+  openDb,
+  peekOutbox,
+  putPendingCapture,
+} from '../lib/db';
 import { newId, resetSession } from '../lib/entities';
 import { createPulse, getPulses } from '../services/data';
 import type { PulseSheetProps } from './contract';
 import { FakeMediaRecorder, FakeRecogniser, installMicrophone, installRecogniser, setVisible } from './fakes';
 import type { Microphone, MicrophoneOptions } from './fakes';
-import { MAX_KEPT_RECORDINGS } from './pending';
+import { MAX_KEPT_RECORDINGS } from './limits';
 import { PulseSheet } from './PulseSheet';
 import { chooseProvider } from './settings';
 import { browserSpeech } from './transcription';
@@ -80,6 +92,7 @@ beforeEach(() => {
   device.full = false;
   device.unreadable = false;
   device.refusesNotes = false;
+  device.refusesDrafts = false;
   install();
 });
 
@@ -245,6 +258,39 @@ describe('one tap starts and one tap stops', () => {
     });
   });
 
+  it('leaves no sound anywhere on the device but the one store it belongs in', async () => {
+    await recorded();
+    const everywhereElse = async () => {
+      const db = await openDb();
+      const names = Array.from(db.objectStoreNames).filter((name) => name !== 'pendingAudio');
+      const tx = db.transaction(names, 'readonly');
+      const found = await Promise.all(
+        names.map(
+          (name) =>
+            new Promise<[string, unknown[]]>((resolve, reject) => {
+              const request = tx.objectStore(name).getAll();
+              request.onsuccess = () => resolve([name, request.result as unknown[]]);
+              request.onerror = () => reject(request.error);
+            })
+        )
+      );
+      return found;
+    };
+    const holdsBytes = (value: unknown): boolean => {
+      if (value instanceof ArrayBuffer || ArrayBuffer.isView(value) || value instanceof Blob) return true;
+      return typeof value === 'object' && value !== null && Object.values(value).some(holdsBytes);
+    };
+
+    // While it is waiting, and again once it has become a note.
+    for (const [name, rows] of await everywhereElse()) expect([name, rows.some(holdsBytes)]).toEqual([name, false]);
+    typeNote('the ferry left early');
+    fireEvent.click(button('Save'));
+    await title('Saved');
+    const after = await everywhereElse();
+    expect(after.map(([name]) => name).sort()).toEqual(['contentCache', 'journalCache', 'meta', 'outbox', 'state']);
+    for (const [name, rows] of after) expect([name, rows.some(holdsBytes)]).toEqual([name, false]);
+  });
+
   it('keeps the sound when the save fails, and the same note when it is tried again', async () => {
     await recorded();
     const [{ id }] = await listPendingCaptures();
@@ -340,6 +386,8 @@ describe('a microphone that will not start is one plain line and an open field',
     mount().tap();
     expect(await screen.findByText(/^This browser cannot record/)).toBeInTheDocument();
     expect(microphone.asked()).toBe(0);
+    // And it is not offered again a line below having said so.
+    expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
     await typeAndSave();
   });
 
@@ -457,6 +505,31 @@ describe('a recording that is cut off is kept, and says why', () => {
     fireEvent.click(button('Save'));
     await title('Saved');
     expect(await getPulses()).toHaveLength(1);
+  });
+});
+
+describe('the page behind it', () => {
+  it('does not hear a key pressed over the sheet, except the one that closes it', async () => {
+    // Where the shell listens for its single-letter shortcuts.
+    const shell = vi.fn();
+    window.addEventListener('keydown', shell);
+    try {
+      const view = await record();
+      fireEvent.keyDown(button('Stop recording'), { key: 'p' });
+      fireEvent.keyDown(document.body, { key: '0' });
+      expect(shell).not.toHaveBeenCalled();
+      expect(microphone.released()).toBe(false);
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(shell).toHaveBeenCalledTimes(1);
+
+      view.back();
+      await waitFor(() => expect(microphone.released()).toBe(true));
+      fireEvent.keyDown(document.body, { key: 'p' });
+      expect(shell).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener('keydown', shell);
+    }
   });
 });
 
@@ -592,6 +665,50 @@ describe('closing never destroys anything', () => {
 
     mount({ open: true });
     await waitFor(() => expect(field().value).toBe('the ferry left'));
+  });
+
+  it('words this device will not store at all are still there when the sheet comes back', async () => {
+    device.refusesDrafts = true;
+    device.refusesNotes = true;
+    const view = mount({ open: true });
+    await title('A quick note');
+    typeNote('the ferry left early');
+    fireEvent.click(button('Save'));
+    // Closed before the answer. Neither the draft nor the note is going to land.
+    view.back();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(await listPendingCaptures()).toEqual([]);
+
+    view.tap();
+    await waitFor(() => expect(field().value).toBe('the ferry left early'));
+    expect(screen.getByText('Not saved last time. It is still here.')).toBeInTheDocument();
+    expect(microphone.asked()).toBe(0);
+
+    device.refusesDrafts = false;
+    device.refusesNotes = false;
+    fireEvent.click(button('Save'));
+    await title('Saved');
+    expect(await getPulses()).toEqual([
+      { id: expect.any(String), text: 'the ferry left early', at: NOW.toISOString() },
+    ]);
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+  });
+
+  it('a save that lands after the sheet has closed is a save, and is not offered back', async () => {
+    const view = mount({ open: true });
+    await title('A quick note');
+    typeNote('the ferry left early');
+    fireEvent.click(button('Save'));
+    view.back();
+    await waitFor(() => expect(view.onSaved).toHaveBeenCalledTimes(1));
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+
+    view.tap();
+    await title('Recording');
+    expect(await getPulses()).toHaveLength(1);
+    fireEvent.click(button('Cancel'));
   });
 
   it('words taken back again leave nothing to be offered', async () => {

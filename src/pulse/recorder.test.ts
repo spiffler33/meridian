@@ -11,8 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeMediaRecorder, installMicrophone, setVisible } from './fakes';
 import type { Microphone, MicrophoneOptions } from './fakes';
-import { MAX_RECORDING_BYTES, MAX_RECORDING_MS } from './pending';
-import { PIECE_MS, recordingSupport, startRecorder } from './recorder';
+import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, PIECE_MS } from './limits';
+import { recordingSupport, startRecorder } from './recorder';
 import type { Recorder } from './recorder';
 
 let microphone: Microphone;
@@ -255,6 +255,17 @@ describe('every way a recording can end releases the microphone in the same turn
     expect(microphone.released()).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
     expect(onEnd).toHaveBeenCalledWith({ why: 'too-long', durationMs: MAX_RECORDING_MS });
+  });
+
+  it('when three minutes are up on a machine whose timers slept through them', async () => {
+    const { onEnd } = await recording();
+    const now = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(now + MAX_RECORDING_MS + 5_000);
+    microphone.recorder().hear(1);
+    expect(microphone.released()).toBe(true);
+    vi.restoreAllMocks();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ why: 'too-long' }));
   });
 
   it('when it reaches the largest size a device keeps', async () => {

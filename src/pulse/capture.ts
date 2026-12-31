@@ -18,6 +18,7 @@
 import { newId } from '../lib/entities';
 import { announceCaptureChanged, onCaptureChanged } from './changes';
 import type { CapturedNote } from './contract';
+import { MAX_KEPT_RECORDINGS, MIN_RECORDING_MS, WORDS_DELAY_MS } from './limits';
 import { holdLive } from './live';
 import { canRecord, canSave, INITIAL, isBlank, reduce } from './machine';
 import type { CaptureEvent, CaptureIdentity, CaptureState, Clip, RefusalReason, StopReason } from './machine';
@@ -28,19 +29,15 @@ import {
   keepRecording,
   keepWords,
   loadSound,
-  MAX_KEPT_RECORDINGS,
   reconcile,
   settle,
 } from './pending';
 import type { PendingCapture, RecordingKeeper } from './pending';
-import { MIN_RECORDING_MS, recordingSupport, startRecorder } from './recorder';
+import { recordingSupport, startRecorder } from './recorder';
 import type { Recorder } from './recorder';
 import { saveNote } from './save';
 import { chosenProvider } from './settings';
 import type { TranscriptionSession } from './transcription';
-
-/** How long after the last keystroke the words are written down. Long enough to not write per letter. */
-export const WORDS_DELAY_MS = 300;
 
 export interface Capture {
   getState: () => CaptureState;
@@ -98,11 +95,15 @@ export function createCapture(): Capture {
   /** The sound of the clip in the sheet, while it is still in memory. */
   let heldSound: { id: string; pieces: readonly Blob[] } | null = null;
 
-  /** The words on screen differ from the words on the device. */
-  let unwritten = false;
+  /**
+   * The words on screen are at one version, and the device has another. They are
+   * the same number exactly when everything typed is written down; a write that
+   * fails, or has yet to finish, leaves them apart without anyone having to
+   * remember that it did.
+   */
+  let wordsNow = 0;
+  let wordsWritten = 0;
   let wordsTimer = 0;
-  /** Words this device would not store and the sheet no longer shows. Memory is then the only place they are. */
-  let stranded: Extract<CaptureEvent, { type: 'restored' }> | null = null;
 
   const holds = new Map<string, () => void>();
   let stopWatching: () => void = () => undefined;
@@ -146,25 +147,38 @@ export function createCapture(): Capture {
    */
   async function writeWords(): Promise<void> {
     window.clearTimeout(wordsTimer);
-    const { capture, text, heardBy, clip } = state;
-    if (!unwritten || capture === null) return;
-    unwritten = false;
+    const { capture, text, heardBy } = state;
+    if (wordsNow === wordsWritten || capture === null) return;
+    const version = wordsNow;
     try {
       await keepWords(capture, { text, heardBy });
+      wordsWritten = Math.max(wordsWritten, version);
     } catch (error) {
+      // Still on screen, or in memory if the sheet has gone: the next change
+      // tries again, and so does the next open.
       if (import.meta.env.DEV) console.error('Failed to keep a draft:', error);
-      unwritten = true;
-      // While they are on screen they are not lost, and the next keystroke
-      // tries again. Once they are off it, this is where they are.
-      const onScreen = isOpen && state.capture?.id === capture.id;
-      if (!onScreen && !isBlank(text)) stranded = { type: 'restored', capture, text, heardBy, clip };
     }
   }
 
   function changeWords(): void {
-    unwritten = true;
+    wordsNow += 1;
     window.clearTimeout(wordsTimer);
     wordsTimer = window.setTimeout(() => void writeWords(), WORDS_DELAY_MS);
+  }
+
+  /** Nothing in the sheet is owed to the device: it was saved, or thrown away, or is no longer this sheet's. */
+  function forgetWords(): void {
+    window.clearTimeout(wordsTimer);
+    wordsWritten = wordsNow;
+  }
+
+  /** Words the sheet was closed on that this device never took. Memory is then the only place they are. */
+  function stranded(): Extract<CaptureEvent, { type: 'restored' }> | null {
+    const { phase, capture, text, heardBy, clip } = state;
+    if (wordsNow === wordsWritten || phase === 'saved' || capture === null || isBlank(text)) return null;
+    // A recording it would not take either is gone, and does not come back as
+    // something that can be played.
+    return { type: 'restored', capture, text, heardBy, clip: clip?.kept ? clip : null };
   }
 
   function type(text: string): void {
@@ -177,8 +191,7 @@ export function createCapture(): Capture {
     }
     // Everything typed was taken back. A capture that never happened leaves
     // nothing behind to be offered tomorrow.
-    window.clearTimeout(wordsTimer);
-    unwritten = false;
+    forgetWords();
     if (before !== null) void discardPending(before.id).catch(() => undefined);
   }
 
@@ -303,7 +316,7 @@ export function createCapture(): Capture {
     }
     send({ type: 'heard', id, text: heard.text, by: words.by, complete: heard.complete });
     if (state.text !== heard.text) return;
-    unwritten = true;
+    changeWords();
     await writeWords();
   }
 
@@ -385,15 +398,12 @@ export function createCapture(): Capture {
     isOpen = true;
     opening += 1;
     heldSound = null;
-    unwritten = false;
-    const left = stranded;
-    stranded = null;
+    const left = stranded();
+    forgetWords();
     send({ type: 'opened' });
     updateHolds();
     watchPage();
     if (left !== null) {
-      // This device would not take them last time. They are tried again as soon
-      // as anything changes, and are on screen either way.
       send(left);
       changeWords();
       void recount();
@@ -419,16 +429,20 @@ export function createCapture(): Capture {
     const { id, at } = capture;
     send({ type: 'save' });
     window.clearTimeout(wordsTimer);
+    const version = wordsNow;
     // Written down under the note's own id before the note is attempted. If the
     // page goes between the two, the next open finds either the pulse, and
     // clears this away, or these words, and offers them back.
-    unwritten = false;
-    await keepWords(capture, { text, heardBy }).catch(() => {
-      unwritten = true;
-    });
+    await keepWords(capture, { text, heardBy }).then(
+      () => {
+        wordsWritten = Math.max(wordsWritten, version);
+      },
+      () => undefined
+    );
     try {
       const note = await saveNote({ id, at, text });
-      unwritten = false;
+      // Unless the sheet has since been opened on something else.
+      if (state.capture?.id === id) forgetWords();
       send({ type: 'saved', id, note });
       if (heldSound?.id === id) heldSound = null;
       void settle(id).catch(() => undefined);
@@ -446,8 +460,7 @@ export function createCapture(): Capture {
     const id = state.capture?.id;
     send({ type: 'discard' });
     if (id === undefined || state.capture !== null) return;
-    window.clearTimeout(wordsTimer);
-    unwritten = false;
+    forgetWords();
     heldSound = null;
     void discardPending(id).catch(() => undefined);
   }
