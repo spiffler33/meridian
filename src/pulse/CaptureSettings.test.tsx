@@ -81,7 +81,7 @@ describe('the browser’s recogniser', () => {
   it('cannot be switched on where there is none, and can still be switched off', async () => {
     remove();
     render(<CaptureSettings />);
-    expect(await screen.findByText('This browser has no speech recogniser.')).toBeInTheDocument();
+    expect(await screen.findByText('this browser has no speech recogniser.')).toBeInTheDocument();
     expect(box()).toBeDisabled();
     cleanup();
 

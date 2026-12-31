@@ -71,7 +71,7 @@ export function CaptureSettings() {
           <span className="block text-sm text-text">turn what i say into words with this browser’s recogniser</span>
           <span className="block text-xs leading-relaxed text-text-muted">{browserSpeech.privacy}</span>
           <span className="block text-xs leading-relaxed text-text-muted">
-            What it hears is put in front of you to correct. Nothing is saved until you save it.
+            what it hears is put in front of you to correct. nothing is saved until you save it.
           </span>
         </span>
       </label>
