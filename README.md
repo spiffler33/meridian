@@ -14,6 +14,10 @@ Backup needs a fine-grained GitHub PAT (that one repo, Contents: read and write)
 
 A plain launch opens **Now**: the Lakeside painting, the day and one direction in the sky, five lights on the water — Health, Work, Family, Build, Self — and the next scheduled thing in a small cream control. Tap that control and the same scene lifts into the **Field Journal**, with the rest of the day on paper. The mark opens **Direction**: what enough means for each area, the contexts in force, and why Meridian is pointing where it is. The microphone, in both positions, starts a **Pulse**.
 
+A commitment is something recorded, never inferred. In **Tower**, an active item asks `when?`: give it a time, the minutes it takes and the areas it belongs to, and it can take the sky when it is due. Nothing reads an item's words to decide that.
+
+Your own names for the five areas, a work morning, what enough means and a break in force belong in a **private settings file** (`docs/meridian-2027/SETTINGS_FORMAT.md`), imported through a preview in Direction and kept on the device unless you choose the journal. A real one never belongs in this repository.
+
 The tools that were here before are all still here. Their rail is **now** · **tower** · **pulse** · **habits** · **year** · **read**, and Settings opens from the mark in its top-left corner.
 
 | key | goes to |
@@ -50,5 +54,6 @@ Push `main`. `.github/workflows/deploy.yml` builds and publishes to GitHub Pages
 
 - `CLAUDE.md` — how the journal, the fold, sync, and the hard fences actually work. Authoritative.
 - `docs/meridian-2027/` — the Now redesign: PLAN, DESIGN, ACCEPTANCE, and `review/REPORT.md` for what was actually built.
+- `docs/meridian-2027/SETTINGS_FORMAT.md` · `EXCHANGE.md` · `CLOUDFLARE.md` — the private settings file, the hand-carried exchange with an assistant, and a relay that is a disabled proof and nothing more.
 - `docs/DESIGN_PRINCIPLES.md` — the visual and interaction language of the older views, and the voice of all of them.
 - `docs/archive/` — closed plans, kept for history. Nothing there describes current behaviour.
