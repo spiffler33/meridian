@@ -302,9 +302,10 @@ function inProgress(moment: Moment): Direction | null {
 /**
  * A broad direction for time that is known to be open, or null to leave it so.
  *
- * Only what the owner put into words: a context's own heading first, then an
- * unmet commitment or wish, then a context that leans somewhere without saying
- * more. Which light is lowest is never asked.
+ * Only what the owner put into words: a context's own heading first, then a
+ * commitment or wish that is unmet or that something else they said points at,
+ * then a context that leans somewhere without saying more. Which light is
+ * lowest is never asked.
  */
 function steer(moment: Moment): Direction | null {
   if (!moment.horizon.reliable) return null;
