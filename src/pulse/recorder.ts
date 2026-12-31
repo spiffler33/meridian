@@ -16,17 +16,8 @@
  * in it is not something this file could know.
  */
 
+import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, PIECE_MS } from './limits';
 import type { RefusalReason, StopReason } from './machine';
-import { MAX_RECORDING_BYTES, MAX_RECORDING_MS } from './pending';
-
-/**
- * How often a piece is handed over to be stored. What a crash can cost is the
- * piece being made, so this is the most of a recording that can ever be lost.
- */
-export const PIECE_MS = 2_000;
-
-/** Shorter than this is a control tapped twice, not something said. */
-export const MIN_RECORDING_MS = 400;
 
 /** Plenty for one voice, and about a megabyte for the longest recording. */
 const BITS_PER_SECOND = 48_000;
@@ -190,6 +181,8 @@ function run(stream: MediaStream, mime: string, events: RecorderEvents): Recorde
     bytes += event.data.size;
     events.onPiece(event.data, why === null ? elapsed() : durationMs);
     if (bytes >= MAX_RECORDING_BYTES) finish('too-big');
+    // The timer below is the rule; this is for a machine that slept through it.
+    else if (elapsed() >= MAX_RECORDING_MS) finish('too-long');
   };
   media.onstop = () => {
     // Without a decision of ours the browser ended it: every track went away.

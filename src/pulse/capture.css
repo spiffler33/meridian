@@ -109,6 +109,8 @@
   padding: 0;
   background: var(--lk-blue-deep);
   color: #fffdf5;
+  /* The icon is 1em. Sized here because WebKit takes no max() in an SVG's own width. */
+  font-size: max(26px, 6.8cqw);
 }
 
 .pc-round-idle {

@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'react';
 
 import { Section } from '../components/Section';
-import { MAX_KEPT_RECORDINGS, MAX_RECORDING_MS } from './pending';
+import { MAX_KEPT_RECORDINGS, MAX_RECORDING_MS } from './limits';
 import { chooseProvider, chosenProvider } from './settings';
 import { browserSpeech, none } from './transcription';
 import type { Availability } from './transcription';

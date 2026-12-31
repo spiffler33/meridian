@@ -33,18 +33,6 @@ import { liveCaptures } from './live';
 import { isBlank } from './machine';
 import type { CaptureIdentity } from './machine';
 
-/** Three minutes. A longer thought is several notes, and this is what stops a forgotten recording. */
-export const MAX_RECORDING_MS = 3 * 60_000;
-
-/** Well above three minutes of speech at the rate asked for, for a browser that ignores the rate. */
-export const MAX_RECORDING_BYTES = 6 * 1024 * 1024;
-
-/**
- * How many recordings may wait at once. At the limit a new one is refused with
- * the reason; an old one is never dropped to make room.
- */
-export const MAX_KEPT_RECORDINGS = 10;
-
 /** One capture waiting to be finished. */
 export interface PendingCapture extends CaptureIdentity {
   text: string;
