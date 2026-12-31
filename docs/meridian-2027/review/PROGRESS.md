@@ -7,20 +7,22 @@ Synthetic data only. No personal details belong in this file.
 
 ## Where things stand
 
+Finished. `REPORT.md` beside this file is the review; `QA.md` is the browser pass in detail.
+
 | Stage | State |
 |---|---|
 | Baseline at `91771e8` — 716 tests, tsc, lint, build, asset hashes | clean, recorded below |
 | Foundation: routes, layers, Lakeside tokens, locked assets in the build | done |
 | Lakeside + Field Journal scene, gestures, sheets, the earlier undo | done |
-| Direction logic (projection, contexts, evidence, lights) | done — 271 tests of its own |
-| Voice-first Pulse (typed, kept recordings, opt-in browser recogniser) | done; capture's store is moving to its own database for rollback |
+| Direction logic (projection, contexts, evidence, lights) | done |
+| Voice-first Pulse (typed, kept recordings, opt-in browser recogniser) | done |
 | Persistence, settings import, exchange, disabled Worker proof | done |
 | Direction screen, ten sections, live gateway | done |
 | Assistant exchange wired by hand into Direction | done |
 | A commitment recorded on a Tower item (`when?`) | done |
-| Browser QA harness, both engines, production build | running: matrix and regression table to come |
-| Review folder: REPORT, screenshots, motion recording | in progress |
-| Final gates on a quiet machine | pending |
+| Browser QA, both engines, production build | done — see `QA.md` |
+| Review folder: REPORT, screenshots, motion recording | done |
+| Final gates on a quiet machine | done — recorded in `REPORT.md` |
 
 ## What review found, and what was done about it
 
@@ -37,7 +39,11 @@ Found by the independent browser pass against the production build, in two engin
 | Q14 | "now" in the last minute before something starts | fixed: time left rounds up |
 | Q15 | **Data loss**: a sentence sent while an update was waiting could vanish | fixed: no reload while any write is queued or a field is mid-save |
 | Q16 | Sheets drawn at twice the size on a phone held sideways | fixed |
-| Q17 | Forward could start a recording nobody asked for | with the capture worker |
+| Q17 | Forward could start a recording nobody asked for | fixed at the root: only the owner's own tap starts the recorder |
+| Q18 | A note given an area did not move its light until the next minute | fixed: the clock is read when the projection is built |
+| Q4 | Tower said "tomorrow" for today until 08:00 in Singapore (older than tonight) | fixed |
+| Q8 | A letter typed in a drop-down changed the view (older than tonight) | fixed |
+| Q10 | The installed worker answered a licence's address with the app | fixed |
 
 Found by the lead while integrating:
 
@@ -47,7 +53,7 @@ Found by the lead while integrating:
   It is now carried only while that day is today or ahead.
 - The undo for one completion vanished when the next priority took the check. It stays, as a quiet line.
 - The main database's version had been raised for capture, which would have made a deploy impossible to roll back
-  on a device. Capture's records are moving to a database of their own.
+  on a device. Capture's records now live in a database of their own, and `meridian` is at version 3 as before.
 
 ## Baseline (before any change)
 

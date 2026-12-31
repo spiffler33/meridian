@@ -65,6 +65,17 @@ describe('the read key', () => {
     input.remove();
   });
 
+  it('stays out of the way in a drop-down, where a letter chooses an option', () => {
+    const { onViewChange } = mount();
+    const select = document.createElement('select');
+    document.body.appendChild(select);
+
+    for (const key of ['r', 'w', 't', 'n', 'd', '0']) fireEvent.keyDown(select, { key });
+
+    expect(onViewChange).not.toHaveBeenCalled();
+    select.remove();
+  });
+
   it('leaves the browser its own ctrl-R', () => {
     const { onViewChange } = mount();
 

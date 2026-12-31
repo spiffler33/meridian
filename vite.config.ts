@@ -37,6 +37,11 @@ export default defineConfig({
         // app opens on a blank sky in fallback type.
         globPatterns: ['**/*.{js,css,html,png,svg,webp,woff}'],
         navigateFallback: 'index.html',
+        // The font and icon licences are plain files at their own addresses.
+        // Without this the installed worker answered them with the app, and a
+        // notice that cannot be read is not a notice. A machine-defined path
+        // prefix, not a rule about anybody's words.
+        navigateFallbackDenylist: [/^\/licenses\//],
       },
     }),
   ],
