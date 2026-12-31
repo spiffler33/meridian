@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { canRecord, canSave, INITIAL, isListening, isWriting, reduce } from './machine';
+import { canRecord, canSave, INITIAL, isListening, isWriting, reduce, showsRecorder } from './machine';
 import type { CaptureEvent, CaptureState } from './machine';
 
 const A = { id: 'capture-a', at: '2027-01-12T06:15:00.000Z' };
@@ -112,6 +112,25 @@ describe('recording', () => {
     expect(state.notice).toBe('not-kept');
   });
 
+  it('gives way to the keyboard at once, and keeps what was said beside what is typed', () => {
+    const turned = run(ask, granted, { type: 'stop', id: A.id, toType: true });
+    expect(turned).toMatchObject({ phase: 'stopping', typing: true });
+    expect(showsRecorder(turned)).toBe(false);
+
+    // Words typed before the recorder has finished are not lost to its answer.
+    const state = [typed('the gate', B), ended, typed('the gate is open', B)].reduce(reduce, turned);
+    expect(state).toMatchObject({ phase: 'recorded', capture: A, text: 'the gate is open', clip: CLIP, typing: false });
+  });
+
+  it('has nothing to report about a recording abandoned for the keyboard before a word was said', () => {
+    const turned = run(ask, granted, { type: 'stop', id: A.id, toType: true });
+    const none: CaptureEvent = { type: 'ended', id: A.id, clip: null, why: 'stopped' };
+    expect(reduce(turned, none)).toEqual(INITIAL);
+
+    const state = [typed('the gate', B), none].reduce(reduce, turned);
+    expect(state).toMatchObject({ phase: 'ready', capture: A, text: 'the gate', clip: null, notice: null });
+  });
+
   it('can be thrown away while asking, while recording, and after', () => {
     for (const state of [run(ask), run(ask, granted), run(ask, granted, stop), run(ask, granted, stop, ended)]) {
       expect(reduce(state, { type: 'discard' })).toEqual(INITIAL);
@@ -152,7 +171,9 @@ describe('answers that arrive late', () => {
 });
 
 describe('a transcript', () => {
-  const heard: CaptureEvent = { type: 'heard', id: A.id, text: 'the gate is open', by: 'a recogniser' };
+  const heard: CaptureEvent = { type: 'heard', id: A.id, text: 'the gate is open', by: 'a recogniser', complete: true };
+  const listening: CaptureEvent = { type: 'ended', id: A.id, clip: CLIP, why: 'stopped', expecting: true };
+  const unheard: CaptureEvent = { type: 'unheard', id: A.id };
 
   it('is a draft beside its recording, labelled with where it came from', () => {
     const state = run(ask, granted, stop, ended, heard);
@@ -160,7 +181,7 @@ describe('a transcript', () => {
     expect(canSave(state)).toBe(true);
   });
 
-  it('keeps its label through a correction and loses it with its words', () => {
+  it('keeps its label through a correction', () => {
     const state = run(ask, granted, stop, ended, heard, typed('the gate is shut'));
     expect(state).toMatchObject({ text: 'the gate is shut', heardBy: 'a recogniser' });
   });
@@ -172,7 +193,31 @@ describe('a transcript', () => {
 
   it('is not made out of nothing', () => {
     const state = run(ask, granted, stop, ended);
-    expect(reduce(state, { type: 'heard', id: A.id, text: '  ', by: 'a recogniser' })).toBe(state);
+    expect(reduce(state, { ...heard, text: '  ' })).toBe(state);
+  });
+
+  it('is waited for only until it comes, says it is not coming, or the owner types', () => {
+    const waiting = run(ask, granted, stop, listening);
+    expect(waiting.expecting).toBe(true);
+    expect(reduce(waiting, heard).expecting).toBe(false);
+    expect(reduce(waiting, typed('my own words')).expecting).toBe(false);
+    expect(reduce(waiting, unheard)).toMatchObject({ expecting: false, text: '', clip: CLIP, notice: 'no-words' });
+  });
+
+  it('says when it may be missing the end', () => {
+    const state = run(ask, granted, stop, listening, { ...heard, complete: false });
+    expect(state).toMatchObject({ text: 'the gate is open', notice: 'part-heard' });
+  });
+
+  it('does not hide that the recording was cut short', () => {
+    const cut: CaptureEvent = { type: 'ended', id: A.id, clip: CLIP, why: 'interrupted', expecting: true };
+    expect(run(ask, granted, cut, unheard).notice).toBe('interrupted');
+    expect(run(ask, granted, cut, { ...heard, complete: false }).notice).toBe('interrupted');
+  });
+
+  it('loses its label when its words are cleared away', () => {
+    const state = run(ask, granted, stop, listening, heard, typed(''), typed('my own words'));
+    expect(state).toMatchObject({ text: 'my own words', heardBy: null, clip: CLIP });
   });
 });
 

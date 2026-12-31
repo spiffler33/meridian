@@ -7,7 +7,8 @@
  * until the write has resolved.
  */
 
-import type { Notice } from './machine';
+import { isBlank, showsRecorder } from './machine';
+import type { CaptureState, Notice } from './machine';
 
 export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
   // The microphone did not start.
@@ -30,7 +31,9 @@ export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
   'recorder-failed': 'The recorder stopped by itself. What was said up to then is kept on this device.',
 
   empty: 'Nothing was recorded, so nothing was kept.',
-  'not-kept': 'This device could not store the recording. It can be played here until you close this. Type it now to keep it.',
+  'not-kept': 'This device could not store the whole recording. Play it and type it here now: what is not stored is gone when this closes.',
+  'no-words': 'The recogniser returned nothing. The recording is still here to type out.',
+  'part-heard': 'The recogniser stopped before you did, so the end may be missing.',
   restored: 'Not saved last time. It is still here.',
   'not-saved': 'Not saved. The words are still here. Try again.',
 };
@@ -38,4 +41,36 @@ export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
 /** Notices that send the owner to the kept recordings rather than to the field. */
 export function leadsToKept(notice: Notice | null): boolean {
   return notice === 'full';
+}
+
+export function titleFor(state: CaptureState): string {
+  if (showsRecorder(state)) return state.phase === 'asking' ? 'Opening the microphone' : 'Recording';
+  if (state.phase === 'saved') return 'Saved';
+  return state.clip === null ? 'A quick note' : 'Recorded';
+}
+
+/** What a recording amounts to so far. The one place the difference between sound and words is spelled out. */
+function wordsLine(state: CaptureState): string | null {
+  if (state.heardBy !== null) return `Heard by ${state.heardBy}. It can be wrong: read it before you save.`;
+  if (state.expecting) return 'Waiting for the recogniser.';
+  return isBlank(state.text) ? 'There is no transcript, so it is not a note until you type it.' : null;
+}
+
+/** The lines under the title: what has happened, then what it means for the note. */
+export function linesFor(state: CaptureState): string[] {
+  if (showsRecorder(state)) {
+    return [
+      state.phase === 'asking'
+        ? 'Allow it if this browser asks, or type instead.'
+        : 'It stops by itself at three minutes.',
+    ];
+  }
+  const lines: string[] = [];
+  if (state.notice !== null) lines.push(NOTICE_TEXT[state.notice]);
+  if (state.clip !== null) {
+    if (state.notice === null) lines.push('Kept on this device.');
+    const words = wordsLine(state);
+    if (words !== null) lines.push(words);
+  }
+  return lines;
 }

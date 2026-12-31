@@ -68,6 +68,14 @@ function typeNote(text: string) {
   fireEvent.change(field(), { target: { value: text } });
 }
 
+/**
+ * How many coder calls this line drew. Never the spy's total: coding is fired
+ * and not awaited, so a call from one test can reach the coder inside the next.
+ */
+function codedTimes(line: string): number {
+  return codePulseMock.mock.calls.filter(([text]) => text === line).length;
+}
+
 async function pulseEvents() {
   const queued = await peekOutbox<JournalEvent & OutboxRecord>();
   return queued.filter((event) => event.entity === ENTITY.pulse);
@@ -101,19 +109,18 @@ describe('typing a note', () => {
   it('saves on one control, says so after the write, and codes it exactly once', async () => {
     const { onSaved } = show();
 
-    typeNote('  the ferry left early  ');
+    typeNote('  the kettle is on  ');
     fireEvent.click(button('Save'));
 
     expect(await screen.findByRole('heading', { name: 'Saved' })).toBeInTheDocument();
-    expect(screen.getByText('the ferry left early')).toBeInTheDocument();
+    expect(screen.getByText('the kettle is on')).toBeInTheDocument();
 
     const rows = await getPulses();
-    expect(rows).toEqual([{ id: rows[0].id, text: 'the ferry left early', at: NOW.toISOString() }]);
+    expect(rows).toEqual([{ id: rows[0].id, text: 'the kettle is on', at: NOW.toISOString() }]);
     expect(onSaved).toHaveBeenCalledTimes(1);
-    expect(onSaved).toHaveBeenCalledWith({ id: rows[0].id, at: NOW.toISOString(), text: 'the ferry left early' });
+    expect(onSaved).toHaveBeenCalledWith({ id: rows[0].id, at: NOW.toISOString(), text: 'the kettle is on' });
     expect(scheduleFlushMock).toHaveBeenCalled();
-    await waitFor(() => expect(codePulseMock).toHaveBeenCalledTimes(1));
-    expect(codePulseMock.mock.calls[0][0]).toBe('the ferry left early');
+    await waitFor(() => expect(codedTimes('the kettle is on')).toBe(1));
   });
 
   it('saves on Enter, and closes on the next one', async () => {
@@ -185,11 +192,11 @@ describe('a save is what the store says it is', () => {
     outbox.fail = true;
     const { onSaved } = show();
 
-    typeNote('the ferry left early');
+    typeNote('the tide came in');
     fireEvent.click(button('Save'));
 
     expect(await screen.findByText(/^Not saved\./)).toBeInTheDocument();
-    expect(field().value).toBe('the ferry left early');
+    expect(field().value).toBe('the tide came in');
     expect(onSaved).not.toHaveBeenCalled();
     expect(await getPulses()).toHaveLength(0);
 
@@ -202,13 +209,14 @@ describe('a save is what the store says it is', () => {
     expect(rows).toHaveLength(1);
     // The retry is the same capture: it still happened when it happened.
     expect(rows[0].at).toBe(NOW.toISOString());
-    await waitFor(() => expect(codePulseMock).toHaveBeenCalledTimes(1));
+    // The attempt that failed cost nothing.
+    await waitFor(() => expect(codedTimes('the tide came in')).toBe(1));
   });
 
   it('makes one note, one callback and one coder call out of a double tap', async () => {
     const { onSaved } = show();
 
-    typeNote('the ferry left early');
+    typeNote('the lamp is out');
     const save = button('Save');
     fireEvent.click(save);
     fireEvent.click(save);
@@ -217,30 +225,33 @@ describe('a save is what the store says it is', () => {
     await screen.findByRole('heading', { name: 'Saved' });
     expect(await pulseEvents()).toHaveLength(1);
     expect(onSaved).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(codePulseMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(codedTimes('the lamp is out')).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(codedTimes('the lamp is out')).toBe(1);
   });
 
   it('is finished whether or not the coder ever answers', async () => {
     codePulseMock.mockImplementation(() => new Promise(() => undefined));
     show();
 
-    typeNote('the ferry left early');
+    typeNote('the coder never says');
     fireEvent.click(button('Save'));
 
     expect(await screen.findByRole('button', { name: 'Done' })).toBeEnabled();
+    await waitFor(() => expect(codedTimes('the coder never says')).toBe(1));
   });
 
   it('keeps the words when the coding fails', async () => {
     codePulseMock.mockRejectedValue(new Error('offline'));
     show();
 
-    typeNote('the ferry left early');
+    typeNote('out past the breakwater');
     fireEvent.click(button('Save'));
 
     await screen.findByRole('heading', { name: 'Saved' });
-    await waitFor(() => expect(codePulseMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(codedTimes('out past the breakwater')).toBe(1));
     const [row] = await getPulses();
-    expect(row).toEqual({ id: row.id, text: 'the ferry left early', at: NOW.toISOString() });
+    expect(row).toEqual({ id: row.id, text: 'out past the breakwater', at: NOW.toISOString() });
   });
 });
 

@@ -1,7 +1,7 @@
 /*
- * What the capture sheet needs beyond the shared `lk-*` kit in
- * styles/lakeside.css. Same tokens, same container units, same pixel floors:
- * nothing here introduces a colour, a face or a size step of its own.
+ * What capture needs beyond the shared `lk-*` kit in styles/lakeside.css. Same
+ * tokens, same container units, same pixel floors: nothing here introduces a
+ * colour, a face or a size step of its own.
  *
  * Lake blue is the only colour that means "live". Red belongs to the Self
  * light and never to a recording.
@@ -18,11 +18,12 @@
 }
 
 .pc-line {
-  margin: max(8px, 2.2cqw) 0 0;
+  margin: max(4px, 1.2cqw) 0 0;
 }
 
 .pc-field {
   display: block;
+  margin-top: max(12px, 3cqw);
   resize: none;
 }
 
@@ -33,18 +34,149 @@
   white-space: pre-wrap;
 }
 
-/* The last row: where to look back, and the one thing to do next. */
-.pc-foot {
+.pc-row {
   display: flex;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: max(12px, 3cqw);
+}
+
+/* The last row: what else could be done, and the one thing to do next. */
+.pc-foot {
   margin-top: max(16px, 4.4cqw);
 }
 
+/* Two controls share the row evenly; one alone keeps its side of it. */
 .pc-act {
   width: auto;
-  min-width: 34%;
+  flex: 0 1 calc(50% - 6px);
+  justify-content: center;
+  margin-left: auto;
+}
+
+.pc-act + .pc-act {
+  margin-left: 0;
+}
+
+.pc-act-wide,
+.pc-lead {
+  justify-content: center;
+}
+
+.pc-act-wide {
+  margin-top: max(12px, 3cqw);
+}
+
+.pc-history {
+  margin-top: max(4px, 1.2cqw);
+}
+
+.pc-foot > .pc-history {
+  margin-top: 0;
+}
+
+/* ── Recording ────────────────────────────────────────────────────────────── */
+
+.pc-recorder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: max(14px, 3.8cqw);
+  margin-top: max(18px, 5cqw);
+}
+
+.pc-clock {
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(34px, 10cqw)) / 1 var(--lk-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The microphone from the paper dock, at the size of the one on the lake. */
+.pc-round {
+  display: flex;
+  width: max(64px, 16cqw);
+  height: max(64px, 16cqw);
+  align-items: center;
+  justify-content: center;
+  margin: max(4px, 1.2cqw);
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: var(--lk-blue-deep);
+  color: #fffdf5;
+}
+
+.pc-round-idle {
+  background: var(--lk-wash);
+  color: var(--lk-blue);
+}
+
+/*
+ * What says the microphone is on: the ring around the control that turns it
+ * off, slowly brightening and settling. Opacity only, and still when motion is
+ * unwelcome — the clock above it is counting either way.
+ */
+.pc-stop {
+  position: relative;
+}
+
+.pc-stop::before {
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 0 0 max(5px, 1.3cqw) #d2e7ef;
+  content: '';
+  inset: 0;
+}
+
+.pc-stop:not(:disabled)::before {
+  animation: pc-live 2.4s ease-in-out infinite;
+}
+
+.pc-stop:disabled {
+  opacity: 0.6;
+}
+
+@keyframes pc-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-stop:not(:disabled)::before {
+    animation: none;
+  }
+}
+
+/* ── Playing back ─────────────────────────────────────────────────────────── */
+
+.pc-player {
+  display: inline-flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.6em;
+}
+
+.pc-play {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 1px solid var(--lk-line);
+  border-radius: 50%;
+  padding: 0;
+  background: #fffdf6;
+  color: var(--lk-blue);
+}
+
+.pc-time {
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(13px, 3.72cqw)) / 1.3 var(--lk-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── What the note can change ─────────────────────────────────────────────── */
@@ -54,10 +186,6 @@
   flex-direction: column;
   gap: max(8px, 2.2cqw);
   margin-top: max(16px, 4.4cqw);
-}
-
-.pc-lead {
-  justify-content: center;
 }
 
 .pc-chips {

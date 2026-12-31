@@ -18,7 +18,8 @@
  * `ready` is the field with nothing recorded beside it; `recorded` is the same
  * field with a clip beside it. Typing is an event in both and a phase of its
  * own in neither, which is what keeps it equal to speaking rather than a
- * fallback from it.
+ * fallback from it. It is honoured in `stopping` too: an owner who turned from
+ * the microphone to the keyboard does not wait for the recorder to finish.
  *
  * The microphone, the store and the clock all answer late, and an answer can
  * arrive for a capture that has since been closed, cancelled or replaced. So
@@ -69,6 +70,8 @@ export type Notice =
   | Exclude<StopReason, 'stopped'>
   | 'empty'
   | 'not-kept'
+  | 'no-words'
+  | 'part-heard'
   | 'restored'
   | 'not-saved';
 
@@ -84,6 +87,10 @@ export interface CaptureState {
    */
   heardBy: string | null;
   clip: Clip | null;
+  /** The owner chose to type while a recording was running, and the recorder has not finished with it yet. */
+  typing: boolean;
+  /** A recogniser was listening to this recording and has not answered yet. */
+  expecting: boolean;
   notice: Notice | null;
   /** The saved note. Set only once its write is durable. */
   note: CapturedNote | null;
@@ -97,11 +104,17 @@ export type CaptureEvent =
   | { type: 'ask'; capture: CaptureIdentity }
   | { type: 'refused'; id: string; reason: RefusalReason }
   | { type: 'granted'; id: string }
-  | { type: 'stop'; id: string }
-  /** The recorder is finished and every track is released. A null clip had nothing in it. */
-  | { type: 'ended'; id: string; clip: Clip | null; why: StopReason }
+  /** `toType` when what stopped it was the owner turning to the keyboard. */
+  | { type: 'stop'; id: string; toType?: boolean }
+  /**
+   * The recorder is finished and every track is released. A null clip had
+   * nothing in it. `expecting` when a recogniser still owes an answer about it.
+   */
+  | { type: 'ended'; id: string; clip: Clip | null; why: StopReason; expecting?: boolean }
   /** A recogniser the owner switched on heard something. Never sent for anything less than its actual text. */
-  | { type: 'heard'; id: string; text: string; by: string }
+  | { type: 'heard'; id: string; text: string; by: string; complete: boolean }
+  /** It heard nothing, or never said. */
+  | { type: 'unheard'; id: string }
   /** Thrown away on purpose, at any point before a save. */
   | { type: 'discard' }
   /** `capture` is used only when this is what begins one. */
@@ -116,6 +129,8 @@ export const INITIAL: CaptureState = {
   text: '',
   heardBy: null,
   clip: null,
+  typing: false,
+  expecting: false,
   notice: null,
   note: null,
 };
@@ -133,6 +148,11 @@ export function isWriting(state: CaptureState): boolean {
 /** The microphone is in use, or has been asked for. */
 export function isListening(state: CaptureState): boolean {
   return state.phase === 'asking' || state.phase === 'recording' || state.phase === 'stopping';
+}
+
+/** The recording controls are what to show. Otherwise it is the field. */
+export function showsRecorder(state: CaptureState): boolean {
+  return isListening(state) && !state.typing;
 }
 
 /**
@@ -158,15 +178,18 @@ function resting(clip: Clip | null): Phase {
 }
 
 function type(state: CaptureState, text: string, begun: CaptureIdentity): CaptureState {
-  if (!isWriting(state)) return state;
-  // A failure notice is about an attempt, and typing on is the owner moving
-  // past it. The rest describe how things stand and stay until they change.
+  if (!isWriting(state) && state.phase !== 'stopping') return state;
+  // These two are about a moment, and typing on is the owner moving past it.
+  // The rest describe how things stand, and stay until that changes.
   const notice = state.notice === 'not-saved' || state.notice === 'restored' ? null : state.notice;
-  if (isBlank(text) && state.clip === null) {
+  // Once there are words of the owner's own, nothing is being waited for.
+  const expecting = state.expecting && isBlank(text);
+  const heardBy = isBlank(text) ? null : state.heardBy;
+  if (isBlank(text) && state.phase === 'ready') {
     // An emptied field with nothing recorded is a capture that never happened.
-    return { ...state, text, capture: null, heardBy: null, notice };
+    return { ...state, text, capture: null, heardBy, expecting, notice };
   }
-  return { ...state, text, capture: state.capture ?? begun, notice };
+  return { ...state, text, capture: state.capture ?? begun, heardBy, expecting, notice };
 }
 
 export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
@@ -202,16 +225,23 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
 
     case 'stop':
       if (state.phase !== 'recording' || !isCurrent(state, event.id)) return state;
-      return { ...state, phase: 'stopping' };
+      return { ...state, phase: 'stopping', typing: event.toType ?? false };
 
     case 'ended': {
-      const live = state.phase === 'asking' || state.phase === 'recording' || state.phase === 'stopping';
-      if (!live || !isCurrent(state, event.id)) return state;
-      if (event.clip === null) return { ...INITIAL, notice: 'empty' };
+      if (!isListening(state) || !isCurrent(state, event.id)) return state;
+      if (event.clip === null) {
+        // Turning straight to the keyboard is not an attempt at recording that
+        // came to nothing, so there is nothing to report about it.
+        const notice = state.typing ? null : 'empty';
+        if (isBlank(state.text)) return { ...INITIAL, notice };
+        return { ...state, phase: 'ready', typing: false, notice };
+      }
       return {
         ...state,
         phase: 'recorded',
         clip: event.clip,
+        typing: false,
+        expecting: (event.expecting ?? false) && isBlank(state.text),
         // That the recording could not be stored matters more than why it
         // stopped: it is the one the owner has to act on now.
         notice: !event.clip.kept ? 'not-kept' : event.why === 'stopped' ? null : event.why,
@@ -223,7 +253,17 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
       // theirs, and a recogniser that answers late does not get to replace them.
       if (state.phase !== 'recorded' || !isCurrent(state, event.id)) return state;
       if (!isBlank(state.text) || isBlank(event.text)) return state;
-      return { ...state, text: event.text, heardBy: event.by };
+      return {
+        ...state,
+        text: event.text,
+        heardBy: event.by,
+        expecting: false,
+        notice: event.complete ? state.notice : (state.notice ?? 'part-heard'),
+      };
+
+    case 'unheard':
+      if (state.phase !== 'recorded' || !isCurrent(state, event.id) || !state.expecting) return state;
+      return { ...state, expecting: false, notice: state.notice ?? 'no-words' };
 
     case 'discard':
       if (state.phase === 'saving' || state.phase === 'saved') return state;
@@ -238,7 +278,7 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
 
     case 'saved':
       if (state.phase !== 'saving' || !isCurrent(state, event.id)) return state;
-      return { ...state, phase: 'saved', clip: null, notice: null, note: event.note };
+      return { ...state, phase: 'saved', clip: null, expecting: false, notice: null, note: event.note };
 
     case 'saveFailed':
       if (state.phase !== 'saving' || !isCurrent(state, event.id)) return state;
