@@ -89,6 +89,22 @@ export type MetaKey =
   | `gitread:${GitReadRepo}:headSha`
   | `gitread:${GitReadRepo}:fetchedAt`
   | `gitread:${GitReadRepo}:tree`
+  /**
+   * Meridian 2027's device-local scalars, namespaced by their owner so two
+   * areas of the app cannot collide on a name.
+   *
+   * `direction:*` — the device-only profile (a private settings import that
+   * the owner has not chosen to save to the journal lives here and nowhere
+   * else), the last command Now can undo, and the receipt of the last import.
+   *
+   * `pulse:*` — capture's own settings and bookkeeping. Recorded audio itself
+   * is never a scalar and never lives in `meta`.
+   *
+   * Like everything in this store these are never journalled, never pushed,
+   * and never leave the device.
+   */
+  | `direction:${string}`
+  | `pulse:${string}`
 
 /** A cached journal file as fetched from the data repo. */
 export type JournalCacheRecord = {

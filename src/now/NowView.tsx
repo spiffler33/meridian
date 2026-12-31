@@ -11,7 +11,16 @@ import lake from '../assets/lakeside/lake.webp';
 import { useLayer } from '../hooks/useLayer';
 import type { NowModel } from './viewModel';
 
-export function NowView({ model }: { model: NowModel }) {
+export interface NowViewProps {
+  model: NowModel;
+  /**
+   * Rendered inside the scene's sheet boundary. The shell passes the Pulse
+   * capture sheet here, so that it rises inside the same frame as the lake.
+   */
+  children?: React.ReactNode;
+}
+
+export function NowView({ model, children }: NowViewProps) {
   const journal = useLayer('journal');
   const { view, commands } = model;
 
@@ -54,6 +63,7 @@ export function NowView({ model }: { model: NowModel }) {
         {view.pill.time ? `${view.pill.time} ` : ''}
         {view.pill.text}
       </button>
+      {children}
     </div>
   );
 }
