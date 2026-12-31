@@ -1,0 +1,923 @@
+/*
+ * Now — Lakeside and the Field Journal.
+ *
+ * One view in two positions over one painting. Everything here is drawn from
+ * `--travel` (0 at rest, 1 with the journal open), which the engine in
+ * travel.ts writes on `.now-frame` and nothing else ever does.
+ *
+ * The numbers are the approved specimen's (docs/meridian-2027/DESIGN.md),
+ * kept in its own units so the two can be read side by side: a percentage is
+ * of the composition, and `N * var(--u)` is what the specimen writes as Ncqw.
+ *
+ * How the composition meets a real screen is set out at the top of
+ * NowView.tsx; the arithmetic for it is the one block of custom properties on
+ * `.now-frame` below.
+ */
+
+/* ── The stage: whatever the screen is ────────────────────────────────────── */
+
+.now-stage {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overflow: clip;
+  container: now-stage / size;
+  background: var(--now-calm);
+
+  --now-calm: #dcebf0;
+  /* The water at the painting's lower edge, for the sliver below it while the
+     paper is still arriving. */
+  --now-water: #7ac9e6;
+
+  /* Now is always daylight, whatever palette the older views are wearing, and
+     so is anything of theirs that is shown inside it (BackupStatus). */
+  --color-bg: #fffaf0;
+  --color-bg-card: #fffdf6;
+  --color-bg-hover: #f3eddd;
+  --color-border: #e5ddcc;
+  --color-border-focus: #b9ae98;
+  --color-text: #123e52;
+  --color-text-secondary: #315568;
+  --color-text-muted: #546967;
+  --color-text-faint: #8fa09d;
+  --color-accent: #196485;
+  --color-accent-quiet: #40687a;
+  --color-error: #9a4b20;
+}
+
+/* The scene fills the screen, so there is nothing past its edge to pull into
+   view. Scoped to the scene being mounted; the older views keep their bounce. */
+:root:has(.now-stage) {
+  overscroll-behavior: none;
+}
+
+/* ── The frame: where the scene is drawn ──────────────────────────────────── */
+
+.now-frame {
+  position: absolute;
+  inset: 0;
+  margin: 0 auto;
+  overflow: hidden;
+  /* `clip` rather than `hidden` where it exists: a hidden box can still be
+     scrolled by the browser bringing something into view, and the paper is
+     waiting just below the edge. */
+  overflow: clip;
+  container-name: now-frame;
+  /* Outside the painting: more of its own sky above, its own water below. */
+  background: linear-gradient(var(--lk-sky) 50%, var(--now-water) 50%);
+  isolation: isolate;
+
+  /* One hundredth of the composition's width: the specimen's cqw. */
+  --u: 1cqw;
+  /* The composition is 393 × 852, whatever the screen is. */
+  --c: calc(100 * 852 / 393 * var(--u));
+  --h: 100cqh;
+  /* How much shorter, or taller, than that this screen is. */
+  --short: max(0px, var(--c) - var(--h));
+  --spare: max(0px, var(--h) - var(--c));
+
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+
+  /* The middle of the mark, from the top of the frame. On an installed phone
+     the system bar covers the sky the specimen drew its own bar on, and the
+     mark lands where the specimen has it; a shorter screen than that asks for
+     a little air above it. */
+  --mark-floor: max(clamp(14px, 14px + 0.4 * (var(--short) - 60px), 22px), var(--inset-top) + 15px);
+
+  /* First the sky goes: up to where the mark and a two-line heading still
+     stand clear of the tag on the cabin. */
+  --sky-room: max(
+    0px,
+    0.338 * var(--c) - (max(22px, var(--inset-top) + 15px) + 32px + var(--lk-scale) * 31.1 * var(--u))
+  );
+  --sky: min(var(--short), var(--sky-room));
+  /* Then the water draws in: what is still missing once the sky has given. */
+  --tight: max(0px, var(--short) - var(--sky));
+
+  --mark-y: max(0.0875 * var(--c) - var(--sky) + var(--spare), var(--mark-floor));
+
+  /* The paper: 47.7% of the composition, taller for larger type, a little
+     shorter on a short screen so the lights keep their water. */
+  --grow: max(0px, (var(--lk-scale) - 1) * 50 * var(--u) - 0.5 * var(--tight));
+  --paper: calc(0.477 * var(--c) + var(--grow) - 0.3 * var(--tight));
+  --pan: calc(0.1786 * var(--c));
+  /* 53.65 at the measuring frame, and always to just above the paper. */
+  --lift: calc(53.65 * var(--u) + 0.49 * var(--tight) + var(--grow) - 0.3 * var(--tight));
+}
+
+.now-frame button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  text-align: inherit;
+}
+
+.now-frame button:active {
+  opacity: 0.75;
+}
+
+/* An icon is its control's type size unless its place says otherwise. Sized
+   here, not on the element: an SVG's own width attribute knows no `--u`. */
+.now-frame .now-tag svg {
+  width: calc(3.8 * var(--u));
+  height: calc(3.8 * var(--u));
+}
+
+.now-frame .now-later svg {
+  width: calc(4.4 * var(--u));
+  height: calc(4.4 * var(--u));
+}
+
+.now-frame .now-pulse svg {
+  width: calc(7.1 * var(--u));
+  height: calc(7.1 * var(--u));
+}
+
+.now-frame .now-fold svg {
+  width: calc(4.5 * var(--u));
+  height: calc(4.5 * var(--u));
+}
+
+.now-frame .now-act svg {
+  width: calc(6.2 * var(--u));
+  height: calc(6.2 * var(--u));
+}
+
+.now-frame .now-dock-item svg {
+  width: calc(5.5 * var(--u));
+  height: calc(5.5 * var(--u));
+}
+
+/* Said, not shown. */
+.now-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── The composition: painting and landmarks, together ────────────────────── */
+
+.now-comp {
+  position: absolute;
+  top: calc(var(--spare) - var(--sky));
+  left: 0;
+  width: 100%;
+  height: var(--c);
+}
+
+/* The one painting. Mounted once, moved, never replaced.
+
+   Everything that travels does so on a `translate3d`, which is a layer of its
+   own already. `will-change: transform` is left off on purpose: it stops the
+   browser re-aligning a layer that comes to rest between two pixels, and the
+   type on it goes soft. */
+.now-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: var(--lk-sky);
+  background-position: center 50%;
+  background-repeat: no-repeat;
+  background-size: 100% auto;
+  transform: translate3d(0, calc(-1 * var(--pan) * var(--travel)), 0);
+}
+
+/* The two approved veils: daylight at rest, and the brighter haze that keeps
+   the lights legible above the paper. They trade places as the journal opens.
+
+   These two do get a layer each. Fading one inside the painting's own layer
+   would have the browser draw the whole painting again on every frame of the
+   motion. The price is a rounding of one level in 255. */
+.now-backdrop::before,
+.now-backdrop::after {
+  position: absolute;
+  content: '';
+  will-change: opacity;
+}
+
+.now-backdrop::before {
+  inset: 17.86% 0 29.14%;
+  background: linear-gradient(#d6f0fba6, transparent 30%, transparent 73%, #e0f8fcaa 93%, #d2eff3 100%);
+  opacity: var(--travel);
+}
+
+.now-backdrop::after {
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    #fff9e44d,
+    #fffbef2b 22%,
+    transparent 33%,
+    transparent 59%,
+    #d9f3fb55 70%,
+    #e5f7fc33 85%,
+    transparent
+  );
+  opacity: calc(1 - var(--travel));
+}
+
+/* What is only said at rest. In two parts, sky and shore, so that the lights
+   between them are reached in the order they are seen; they move as one. */
+.now-overview {
+  position: absolute;
+  inset: 0;
+  transform: translate3d(0, calc(-1 * var(--pan) * var(--travel)), 0);
+  opacity: clamp(0, calc(1 - 2.5 * var(--travel)), 1);
+  pointer-events: none;
+}
+
+.now-overview > * {
+  pointer-events: auto;
+}
+
+.now-overview[inert] > *,
+.now-paper[inert] {
+  pointer-events: none;
+}
+
+/* ── The mark ─────────────────────────────────────────────────────────────── */
+
+.now-frame .now-brand {
+  position: absolute;
+  top: calc(var(--mark-y) + var(--sky) - var(--spare) - 3%);
+  left: 24%;
+  width: 52%;
+  height: 6%;
+  min-height: 44px;
+  gap: calc(2 * var(--u));
+  color: #154761;
+  font: 700 calc(var(--lk-scale) * max(11px, 3.03 * var(--u))) / 1 var(--lk-sans);
+  letter-spacing: 0.27em;
+  text-shadow: 0 1px 8px #effbffcf;
+  transform: translateY(calc(-4% * var(--travel)));
+}
+
+/* Where the top of the sky is out of view, so is the top of the button. Its
+   reach goes down instead of its drawing. */
+.now-brand::after {
+  position: absolute;
+  inset: 0 0 -8px;
+  content: '';
+}
+
+.now-mark {
+  position: relative;
+  width: calc(4.5 * var(--u));
+  aspect-ratio: 1;
+  flex: none;
+  border: 1.5px solid #1c566d;
+  border-radius: 50%;
+  background: linear-gradient(90deg, #1c566d 50%, transparent 50%);
+}
+
+.now-mark::after {
+  position: absolute;
+  top: -22%;
+  left: calc(50% - 0.75px);
+  width: 1.5px;
+  height: 144%;
+  background: #1c566d;
+  content: '';
+}
+
+/* ── The sky: one direction ───────────────────────────────────────────────── */
+
+.now-kicker {
+  color: #3b6270;
+  font: 700 calc(var(--lk-scale) * max(11px, 2.93 * var(--u))) / 1.2 var(--lk-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.now-hero {
+  position: absolute;
+  top: max(13.3%, var(--mark-y) + 24px + var(--sky) - var(--spare));
+  left: 4%;
+  width: 92%;
+  text-align: center;
+}
+
+.now-hero h1 {
+  margin: 0;
+  font: inherit;
+}
+
+.now-frame .now-sky-action {
+  width: 100%;
+  min-height: 44px;
+  flex-direction: column;
+  text-align: center;
+}
+
+/* One line when it fits, two when the words need them, never more. The pad
+   and its negative margin give the clamp's clipping edge room for a descender. */
+.now-headline {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * 9.05 * var(--u)) / 1.09 var(--lk-serif);
+  letter-spacing: -0.043em;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.now-hero .now-headline {
+  margin: calc(1.8 * var(--u) - 0.1em) 0 calc(0.8 * var(--u) - 0.2em);
+  padding: 0.1em 0.1em 0.2em;
+}
+
+.now-caption {
+  display: block;
+  color: #244e61;
+  font: 400 calc(var(--lk-scale) * max(12px, 3.77 * var(--u))) / 1.4 var(--lk-sans);
+}
+
+/* ── The landmarks ────────────────────────────────────────────────────────── */
+
+.now-frame .now-place {
+  position: absolute;
+  top: 33.8%;
+  right: 12.8%;
+  width: 26%;
+  height: 17%;
+  flex-direction: column;
+  justify-content: flex-start;
+  color: #183f4d;
+}
+
+.now-frame .now-place-day {
+  top: 37.1%;
+  right: auto;
+  left: 12.5%;
+  height: 14%;
+}
+
+.now-tag {
+  display: flex;
+  align-items: center;
+  gap: calc(1.4 * var(--u));
+  border-radius: calc(8 * var(--u));
+  padding: calc(1.65 * var(--u)) calc(2.85 * var(--u));
+  background: #fffaf0;
+  box-shadow: 0 1px 2px #4f311938, 0 3px 11px #63371f38;
+  color: #173f50;
+  font: 700 calc(var(--lk-scale) * max(11px, 3.16 * var(--u))) / 1.2 var(--lk-sans);
+  white-space: nowrap;
+}
+
+.now-stem {
+  position: relative;
+  display: block;
+  height: calc(4.5 * var(--u));
+  border-left: 1.4px solid #fff8e5;
+  filter: drop-shadow(0 1px 2px #543719);
+}
+
+.now-stem::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: calc(1.4 * var(--u));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff9ee;
+  content: '';
+  transform: translate(-59%, 50%);
+}
+
+/* The press area is the landmark; the ring belongs on the tag. */
+.now-frame .now-place:focus-visible {
+  outline: none;
+}
+
+.now-place:focus-visible .now-tag {
+  outline: 2px solid var(--lk-blue);
+  outline-offset: 3px;
+}
+
+/* ── The five lights ──────────────────────────────────────────────────────── */
+
+.now-lights {
+  position: absolute;
+  top: calc(61.7% - 0.51 * var(--tight));
+  right: 3.6%;
+  left: 3.6%;
+  display: flex;
+  height: 13.7%;
+  isolation: isolate;
+  transform: translate3d(0, calc(-1 * var(--lift) * var(--travel)), 0);
+}
+
+.now-frame .now-light {
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: calc((2.55 - 0.8 * var(--travel)) * var(--u));
+  color: #134158;
+  font: 700 calc(var(--lk-scale) * max(11px, 3.28 * var(--u))) / 1.2 var(--lk-sans);
+  text-shadow: 0 1px 5px #fffdf6ab;
+}
+
+.now-light-label {
+  max-width: 100%;
+  overflow: hidden;
+  /* Room for the shadow, inside the clip. */
+  margin: 0 0 -4px;
+  padding: 0 2px 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-water {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: calc(74% - 28.5% * var(--travel));
+  flex: none;
+  isolation: isolate;
+}
+
+.now-ring {
+  position: absolute;
+  bottom: 0;
+  left: 17.5%;
+  width: 65%;
+  height: 10%;
+  border: 1.3px solid #ffffffec;
+  border-radius: 50%;
+  box-shadow: 0 2px 3px #074e7145;
+}
+
+.now-ring::before {
+  position: absolute;
+  inset: -48% -19%;
+  border: 1px solid #fff9;
+  border-radius: 50%;
+  content: '';
+}
+
+.now-beam {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  width: calc((2.65 - 0.55 * var(--travel)) * var(--u));
+  height: var(--tall);
+  border-radius: calc(2 * var(--u));
+  background: linear-gradient(to top, transparent 0, var(--beam) 34%, var(--beam) 100%);
+  box-shadow: inset calc(0.3 * var(--u)) 0 calc(0.6 * var(--u)) #ffffff77, 0 0 8px #fff9;
+  transform: translateX(-50%);
+}
+
+/* Content-box, as the specimen has it: the pale rim is outside the point. */
+.now-frame .now-beam::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  box-sizing: content-box;
+  width: calc(4 * var(--u));
+  height: calc(4 * var(--u));
+  border: calc(0.55 * var(--u)) solid #fffdf6;
+  border-radius: 50%;
+  background: radial-gradient(circle, white 0 15%, var(--beam) 50% 100%);
+  box-shadow: 0 0 14px 5px #fff9, 0 0 10px var(--beam);
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.now-halo {
+  position: absolute;
+  bottom: 69%;
+  left: 27%;
+  width: 46%;
+  height: 10%;
+  border: 1.2px solid #fffef5;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px #26719438;
+}
+
+/* ── The next anchor, and the microphone ──────────────────────────────────── */
+
+/* Centres a control that is 64% wide until its words need more. */
+.now-later-row {
+  position: absolute;
+  top: calc(77.7% - 0.6 * var(--tight));
+  right: 4%;
+  left: 4%;
+  display: flex;
+  justify-content: center;
+}
+
+.now-frame .now-overview > .now-later-row {
+  pointer-events: none;
+}
+
+.now-frame .now-later {
+  min-width: 69.5652%;
+  max-width: 100%;
+  min-height: max(44px, 0.058 * var(--c));
+  gap: calc(2.3 * var(--u));
+  border-radius: calc(8 * var(--u));
+  padding: calc(1.2 * var(--u)) calc(4 * var(--u));
+  background: #fffdf1e8;
+  box-shadow: 0 1px 4px #15617926;
+  font: 700 calc(var(--lk-scale) * max(12px, 3.77 * var(--u))) / 1.3 var(--lk-sans);
+  pointer-events: auto;
+  /* Vertical movement here is the journal's. Pinching stays the browser's. */
+  touch-action: pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.now-later-text {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.now-later-time {
+  flex: none;
+}
+
+.now-frame .now-pulse {
+  position: absolute;
+  bottom: calc(var(--tight) + max(0.052 * var(--c) - 0.23 * var(--tight), var(--inset-bottom) + 8px));
+  left: 42%;
+  width: calc(16 * var(--u));
+  min-width: 46px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fffbef;
+  box-shadow: 0 2px 12px #13455b29, 0 0 0 calc(1.15 * var(--u)) #ffffff58, 0 0 0 calc(1.45 * var(--u)) #fff8;
+  color: #135275;
+}
+
+.now-frame .now-pulse:focus-visible {
+  outline-offset: calc(1.45 * var(--u) + 2px);
+}
+
+/* ── Something is not backed up ───────────────────────────────────────────── */
+
+.now-frame .now-backup {
+  position: absolute;
+  top: calc(var(--mark-y) + var(--sky) - var(--spare) - 22px);
+  right: calc(2.4 * var(--u));
+  width: 44px;
+  height: 44px;
+  color: #173f50;
+}
+
+.now-backup-tag {
+  display: flex;
+  width: max(28px, 7.4 * var(--u));
+  aspect-ratio: 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #fffaf0;
+  box-shadow: 0 1px 2px #4f311926, 0 2px 8px #63371f26;
+}
+
+/* ── The Field Journal ────────────────────────────────────────────────────── */
+
+.now-paper {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--h) - var(--paper));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: calc(6.8 * var(--u)) calc(6.8 * var(--u)) 0 0;
+  background: var(--lk-paper);
+  box-shadow: 0 -1px 6px #194a5c0d;
+  touch-action: pan-x pinch-zoom;
+  transform: translate3d(0, calc(104% - 104% * var(--travel)), 0);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.now-frame .now-fold {
+  height: calc(11.9 * var(--u));
+  min-height: 44px;
+  flex: none;
+  justify-content: space-between;
+  gap: calc(1 * var(--u));
+  margin: 0 calc(6.4 * var(--u));
+  padding-top: calc(2.7 * var(--u));
+  color: #1f6683;
+  font: 700 calc(var(--lk-scale) * max(11px, 3.15 * var(--u))) / 1.1 var(--lk-sans);
+  touch-action: pinch-zoom;
+}
+
+/* The grabber. */
+.now-fold::before {
+  position: absolute;
+  top: calc(2 * var(--u));
+  left: 44.85%;
+  width: calc(10.3 * var(--u));
+  height: calc(1.1 * var(--u));
+  border-radius: 50px;
+  background: #a99f8d85;
+  content: '';
+}
+
+.now-frame .now-fold:focus-visible {
+  outline-offset: -3px;
+}
+
+.now-date {
+  color: var(--lk-date);
+  letter-spacing: 0.115em;
+}
+
+.now-fold-text {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(1 * var(--u));
+}
+
+/* Everything between the fold and the dock. It scrolls as one page when it has
+   to; at the measuring frame, with three things left today, it never has to. */
+.now-page {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 calc(6.4 * var(--u));
+  scrollbar-width: none;
+  touch-action: pan-y pinch-zoom;
+}
+
+.now-page::-webkit-scrollbar {
+  display: none;
+}
+
+/* The last line on screen fades while there is more under it. */
+.now-page[data-more='true'] {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 9 * var(--u)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 9 * var(--u)), transparent);
+}
+
+.now-page > * {
+  flex: none;
+}
+
+/* Two stretches of quiet: above the agenda and below it. They give way before
+   the words do, which is what lets a two-line heading keep three rows. */
+.now-page > .now-gap {
+  flex: 1000 0 10px;
+  max-height: calc(7.682 * var(--u));
+}
+
+.now-page::after {
+  flex: 1000 0 4px;
+  max-height: calc(2.792 * var(--u));
+  content: '';
+}
+
+/* With more than three rows, show the fourth begin. */
+.now-page[data-long='true'] > .now-gap {
+  flex-basis: calc(5.6 * var(--u));
+}
+
+.now-lead {
+  position: relative;
+}
+
+.now-lead[data-action='true'] .now-lead-words {
+  /* The check keeps its place, however long the heading is. */
+  padding-right: calc(max(44px, 12 * var(--u)) + 2.4 * var(--u));
+}
+
+.now-lead h1 {
+  margin: 0;
+  font: inherit;
+}
+
+.now-lead .now-headline {
+  margin: -0.1em -0.1em calc(0.8 * var(--u) - 0.2em);
+  padding: 0.1em 0.1em 0.2em;
+  font-size: calc(var(--lk-scale) * 8.21 * var(--u));
+  text-wrap: wrap;
+}
+
+.now-lead .now-caption {
+  color: #576660;
+  font-size: calc(var(--lk-scale) * max(12px, 3.72 * var(--u)));
+}
+
+.now-frame .now-act {
+  position: absolute;
+  top: calc(0.25 * var(--u));
+  right: calc(-0.6 * var(--u));
+  width: calc(12 * var(--u));
+  min-width: 44px;
+  height: calc(12 * var(--u));
+  min-height: 44px;
+  border-radius: 50%;
+  background: #e6f1e6;
+  color: #24704d;
+}
+
+/* Two things that cannot both be met: one short choice. */
+.now-choices {
+  display: grid;
+  gap: calc(2 * var(--u));
+  grid-template-columns: 1fr 1fr;
+  margin-top: calc(2.6 * var(--u));
+}
+
+.now-frame .now-choice {
+  min-height: 44px;
+  border-radius: max(10px, 3 * var(--u));
+  padding: calc(1.6 * var(--u)) calc(2.6 * var(--u));
+  background: var(--lk-wash);
+  color: #195576;
+  font: 700 calc(var(--lk-scale) * max(12px, 3.5 * var(--u))) / 1.25 var(--lk-sans);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.now-agenda {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.now-agenda-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 calc(3 * var(--u));
+  margin: 0 0 calc(0.9 * var(--u));
+}
+
+.now-agenda-head .now-kicker {
+  margin: 0;
+  color: #637878;
+  letter-spacing: 0.135em;
+}
+
+.now-agenda-head::after {
+  height: 1px;
+  min-width: calc(4 * var(--u));
+  flex: 1;
+  order: 1;
+  background: #e4decf;
+  content: '';
+}
+
+/* All-day context, and what can be trusted about the calendar. */
+.now-quiet {
+  margin: 0;
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(11px, 3.1 * var(--u))) / 1.35 var(--lk-sans);
+}
+
+.now-agenda-head .now-quiet {
+  order: 2;
+}
+
+.now-allday {
+  flex: none;
+  padding: calc(0.8 * var(--u)) 0;
+}
+
+.now-rows {
+  display: grid;
+  flex: 1 0 auto;
+  align-content: start;
+  /* 44px at least, the specimen's 48.8 when there is room for it. */
+  grid-auto-rows: minmax(max-content, calc(var(--lk-scale) * 12.4205 * var(--u)));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-row {
+  display: flex;
+  min-height: 44px;
+}
+
+.now-event,
+.now-frame button.now-event {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(3.9 * var(--u));
+  color: #173c4c;
+  font: 400 calc(var(--lk-scale) * max(13px, 4.12 * var(--u))) / 1 var(--lk-sans);
+  text-align: left;
+}
+
+.now-event time {
+  width: calc(var(--lk-scale) * 13 * var(--u));
+  flex: none;
+  color: #416174;
+  font-size: calc(var(--lk-scale) * max(12px, 3.65 * var(--u)));
+  font-variant-numeric: tabular-nums;
+}
+
+.now-event-title {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.now-event[aria-expanded='true'] .now-event-title {
+  display: block;
+  padding: calc(1.6 * var(--u)) 0;
+}
+
+.now-row[data-next='true'] .now-event {
+  color: #165f82;
+}
+
+.now-row[data-next='true'] time {
+  color: #1a6990;
+  font-weight: 700;
+}
+
+.now-interval {
+  flex: none;
+  margin-left: auto;
+  color: #40687a;
+  font-size: calc(var(--lk-scale) * max(11px, 3.1 * var(--u)));
+}
+
+/* ── The dock ─────────────────────────────────────────────────────────────── */
+
+.now-dock {
+  display: grid;
+  height: min(23.6%, 24.405 * var(--u));
+  min-height: 68px;
+  flex: none;
+  align-items: center;
+  border-top: 1px solid var(--lk-line);
+  /* The specimen's own allowance already clears a home indicator. */
+  padding: 0 4.6% max(4 * var(--u), var(--inset-bottom) - 19px);
+  grid-template-columns: 1fr 1fr 1.17fr 1fr 1fr;
+}
+
+.now-frame .now-dock-item {
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: calc(0.9 * var(--u));
+  color: #546967;
+  font: 400 calc(var(--lk-scale) * max(11px, 2.96 * var(--u))) / 1.05 var(--lk-sans);
+}
+
+.now-frame .now-dock-item[aria-current] {
+  color: #175f89;
+  font-weight: 700;
+}
+
+.now-frame .now-dock-item:focus-visible {
+  outline-offset: -4px;
+}
+
+.now-frame .now-dock .now-pulse {
+  position: relative;
+  inset: auto;
+  width: calc(14.5 * var(--u));
+  min-width: 44px;
+  justify-self: center;
+  background: var(--lk-blue-deep);
+  box-shadow: 0 2px 6px #00345320, 0 0 0 calc(1.05 * var(--u)) #d2e7ef;
+  color: #fffdf5;
+}

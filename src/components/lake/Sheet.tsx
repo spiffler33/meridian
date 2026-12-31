@@ -86,9 +86,16 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
         cancelAnimationFrame(second);
       };
     }
+    // Only a sheet that is actually up has a leave to wait out. Without this
+    // guard a sheet mounted closed starts the timer anyway and queues a
+    // `setMounted(false)` that changes nothing — and a later open, arriving at
+    // sync priority from the layer store, renders once and is then overruled
+    // by the replay of that stale update: the layer opens, history is right,
+    // and the dialog never appears.
+    if (!mounted) return;
     const timer = window.setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, mounted]);
 
   // Focus in on open, and back to the opener once the sheet is gone.
   useEffect(() => {
