@@ -472,20 +472,52 @@ export async function getPulses(): Promise<PulseRow[]> {
  * No network stands between this and a saved line: `commit` writes the outbox
  * and rebuilds state, and the push happens later, or tomorrow, or never
  * without the line being lost.
+ *
+ * Two options, for a note whose words arrive later than the moment it is
+ * about — a recording typed out, a save that had to be tried again:
+ *
+ * - `at` keeps the instant the owner began. Without it, now.
+ * - `id` makes the write idempotent. A pulse that already carries it is
+ *   returned as it stands and nothing is written, so a double tap, a retry and
+ *   a crash after the write all end at one pulse. What comes back can
+ *   therefore hold older words than `text`: the caller compares.
  */
-export async function createPulse(text: string): Promise<PulseRow> {
-  await hydrate();
+export async function createPulse(text: string, options: PulseCaptureOptions = {}): Promise<PulseRow> {
+  const { id, at } = options;
+  if (id === undefined) {
+    await hydrate();
+    return writePulse(newId(), text, at);
+  }
+  // Looking and writing are one turn of the queue. Apart, two taps in the same
+  // second would both look, both find nothing, and both write.
+  return serializePulseWrite(async () => {
+    await hydrate();
+    return readPulseRows().find((row) => row.id === id) ?? writePulse(id, text, at);
+  });
+}
 
-  const entityId = newId();
+export interface PulseCaptureOptions {
+  /** ISO instant the owner began. */
+  at?: string;
+  /** Minted by the caller when the capture began. */
+  id?: string;
+}
+
+async function writePulse(entityId: string, text: string, at: string = nowIso()): Promise<PulseRow> {
   await commit([
     {
       entity: ENTITY.pulse,
       entityId,
       type: 'upsert',
-      fields: { text: text.trim(), at: nowIso() },
+      fields: { text: text.trim(), at },
     },
   ]);
 
+  // The write is durable from here. A pull that landed while it was being made
+  // dropped the session, and reading back from an empty one would report a
+  // saved line as lost; this reads the outbox back in first. Otherwise it is
+  // already resolved and costs nothing.
+  await hydrate();
   return required(
     readPulseRows().find((row) => row.id === entityId),
     'create pulse'
@@ -493,12 +525,54 @@ export async function createPulse(text: string): Promise<PulseRow> {
 }
 
 /**
+ * Correct one pulse: the old line goes and a new one stands in its place, in
+ * one commit, so there is no instant at which neither or both exist.
+ *
+ * Still not an edit. The old utterance stays in the journal as it was said,
+ * under its tombstone; the correction is a new utterance superseding it, with
+ * an id of its own and the ORIGINAL instant, because the moment being described
+ * did not move. Being new is also what retires the old interpretation: nothing
+ * coded from the wrong words is carried over, and a coder still answering for
+ * them finds no row to write to (`enrichPulse`).
+ *
+ * The same words are not a correction and write nothing. No words at all are a
+ * delete wearing the wrong name, and are refused.
+ */
+export async function correctPulse(id: string, text: string): Promise<PulseRow> {
+  return serializePulseWrite(async () => {
+    await hydrate();
+    const existing = required(
+      readPulseRows().find((row) => row.id === id),
+      'correct pulse'
+    );
+    const corrected = text.trim();
+    if (corrected === existing.text) return existing;
+    if (corrected.length === 0) {
+      throw new DataServiceError('Failed to correct pulse: there is no text to put in its place', 'EMPTY');
+    }
+
+    const entityId = newId();
+    await commit([
+      { entity: ENTITY.pulse, entityId: id, type: 'delete' },
+      { entity: ENTITY.pulse, entityId, type: 'upsert', fields: { text: corrected, at: existing.at } },
+    ]);
+
+    await hydrate();
+    return required(
+      readPulseRows().find((row) => row.id === entityId),
+      'correct pulse'
+    );
+  });
+}
+
+/**
  * Delete one pulse.
  *
  * A tombstone, like every other delete here: the line is gone on every device
  * that folds it, and the journal still holds what was said. There is no edit —
- * delete and retype is the whole edit story, which keeps "verbatim" a property
- * of the record rather than a promise about a code path.
+ * delete and say it again is the whole edit story (`correctPulse` is exactly
+ * that, in one commit), which keeps "verbatim" a property of the record rather
+ * than a promise about a code path.
  */
 export async function deletePulse(id: string): Promise<void> {
   await hydrate();
