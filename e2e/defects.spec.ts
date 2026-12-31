@@ -12,7 +12,7 @@
  * reproduced on every run.
  */
 
-import { walkthroughB } from './fixtures/scenarios'
+import { fresh, walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
@@ -108,4 +108,19 @@ test('Q17: Forward does not open the microphone', async ({ page, wire, browserNa
   await expect(sheet).toBeVisible()
   await page.waitForTimeout(400)
   expect(await page.evaluate(() => (window as unknown as { e2eAsked: number }).e2eAsked)).toBe(1)
+})
+
+test('Q18: a note given an area moves its light at once', async ({ page, wire }) => {
+  test.fail(true, 'what is now is read at the last minute tick, so a note made since is taken for something still ahead')
+  await seed(page, wire, fresh())
+  const { pulse, sheet, light } = await sceneReady(page)
+  // Any moment but the first instant of a minute.
+  await page.clock.runFor(3_000)
+  await pulse.click()
+  await sheet.getByRole('textbox', { name: 'The note' }).fill('Back on the water')
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await sheet.getByRole('button', { name: 'Self', exact: true }).click()
+  await expect(sheet.getByRole('button', { name: 'Undo Self' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(light('Self')).toHaveAccessibleName('Self, some evidence this week', { timeout: 3_000 })
 })
