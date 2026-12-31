@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeMediaRecorder, installMicrophone, setVisible } from './fakes';
 import type { Microphone, MicrophoneOptions } from './fakes';
-import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, PIECE_MS } from './limits';
+import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, MUTE_GRACE_MS, PIECE_MS } from './limits';
 import { recordingSupport, startRecorder } from './recorder';
 import type { Recorder } from './recorder';
 
@@ -224,7 +224,6 @@ describe('every way a recording can end releases the microphone in the same turn
   const endings: Ending[] = [
     ['the owner stops it', 'stopped', (recorder) => recorder.stop()],
     ['the device goes away', 'interrupted', () => microphone.streams[0].track.end()],
-    ['a call takes it', 'interrupted', () => microphone.streams[0].track.mute()],
     ['the app leaves the screen', 'hidden', () => setVisible(false)],
     ['the page is put away', 'hidden', () => void window.dispatchEvent(new Event('pagehide'))],
     ['the recorder breaks', 'recorder-failed', () => microphone.recorder().fail()],
@@ -245,6 +244,35 @@ describe('every way a recording can end releases the microphone in the same turn
     // What had been said is handed over, not dropped with the track.
     expect(pieces).toHaveLength(2);
     expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ why }));
+  });
+
+  it('when a call takes the microphone and keeps it', async () => {
+    const { pieces, onEnd } = await recording();
+    microphone.recorder().hear(1);
+    microphone.streams[0].track.mute();
+    await vi.advanceTimersByTimeAsync(MUTE_GRACE_MS - 1);
+    expect(microphone.released()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(microphone.released()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pieces).toHaveLength(1);
+    expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ why: 'interrupted' }));
+  });
+
+  it('but not when the microphone only goes quiet for a moment', async () => {
+    const { recorder, onEnd } = await recording();
+    const [{ track }] = microphone.streams;
+    for (let blink = 0; blink < 3; blink += 1) {
+      track.mute();
+      await vi.advanceTimersByTimeAsync(MUTE_GRACE_MS - 1);
+      track.unmute();
+      await vi.advanceTimersByTimeAsync(MUTE_GRACE_MS * 2);
+    }
+    expect(microphone.released()).toBe(false);
+    expect(onEnd).not.toHaveBeenCalled();
+    recorder.stop();
+    await vi.advanceTimersByTimeAsync(MUTE_GRACE_MS * 2);
+    expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
   it('when three minutes are up, and not before', async () => {

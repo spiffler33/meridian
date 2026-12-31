@@ -80,6 +80,16 @@ function begin(): CaptureIdentity {
   return { id: newId(), at: new Date().toISOString() };
 }
 
+type Restored = Extract<CaptureEvent, { type: 'restored' }>;
+
+/**
+ * Words a sheet was closed on that this device would take neither as a draft
+ * nor as a note. Memory is then the only place they are, and it is this
+ * module's rather than the sheet's: each view has a sheet of its own, and going
+ * from one to another puts the first away for good.
+ */
+let leftBehind: Restored | null = null;
+
 export function createCapture(): Capture {
   let state: CaptureState = INITIAL;
   const listeners = new Set<() => void>();
@@ -172,8 +182,8 @@ export function createCapture(): Capture {
     wordsWritten = wordsNow;
   }
 
-  /** Words the sheet was closed on that this device never took. Memory is then the only place they are. */
-  function stranded(): Extract<CaptureEvent, { type: 'restored' }> | null {
+  /** The words in this sheet, when this device never took them. */
+  function stranded(): Restored | null {
     const { phase, capture, text, heardBy, clip } = state;
     if (wordsNow === wordsWritten || phase === 'saved' || capture === null || isBlank(text)) return null;
     // A recording it would not take either is gone, and does not come back as
@@ -285,7 +295,10 @@ export function createCapture(): Capture {
         await dropEmptyRecording(id).catch(() => undefined);
         send({ type: 'ended', id, clip: null, why: end.why });
         // Words typed beside it were stored on the record that just went.
-        if (state.capture?.id === id && !isBlank(state.text)) changeWords();
+        if (state.capture?.id === id && !isBlank(state.text)) {
+          changeWords();
+          await writeWords();
+        }
         return;
       }
 
@@ -398,7 +411,8 @@ export function createCapture(): Capture {
     isOpen = true;
     opening += 1;
     heldSound = null;
-    const left = stranded();
+    const left = stranded() ?? leftBehind;
+    leftBehind = null;
     forgetWords();
     send({ type: 'opened' });
     updateHolds();
@@ -419,7 +433,9 @@ export function createCapture(): Capture {
     stopWatching = () => undefined;
     if (state.phase === 'asking') stopAsking();
     else if (state.phase === 'recording') recording?.recorder?.stop();
-    void writeWords();
+    void writeWords().then(() => {
+      if (!isOpen) leftBehind = stranded() ?? leftBehind;
+    });
     updateHolds();
   }
 
@@ -443,6 +459,7 @@ export function createCapture(): Capture {
       const note = await saveNote({ id, at, text });
       // Unless the sheet has since been opened on something else.
       if (state.capture?.id === id) forgetWords();
+      if (leftBehind?.capture.id === id) leftBehind = null;
       send({ type: 'saved', id, note });
       if (heldSound?.id === id) heldSound = null;
       void settle(id).catch(() => undefined);

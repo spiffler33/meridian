@@ -17,6 +17,7 @@ export class FakeTrack {
   readyState: 'live' | 'ended' = 'live';
   onended: (() => void) | null = null;
   onmute: (() => void) | null = null;
+  onunmute: (() => void) | null = null;
 
   /** The page letting go. No event: the page already knows. */
   stop(): void {
@@ -32,6 +33,11 @@ export class FakeTrack {
   /** Something else took the microphone: a call, another app. */
   mute(): void {
     this.onmute?.();
+  }
+
+  /** And gave it back. */
+  unmute(): void {
+    this.onunmute?.();
   }
 }
 

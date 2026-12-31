@@ -16,7 +16,7 @@
  * in it is not something this file could know.
  */
 
-import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, PIECE_MS } from './limits';
+import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, MUTE_GRACE_MS, PIECE_MS } from './limits';
 import type { RefusalReason, StopReason } from './machine';
 
 /** Plenty for one voice, and about a megabyte for the longest recording. */
@@ -109,17 +109,20 @@ function run(stream: MediaStream, mime: string, events: RecorderEvents): Recorde
   let bytes = 0;
   let over = false;
   let lastPieceTimer = 0;
+  let muteTimer = 0;
 
   const elapsed = () => performance.now() - startedAt;
 
   /** Let go of everything that listens. Runs once, at the first decision to end. */
   const release = () => {
     window.clearTimeout(limit);
+    window.clearTimeout(muteTimer);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', onPageHide);
     for (const track of tracks) {
       track.onended = null;
       track.onmute = null;
+      track.onunmute = null;
     }
     stopTracks(stream);
     awake.release();
@@ -191,10 +194,16 @@ function run(stream: MediaStream, mime: string, events: RecorderEvents): Recorde
   };
   media.onerror = () => finish('recorder-failed');
   for (const track of tracks) {
-    // A call, another app taking the microphone, a headset unplugged. Sound
-    // recorded after a mute is silence with a clock on it, so it ends there.
+    // The device is gone: a headset unplugged, permission withdrawn.
     track.onended = () => finish('interrupted');
-    track.onmute = () => finish('interrupted');
+    // Something else has the microphone. A call keeps it, and what would be
+    // recorded from there on is silence with a clock on it. A moment's quiet
+    // while a phone rearranges its sound is not that, so it gets that moment.
+    track.onmute = () => {
+      window.clearTimeout(muteTimer);
+      muteTimer = window.setTimeout(() => finish('interrupted'), MUTE_GRACE_MS);
+    };
+    track.onunmute = () => window.clearTimeout(muteTimer);
   }
 
   const startedAt = performance.now();

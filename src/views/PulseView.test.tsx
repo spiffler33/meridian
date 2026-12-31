@@ -522,15 +522,17 @@ describe('correcting a line', () => {
   const AT = '2026-08-27T09:00:00.000Z';
 
   async function withLine() {
+    // An id of its own each time, for the reason every line here is its own.
+    const id = newId();
     await enqueue([
       {
-        id: 'e-wrong',
+        id: newId(),
         device: 'a',
         seq: 1,
         ts: Date.parse(AT),
         type: 'upsert',
         entity: ENTITY.pulse,
-        entityId: 'p-wrong',
+        entityId: id,
         fields: { text: WRONG, at: AT },
       } satisfies JournalEvent,
     ]);
@@ -539,11 +541,11 @@ describe('correcting a line', () => {
     await screen.findByText(WRONG);
     fireEvent.click(screen.getByLabelText(/^actions for the pulse at/));
     fireEvent.click(screen.getByRole('button', { name: 'correct' }));
-    return screen.getByLabelText(/^correct the pulse at/) as HTMLTextAreaElement;
+    return { id, editor: screen.getByLabelText(/^correct the pulse at/) as HTMLTextAreaElement };
   }
 
   it('is two taps away, starts from the words as they stand, and replaces the line on enter', async () => {
-    const editor = await withLine();
+    const { id, editor } = await withLine();
     expect(editor).toHaveFocus();
     expect(editor.value).toBe(WRONG);
 
@@ -560,15 +562,15 @@ describe('correcting a line', () => {
     // Superseded in one commit, and what was first said is still in the journal.
     const events = (await peekOutbox<JournalEvent & OutboxRecord>()).filter((event) => event.entity === ENTITY.pulse);
     expect(events.map((event) => [event.type, event.entityId])).toEqual([
-      ['upsert', 'p-wrong'],
-      ['delete', 'p-wrong'],
+      ['upsert', id],
+      ['delete', id],
       ['upsert', row.id],
     ]);
     await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
   });
 
   it('makes one correction out of an impatient enter', async () => {
-    const editor = await withLine();
+    const { editor } = await withLine();
     fireEvent.change(editor, { target: { value: RIGHT } });
     fireEvent.keyDown(editor, { key: 'Enter' });
     fireEvent.keyDown(editor, { key: 'Enter' });
@@ -580,12 +582,12 @@ describe('correcting a line', () => {
   });
 
   it('leaves the line exactly as it was on escape', async () => {
-    const editor = await withLine();
+    const { id, editor } = await withLine();
     fireEvent.change(editor, { target: { value: RIGHT } });
     fireEvent.keyDown(editor, { key: 'Escape' });
 
     expect(await screen.findByText(WRONG)).toBeInTheDocument();
-    expect((await getPulses()).map((row) => row.id)).toEqual(['p-wrong']);
+    expect((await getPulses()).map((row) => row.id)).toEqual([id]);
   });
 });
 

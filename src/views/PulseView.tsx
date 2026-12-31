@@ -30,6 +30,7 @@ import type { Pulses } from '../hooks/usePulses';
 import { dayNutrition, kcalLabel } from '../lib/ledger';
 import type { DayNutrition } from '../lib/ledger';
 import { effectChipLabel, effectKey, vocabChipLabel } from '../lib/pulse';
+import { useIsHistoryPage } from '../pulse/historyPage';
 import { KeptRecordings } from '../pulse/KeptRecordings';
 import { LineEditor } from '../pulse/LineEditor';
 import { usePending } from '../pulse/usePending';
@@ -47,6 +48,7 @@ export function PulseView({ onCapture }: PulseViewProps = {}) {
   const pulses = usePulses(today, timeZone);
   const waiting = usePending();
   const { profile } = useApp();
+  useIsHistoryPage();
 
   // Pinned to the bottom: arriving shows the newest, and a captured line
   // scrolls itself into view rather than landing under the fold. Before paint,
