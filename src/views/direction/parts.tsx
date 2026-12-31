@@ -9,7 +9,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 import type { Area } from '../../direction/types';
-import { AREA_COLORS } from '../../direction/types';
+import { AREAS, AREA_COLORS } from '../../direction/types';
 import { useDirection } from './useDirection';
 import { areaLabel, inOrder } from './words';
 
@@ -254,10 +254,9 @@ export function AreaPills({
 }) {
   const { snapshot } = useDirection();
   const { labels } = snapshot.profile.preferences;
-  const all = Object.keys(AREA_COLORS) as Area[];
   return (
     <PillGroup legend={legend} hint={hint}>
-      {inOrder(all).map(area => (
+      {AREAS.map(area => (
         <Pill
           key={area}
           type="checkbox"
@@ -278,14 +277,13 @@ interface TickProps {
   type?: 'radio' | 'checkbox';
   name?: string;
   checked: boolean;
-  disabled?: boolean;
   onChange: (checked: boolean) => void;
   hint?: React.ReactNode;
   children: React.ReactNode;
 }
 
 /** One line of a list of choices: a native box, the words, and optionally a quieter line under them. */
-export function Tick({ type = 'checkbox', name, checked, disabled, onChange, hint, children }: TickProps) {
+export function Tick({ type = 'checkbox', name, checked, onChange, hint, children }: TickProps) {
   const id = useId();
   return (
     <div className="lkd-tick">
@@ -294,7 +292,6 @@ export function Tick({ type = 'checkbox', name, checked, disabled, onChange, hin
           type={type}
           name={name}
           checked={checked}
-          disabled={disabled}
           aria-describedby={hint ? id : undefined}
           onChange={event => onChange(event.target.checked)}
         />

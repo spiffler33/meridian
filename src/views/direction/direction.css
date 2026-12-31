@@ -195,10 +195,6 @@
   opacity: 0.75;
 }
 
-.lkd-page .lk-link:disabled {
-  opacity: 0.5;
-}
-
 .lkd-back > svg {
   width: 20px;
   height: 20px;
@@ -409,15 +405,12 @@
   opacity: 0.75;
 }
 
-.lkd-say:disabled {
-  opacity: 0.5;
-}
-
 .lkd-tick > label {
   display: flex;
   min-height: 44px;
   align-items: center;
   gap: 12px;
+  padding: 6px 0;
   color: var(--lk-ink);
   font: 400 calc(var(--lk-scale) * max(14px, 3.9cqw)) / 1.35 var(--lk-sans);
 }

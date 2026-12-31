@@ -281,16 +281,28 @@ describe('bringing something in', () => {
     expect(gateway.fake.writes()).toEqual([]);
   });
 
-  it('keeps the ticks when accepting is refused', async () => {
+  it('looks again when accepting is refused, and keeps the ticks that still mean something', async () => {
     const { gateway } = await showDirection(SEEDS.empty);
     await bring(FIRST);
+    await tap(sheet('Bring something in').getByLabelText('Lantern paper arrives'));
     await tap(sheet('Bring something in').getByLabelText('Kite festival tickets'));
+
+    // The other device takes one of the two first.
+    const elsewhere = await gateway.previewInbound(JSON.stringify(FIRST));
+    if (!elsewhere.ok) throw new Error('the preview was refused');
+    await gateway.applyInbound(elsewhere.token, ['lantern-1']);
     gateway.fake.failNext('applyInbound');
     await tap(sheet('Bring something in').getByRole('button', { name: 'Apply' }));
 
-    expect(sheet('Bring something in').getByRole('alert')).toHaveTextContent('Nothing was accepted. Try again.');
-    expect(sheet('Bring something in').getByLabelText('Kite festival tickets')).toBeChecked();
-    expect(gateway.fake.writes()).toEqual([]);
+    const dialog = sheet('Bring something in');
+    expect(dialog.getByRole('alert')).toHaveTextContent(/^Nothing was accepted\./);
+    expect(dialog.getAllByRole('checkbox')).toHaveLength(1);
+    expect(dialog.getByLabelText('Kite festival tickets')).toBeChecked();
+    expect(dialog.getByRole('listitem')).toHaveTextContent('Lantern paper arrivesAlready here');
+
+    await tap(dialog.getByRole('button', { name: 'Apply' }));
+    await sheetGone();
+    expect(section().getByRole('status')).toHaveTextContent('One item accepted.');
   });
 
   it('writes nothing when it is cancelled', async () => {
