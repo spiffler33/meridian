@@ -770,6 +770,26 @@ export function updatePendingCapture(id: string, patch: PendingCapturePatch): Pr
   })
 }
 
+/**
+ * Change a record, or begin it as `fresh` where there is none yet.
+ *
+ * For words, which are written while they are being typed and sometimes in the
+ * last moment a page has. One transaction rather than a look and then a write,
+ * so there is one trip to wait for and not two.
+ */
+export async function upsertPendingCapture(
+  fresh: PendingCaptureRecord,
+  patch: PendingCapturePatch
+): Promise<void> {
+  await amendPending(
+    fresh.id,
+    (record, store) => {
+      store.put({ ...record, ...patch }, captureKey(fresh.id))
+    },
+    fresh
+  )
+}
+
 /** Add one piece of sound to a capture that is still there, and bring its record up to date with it. */
 export function appendPendingAudio(
   id: string,
@@ -785,7 +805,8 @@ export function appendPendingAudio(
 
 async function amendPending(
   id: string,
-  amend: (record: PendingCaptureRecord, store: IDBObjectStore) => void
+  amend: (record: PendingCaptureRecord, store: IDBObjectStore) => void,
+  fresh?: PendingCaptureRecord
 ): Promise<boolean> {
   const tx = await beginTx(PENDING_AUDIO, 'readwrite')
   const store = tx.objectStore(PENDING_AUDIO)
@@ -793,10 +814,15 @@ async function amendPending(
   let failure: Error | null = null
   const req = store.get(captureKey(id)) as IDBRequest<PendingCaptureRecord | undefined>
   req.onsuccess = () => {
-    if (req.result === undefined) return
+    const record = req.result ?? fresh
+    if (record === undefined) return
     found = true
     try {
-      amend(req.result, store)
+      amend(record, store)
+      // Everything is asked for, so say so. Left to itself a transaction waits
+      // for this page to hear back about each request before it commits, and a
+      // page on its way out may not be here to.
+      tx.commit?.()
     } catch (error) {
       // A throw in here reaches the caller as a bare AbortError. Carry the
       // reason out by hand, as `getDeviceId` does.
