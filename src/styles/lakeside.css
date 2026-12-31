@@ -1,0 +1,296 @@
+/*
+ * Lakeside — the tokens, faces and small kit every Meridian 2027 surface shares.
+ *
+ * docs/meridian-2027/DESIGN.md is the decision; this file is its vocabulary.
+ * Now (Lakeside and the Field Journal), Direction, and the Pulse capture sheet
+ * are all built from what is here, so that they read as one instrument.
+ *
+ * The approved reference is measured in container-query widths against a
+ * 393px frame, and so is this: one `cqw` is one hundredth of the nearest `.lk`
+ * surface. Proportions therefore hold on every phone without a breakpoint.
+ * Every size also carries a pixel floor, because a proportion that shrinks a
+ * label below 11px on a small phone has stopped being a design decision.
+ *
+ * `--lk-scale` multiplies text. It is 1 unless the owner asks for larger type.
+ */
+
+/* ── The locked faces. Bytes pinned by docs/meridian-2027/ASSETS.sha256. ───── */
+
+@font-face {
+  font-family: 'Fraunces';
+  src: url('../assets/lakeside/fonts/fraunces/Fraunces_400Regular.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../assets/lakeside/fonts/dm-sans/DMSans_400Regular.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../assets/lakeside/fonts/dm-sans/DMSans_700Bold.woff') format('woff');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── Tokens ───────────────────────────────────────────────────────────────── */
+
+:root {
+  --lk-ink: #123e52;
+  --lk-copy: #315568;
+  --lk-blue: #196485;
+  --lk-blue-deep: #20698e;
+  --lk-paper: #fffaf0;
+  --lk-line: #e5ddcc;
+  --lk-date: #9a4b20;
+  --lk-quiet: #546967;
+  --lk-wash: #e9f2f3;
+
+  /* The sky at the very top of the painting, under its daylight veil. The
+     status bar and the overscroll above the scene take this, so the lake has
+     no visible edge. */
+  --lk-sky: #9dd7f4;
+
+  /* One colour per area. Colour identifies an area; red is Self, never failure. */
+  --lk-health: #158555;
+  --lk-work: #1676ca;
+  --lk-family: #eea01c;
+  --lk-build: #ee6b26;
+  --lk-self: #d9433e;
+
+  --lk-serif: 'Fraunces', Georgia, serif;
+  --lk-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --lk-scale: 1;
+}
+
+/* ── A Lakeside surface ───────────────────────────────────────────────────── */
+
+.lk {
+  container-type: inline-size;
+  color: var(--lk-ink);
+  color-scheme: light;
+  font-family: var(--lk-sans);
+  line-height: 1.24;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-align: left;
+}
+
+.lk *,
+.lk *::before,
+.lk *::after {
+  box-sizing: border-box;
+}
+
+.lk button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* The app-wide focus ring is the accent of whichever legacy theme is on. On a
+   Lakeside surface it is always lake blue, on paper or on water. */
+.lk :focus-visible {
+  outline: 2px solid var(--lk-blue);
+  outline-offset: 2px;
+}
+
+/* ── Type ─────────────────────────────────────────────────────────────────── */
+
+.lk-kicker {
+  font: 700 calc(var(--lk-scale) * max(11px, 2.93cqw)) / 1.2 var(--lk-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #3b6270;
+}
+
+.lk-kicker-date {
+  color: var(--lk-date);
+  letter-spacing: 0.115em;
+}
+
+.lk-title {
+  margin: 3cqw 0;
+  padding: 0;
+  font: 400 calc(var(--lk-scale) * max(24px, 7.2cqw)) / 1.13 var(--lk-serif);
+  letter-spacing: -0.035em;
+  color: var(--lk-ink);
+}
+
+.lk-text {
+  font: 400 calc(var(--lk-scale) * max(13px, 4cqw)) / 1.5 var(--lk-sans);
+  color: #344e57;
+}
+
+.lk-small {
+  font: 400 calc(var(--lk-scale) * max(12px, 3.4cqw)) / 1.4 var(--lk-sans);
+  color: var(--lk-quiet);
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────────── */
+
+.lk-option {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+  margin: 0;
+  border: none;
+  border-radius: max(10px, 3cqw);
+  padding: max(11px, 3.4cqw);
+  background: var(--lk-wash);
+  color: #195576;
+  font: 700 calc(var(--lk-scale) * max(13px, 3.72cqw)) / 1.3 var(--lk-sans);
+  text-align: left;
+}
+
+.lk-option:active {
+  opacity: 0.75;
+}
+
+.lk-option:disabled {
+  opacity: 0.5;
+}
+
+.lk-primary {
+  justify-content: center;
+  background: var(--lk-blue-deep);
+  color: #fff;
+}
+
+/* A quiet text action: undo, edit, "show 28 days". */
+.lk-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin: 0;
+  border: none;
+  padding: 0 0.25em;
+  background: none;
+  color: var(--lk-blue);
+  font: 700 calc(var(--lk-scale) * max(12px, 3.4cqw)) / 1.2 var(--lk-sans);
+}
+
+.lk-rule {
+  height: 1px;
+  border: none;
+  margin: 0;
+  background: var(--lk-line);
+}
+
+.lk-field {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--lk-line);
+  border-radius: max(10px, 3cqw);
+  padding: max(10px, 3cqw);
+  background: #fffdf6;
+  color: var(--lk-ink);
+  /* 16px at least: anything smaller makes iOS zoom the page on focus. */
+  font: 400 calc(var(--lk-scale) * max(16px, 4.1cqw)) / 1.45 var(--lk-sans);
+}
+
+/* 5.01:1 on the field, measured: a placeholder is an instruction and has to be readable. */
+.lk-field::placeholder {
+  color: #5e7270;
+}
+
+/* An area's dot. `--lk-dot` is set inline to the area's colour. */
+.lk-dot {
+  display: inline-block;
+  width: max(9px, 2.4cqw);
+  height: max(9px, 2.4cqw);
+  flex: none;
+  border-radius: 50%;
+  background: var(--lk-dot, var(--lk-quiet));
+}
+
+/* ── Sheets ───────────────────────────────────────────────────────────────── */
+
+.lk-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  background: #13384933;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+/* Over a legacy view there is no scene to sit inside: take the viewport, and
+   keep the sheet to a phone's width in the middle of it. */
+.lk-mask-viewport {
+  position: fixed;
+  z-index: 40;
+  justify-content: center;
+}
+
+.lk-mask[data-shown='true'] {
+  opacity: 1;
+}
+
+.lk-away {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+}
+
+.lk-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  max-height: 88%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: max(22px, 7cqw) max(22px, 7cqw) 0 0;
+  padding: max(24px, 7.5cqw) max(20px, 6.4cqw) calc(max(28px, 11cqw) + env(safe-area-inset-bottom, 0px));
+  background: var(--lk-paper);
+  box-shadow: 0 -8px 24px #123e5224;
+  transform: translate3d(0, 24px, 0);
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.lk-mask[data-shown='true'] .lk-sheet {
+  transform: translate3d(0, 0, 0);
+}
+
+.lk-close {
+  position: absolute;
+  top: max(10px, 3.7cqw);
+  right: 4%;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--lk-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lk-mask,
+  .lk-sheet {
+    transition: none;
+  }
+  .lk-sheet {
+    transform: none;
+  }
+}

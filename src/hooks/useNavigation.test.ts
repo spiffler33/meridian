@@ -70,7 +70,9 @@ describe('reading a read route', () => {
   it('does not mistake another hash that starts the same way for a read route', () => {
     goTo('#/readings');
     const { result } = renderHook(() => useNavigation());
-    expect(result.current.view).toBe('tower');
+    // Not a read route, and not any other view's either: the default, which
+    // since Meridian 2027 is Now rather than Tower.
+    expect(result.current.view).toBe('now');
   });
 });
 

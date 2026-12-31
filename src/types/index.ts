@@ -67,8 +67,22 @@ export interface AppState {
   dailyData: Record<string, DailyData>; // Keyed by YYYY-MM-DD
 }
 
-// View types for navigation
-export type ViewType = 'tower' | 'pulse' | 'habits' | 'year' | 'read' | 'settings';
+/**
+ * View types for navigation.
+ *
+ * `now` is where a plain launch lands: Lakeside and the Field Journal, one view
+ * in two positions. `direction` is its companion. The six that were here before
+ * keep their routes, their shortcuts and their data.
+ */
+export type ViewType =
+  | 'now'
+  | 'direction'
+  | 'tower'
+  | 'pulse'
+  | 'habits'
+  | 'year'
+  | 'read'
+  | 'settings';
 
 // Surfaces inside the Read view. `raw` is a reader rather than a tab: it has
 // no place on the rail, but it is a route from day one because citations land

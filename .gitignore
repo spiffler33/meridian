@@ -23,3 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 .claude/
+
+# Browser-test output
+playwright-report
+test-results
+e2e/.artifacts
+
+# The design reference, extracted from DESIGN.md for local comparison only
+docs/meridian-2027/reference.local.html

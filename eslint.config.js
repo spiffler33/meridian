@@ -6,13 +6,20 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // Build output and browser-test output. None of it is source.
+  globalIgnores(['dist', 'playwright-report', 'test-results', 'e2e/.artifacts', 'worker/dist']),
   {
     // The config files themselves are ES modules with node globals; without
     // this they are silently never linted.
     files: ['**/*.js'],
     languageOptions: { globals: globals.node },
     extends: [js.configs.recommended],
+  },
+  {
+    // Served to the browser exactly as written, never bundled: a classic
+    // script with the page's globals rather than node's.
+    files: ['public/**/*.js'],
+    languageOptions: { globals: globals.browser, sourceType: 'script' },
   },
   {
     files: ['**/*.{ts,tsx}'],

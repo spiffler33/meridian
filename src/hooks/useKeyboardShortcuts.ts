@@ -42,6 +42,14 @@ export function useKeyboardShortcuts({
       }
 
       switch (event.key.toLowerCase()) {
+        case 'n':
+          event.preventDefault();
+          onViewChange('now');
+          break;
+        case 'd':
+          event.preventDefault();
+          onViewChange('direction');
+          break;
         case 't':
           event.preventDefault();
           onViewChange('tower');

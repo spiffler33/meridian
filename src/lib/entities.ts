@@ -66,6 +66,35 @@ export const ENTITY = {
   readItem: 'readItem',
   pulse: 'pulse',
   pulseVocab: 'pulseVocab',
+  /*
+   * Meridian 2027 — six more, all additive, none with an export behind it.
+   * Their row shapes and readers live in `directionRows.ts`, not here: this
+   * file is already the longest in the app, and the six belong together.
+   *
+   *   directionPrefs  singleton under the fixed id `direction`: area labels,
+   *                   machine-label → area mappings, the work-morning lens.
+   *   goal            what "enough" means for an area, in the owner's words.
+   *   context         an editable, time-bounded influence (a "season").
+   *   areaLink        areas — and for a commitment, an explicit due time and
+   *                   estimate — attached to another record. Its id IS that
+   *                   record's ref (`tower:<id>`, `pulse:<id>`), so two
+   *                   devices linking the same thing converge on one entity.
+   *   areaReport      one explicit report from the owner: a stance on an
+   *                   area, or part of the work morning covered.
+   *   exchange        the receipt for one item accepted from, or declined
+   *                   from, an external assistant. Its id is
+   *                   `<origin>:<originId>`, which is what makes a replay a
+   *                   no-op.
+   *
+   * The same single-device deploy safety as `readItem`: an older build folds
+   * these into buckets it has no reader for and never looks at them.
+   */
+  directionPrefs: 'directionPrefs',
+  goal: 'goal',
+  context: 'context',
+  areaLink: 'areaLink',
+  areaReport: 'areaReport',
+  exchange: 'exchange',
 } as const;
 
 // ============================================================================
@@ -1097,6 +1126,18 @@ export function currentState(): FoldedState {
  */
 function bucket(entity: string): Record<string, Record<string, unknown>> {
   return sessionState[entity] ?? {};
+}
+
+/**
+ * One entity's surviving records, for a reader that lives outside this file
+ * (`directionRows.ts`). The same guarded bucket every reader here uses, so a
+ * fresh device answers `{}` rather than throwing.
+ *
+ * Read-only by contract: the object is the session's folded state. Map it to
+ * rows; never assign into it — a write is a `commit`.
+ */
+export function recordsOf(entity: string): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
+  return bucket(entity);
 }
 
 function rowsOf<T>(entity: string, map: (id: string, record: Record_) => T): T[] {

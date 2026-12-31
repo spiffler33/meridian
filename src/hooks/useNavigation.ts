@@ -3,9 +3,12 @@
  *
  * Manages the current view and selected date.
  * Uses URL hash for state (allows browser back/forward).
+ *
+ * A plain launch — no hash at all — lands on Now. Every explicit route that
+ * existed before Now did still names the view it always named.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { ReadSurface, ViewType } from '../types';
 import { addDays, getToday } from '../utils/dates';
 
@@ -35,7 +38,19 @@ interface UseNavigationReturn extends NavigationState {
   setReadRoute: (surface: ReadSurface, item: string[]) => void;
 }
 
-const VALID_VIEWS: ViewType[] = ['tower', 'pulse', 'habits', 'year', 'read', 'settings'];
+const VALID_VIEWS: ViewType[] = [
+  'now',
+  'direction',
+  'tower',
+  'pulse',
+  'habits',
+  'year',
+  'read',
+  'settings',
+];
+
+/** Where a launch with nothing in the address lands, and what `0` returns to. */
+export const DEFAULT_VIEW: ViewType = 'now';
 const READ_SURFACES: ReadSurface[] = ['brief', 'tape', 'chart', 'canon', 'essay', 'library', 'raw'];
 const DEFAULT_READ: ReadRoute = { surface: 'tape', item: [] };
 
@@ -88,14 +103,14 @@ function parseHash(prev?: NavigationState): NavigationState {
   const rawView = params.get('view');
   const view: ViewType = rawView && VALID_VIEWS.includes(rawView as ViewType)
     ? (rawView as ViewType)
-    : 'tower';
+    : DEFAULT_VIEW;
   const date = params.get('date') || getToday();
   const year = parseInt(params.get('year') || '') || new Date().getFullYear();
 
   return { view, selectedDate: date, selectedYear: year, read: prev?.read ?? DEFAULT_READ };
 }
 
-function updateHash(state: NavigationState): void {
+function updateHash(state: NavigationState, previous: NavigationState | null): void {
   const today = getToday();
   const currentYear = new Date().getFullYear();
 
@@ -105,10 +120,23 @@ function updateHash(state: NavigationState): void {
     return;
   }
 
-  // If on tower view with today's date, use clean URL (no hash)
-  if (state.view === 'tower' && state.selectedDate === today && state.selectedYear === currentYear) {
+  // Now, today, is the clean address: no hash at all.
+  if (
+    state.view === DEFAULT_VIEW &&
+    state.selectedDate === today &&
+    state.selectedYear === currentYear
+  ) {
     if (window.location.hash) {
-      history.replaceState(null, '', window.location.pathname);
+      if (previous !== null && previous.view !== DEFAULT_VIEW) {
+        // Arriving from another view is a step forward, so it is an entry of
+        // its own: Back returns to where the owner came from. Replacing here
+        // would silently eat the view they just left.
+        history.pushState(null, '', window.location.pathname);
+      } else {
+        // The same place, restated. `history.state` is kept because it is
+        // where the open layers are recorded (see lib/layers).
+        history.replaceState(history.state, '', window.location.pathname);
+      }
     }
     return;
   }
@@ -133,8 +161,10 @@ export function useNavigation(): UseNavigationReturn {
   }, []);
 
   // Update URL when state changes
+  const synced = useRef<NavigationState | null>(null);
   useEffect(() => {
-    updateHash(state);
+    updateHash(state, synced.current);
+    synced.current = state;
   }, [state]);
 
   const setView = useCallback((view: ViewType) => {
@@ -161,7 +191,7 @@ export function useNavigation(): UseNavigationReturn {
   const goToToday = useCallback(() => {
     setState(prev => ({
       ...prev,
-      view: 'tower',
+      view: DEFAULT_VIEW,
       selectedDate: getToday(),
       selectedYear: new Date().getFullYear(),
     }));
