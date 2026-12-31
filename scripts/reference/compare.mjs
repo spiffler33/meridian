@@ -6,7 +6,7 @@
  *   npx vite --port 5201 &
  *   node scripts/reference/extract.mjs
  *   node scripts/reference/compare.mjs [--engine chromium,webkit] [--height 852,793]
- *                                      [--out dir] [--publish dir] [--boxes]
+ *                                      [--dpr 2] [--out dir] [--publish dir] [--boxes]
  *
  * `--out` gets every picture at full size. `--publish` gets one small sheet for
  * each comparison — reference, scene, the two laid over each other, and the
@@ -26,7 +26,6 @@ import path from 'node:path'
 import * as playwright from '@playwright/test'
 
 const ORIGIN = process.env.SCENE_ORIGIN ?? 'http://127.0.0.1:5201'
-const DPR = 2
 const WIDTH = 393
 const REFERENCE_HEIGHT = 852
 
@@ -34,6 +33,7 @@ function option(name, fallback) {
   const at = process.argv.indexOf(`--${name}`)
   return at === -1 ? fallback : process.argv[at + 1]
 }
+const DPR = Number(option('dpr', '2'))
 const engines = option('engine', 'chromium,webkit').split(',')
 const heights = option('height', '852,793').split(',').map(Number)
 const out = option('out', '/tmp/meridian-compare')
@@ -216,7 +216,7 @@ for (const engine of engines) {
         const diff = path.join(out, `${name}-difference.png`)
         differing(crop, file, '4%', diff)
         im(crop, file, '-define', 'compose:args=50,50', '-compose', 'blend', '-composite', path.join(out, `${name}-overlay.png`))
-        execFileSync('convert', [crop, file, path.join(out, `${name}-overlay.png`), diff, '+append', '-resize', '50%', path.join(out, `${name}-sheet.png`)])
+        execFileSync('convert', [crop, file, path.join(out, `${name}-overlay.png`), diff, '+append', '-resize', `${100 / DPR}%`, path.join(out, `${name}-sheet.png`)])
 
         // The two boxes that are meant to differ keep the check clear of the
         // words; where the words start is the same, and that is what counts.
@@ -238,7 +238,7 @@ if (publish) {
   writeFileSync(
     path.join(publish, 'measurements.txt'),
     [
-      'scripts/reference/compare.mjs, DPR 2. Offsets are scene minus reference in CSS px, lower edges aligned.',
+      `scripts/reference/compare.mjs, DPR ${DPR}. Offsets are scene minus reference in CSS px, lower edges aligned.`,
       'Only boxes more than 0.5px apart are listed. The two paper widths differ on purpose: the scene keeps',
       'the words clear of the check.',
       '',

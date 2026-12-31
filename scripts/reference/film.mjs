@@ -80,7 +80,9 @@ try {
     })
     const forwards = travelled.map((p) => (value === '1' ? p : 1 - p))
     const backwards = forwards.slice(1).filter((p, index) => p < forwards[index] - 0.002).length
-    for (const file of files) execFileSync('convert', [file, '-chop', '0x8', file])
+    // The speck is covered with the sky beside it.
+    for (const file of files)
+      execFileSync('convert', [file, '(', '+clone', '-crop', '8x8+8+0', '+repage', ')', '-geometry', '+0+0', '-composite', file])
     const apart = (a, b) => {
       const run = spawnSync('compare', ['-metric', 'RMSE', a, b, 'null:'], { encoding: 'utf8' })
       return Number.parseFloat(run.stderr.slice(run.stderr.indexOf('(') + 1))
