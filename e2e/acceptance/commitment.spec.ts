@@ -162,6 +162,8 @@ test.describe('the sheet', () => {
     await expect(sheet.getByLabel('Takes, in minutes')).toHaveValue('20')
     await sheet.getByRole('button', { name: 'Remove the due time' }).click()
     await expect(sheet).toHaveCount(0)
+    // Only the due time was asked for. The minutes stay.
+    await expect(page.getByRole('button', { name: '20 min Project sign-off' })).toBeVisible()
     await page.keyboard.press('n')
     const { heading, light, now } = await sceneReady(page)
     await expect(heading).toContainText('Open until 16:00')

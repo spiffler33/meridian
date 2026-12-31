@@ -57,6 +57,7 @@ export async function flick(page: Page, surface: Locator, from: Point, to: Point
     (node, [start, end, lasts]) =>
       new Promise<void>(done => {
         const began = performance.now()
+        let lastPart = 0
         const send = (type: string, part: number) =>
           node.dispatchEvent(
             new PointerEvent(type, {
@@ -72,13 +73,16 @@ export async function flick(page: Page, surface: Locator, from: Point, to: Point
             })
           )
         const step = () => {
-          const part = Math.min(1, (performance.now() - began) / lasts)
+          // Not cut off at the end: a last move that is short for its time is a
+          // finger slowing down, and that is judged as one.
+          const part = (performance.now() - began) / lasts
+          lastPart = part
           send('pointermove', part)
           if (part < 1) {
             setTimeout(step, 8)
             return
           }
-          send('pointerup', 1)
+          send('pointerup', lastPart)
           done()
         }
         setTimeout(step, 8)
