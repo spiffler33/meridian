@@ -3,6 +3,9 @@
  *
  *   /dev/now-harness.html?scenario=reference&scale=1.3
  *
+ * `wait=400` holds the not-ready frame for that long before the words arrive,
+ * as the first moments of a real launch do.
+ *
  * It stands in for the parts of the shell the scene leans on — Escape closes
  * the topmost layer, another view replaces this one and Back brings it back —
  * and records every command the scene issues on `window.nowHarness`, so a
@@ -39,6 +42,7 @@ const asked = query.get('scenario');
 const fixture: Fixture = FIXTURES[isScenario(asked) ? asked : 'reference'];
 const scale = query.get('scale');
 if (scale) document.documentElement.style.setProperty('--lk-scale', scale);
+const waitMs = Number(query.get('wait') ?? 0);
 
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener('hashchange', listener);
@@ -70,6 +74,13 @@ function StandInCapture() {
 function Harness() {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash);
   const [acted, setActed] = useState(false);
+  const [ready, setReady] = useState(waitMs === 0);
+
+  useEffect(() => {
+    if (waitMs === 0) return;
+    const timer = window.setTimeout(() => setReady(true), waitMs);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // The shell's Escape, as App.tsx has it.
   useEffect(() => {
@@ -83,7 +94,7 @@ function Harness() {
 
   const model = useMemo<NowModel>(
     () => ({
-      view: acted && fixture.after ? fixture.after : fixture.view,
+      view: !ready ? FIXTURES.waiting.view : acted && fixture.after ? fixture.after : fixture.view,
       commands: {
         act: () => {
           calls.push('act');
@@ -94,14 +105,16 @@ function Harness() {
         goRead: go('read'),
         goYear: go('year'),
         capture: () => {
-          calls.push('capture');
+          // Whether the browser still counts this as the owner's own gesture,
+          // which is what a microphone prompt will ask.
+          calls.push(navigator.userActivation?.isActive ? 'capture in gesture' : 'capture');
           openLayer('pulse');
         },
       },
       lightDetail: fixture.lightDetail,
       explain: () => fixture.explain,
     }),
-    [acted]
+    [acted, ready]
   );
 
   if (hash.startsWith('#view=')) {
