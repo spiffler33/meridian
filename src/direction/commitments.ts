@@ -82,10 +82,13 @@ export function surfacing(moment: Moment): Commitment[] {
  * takes, as if either job could be put down and picked up — so what it finds
  * really does not fit.
  *
- * Three pairs are left alone. Both already late: no choice between them saves
- * a due time. Neither due today: it is not about now. And exactly one of them
- * pinned: the owner has already said which comes first, which is also how a
- * conflict is settled once and does not come back a minute later.
+ * Two pairs are left alone. Both already late: no choice between them saves a
+ * due time. Neither due today: it is not about now.
+ *
+ * A pin is the choice already made. While something due now is pinned, only
+ * another pinned commitment can be in question with it: that is what lets a
+ * conflict be settled once, and what stops three things that cannot all fit
+ * from being asked about in turn, for ever.
  *
  * `eligible` leaves out what may not surface now at all, such as an old
  * commitment that protected time is holding back.
@@ -95,14 +98,15 @@ export function collision(moment: Moment, eligible: (item: Commitment) => boolea
     item =>
       item.status === 'open' && !item.isEvent && item.dueMs !== undefined && item.estimateMin !== undefined && eligible(item)
   );
+  const chosen = timed.some(item => item.pinned && isDue(moment, item));
+  const contenders = chosen ? timed.filter(item => item.pinned) : timed;
 
-  for (let i = 0; i < timed.length; i += 1) {
-    for (let j = i + 1; j < timed.length; j += 1) {
-      const [a, b] = [timed[i], timed[j]];
-      if (a.pinned !== b.pinned) continue;
+  for (let i = 0; i < contenders.length; i += 1) {
+    for (let j = i + 1; j < contenders.length; j += 1) {
+      const [a, b] = [contenders[i], contenders[j]];
       const earlier = Math.min(a.dueMs ?? 0, b.dueMs ?? 0);
       const later = Math.max(a.dueMs ?? 0, b.dueMs ?? 0);
-      if (earlier > moment.dayEndMs || later <= moment.nowMs) continue;
+      if (a.pinned !== b.pinned || earlier > moment.dayEndMs || later <= moment.nowMs) continue;
       if (needMs(a) + needMs(b) > roomMs(moment.nowMs, later, moment.horizon.taken)) return [a, b];
     }
   }

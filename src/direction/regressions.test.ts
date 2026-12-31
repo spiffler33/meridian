@@ -416,6 +416,18 @@ describe('Scope', () => {
     expect(sky).toBe('Grant letter | 90 min · Due by 17:00');
   });
 
+  it('asks once about three things that cannot all fit, not in turn for ever', () => {
+    const three = ['Field report', 'Grant letter', 'Map scan'].map(title => due(title, '17:00', 60));
+    const pin = (title: string) => three.map(item => ({ ...item, pinned: item.title === title }));
+    expect(at(three).view.choices.map(choice => choice.title)).toEqual(['Field report', 'Grant letter']);
+    for (const title of ['Field report', 'Grant letter', 'Map scan']) {
+      expect(at(pin(title)).kind).toBe('commitment');
+      expect(at(pin(title)).view.headline).toBe(title);
+    }
+    // Something pinned for its own sake is not an answer to a collision between two others.
+    expect(at([...three, commitment('Chapter three', { pinned: true })]).kind).toBe('conflict');
+  });
+
   it('does not make a choice out of one that is already late and one that still fits', () => {
     const late = due('Field report', '09:00', 30);
     expect(at([late, due('Grant letter', '16:00', 30)]).sky).toBe('Field report | 30 min · Was due at 09:00');
@@ -475,6 +487,8 @@ describe('Scope', () => {
     expect(both.kind).toBe('conflict');
     expect(both.view.choices.map(choice => choice.title)).toEqual(['Clinic visit', 'School run']);
     expect(seen([school, { ...clinic, pinned: true }]).sky).toBe('Clinic visit');
+    const tuner = fixed('Piano tuner', { areas: ['self'] });
+    expect(seen([school, tuner, { ...clinic, pinned: true }]).sky).toBe('Clinic visit');
     expect(seen([school, { ...clinic, areas: ['family', 'health'] }]).kind).toBe('intention');
 
     // Fixed until 16:00: twenty minutes fit before 16:30, forty do not.

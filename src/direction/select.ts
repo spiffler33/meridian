@@ -113,14 +113,11 @@ function collidingCommitments(moment: Moment): Direction | null {
  * choice already made.
  */
 function collidingFixedTimes(moment: Moment): Direction | null {
-  const fixed = moment.contexts.filter(active => holdsNow(active) && active.context.strength === 'commitment');
-  for (let i = 0; i < fixed.length; i += 1) {
-    for (let j = i + 1; j < fixed.length; j += 1) {
-      const [a, b] = [fixed[i], fixed[j]];
-      if (a.context.pinned !== b.context.pinned) continue;
-      if (a.areas.some(area => b.areas.includes(area))) continue;
-      return choiceBetween(contextChoice(a), contextChoice(b));
-    }
+  const all = moment.contexts.filter(active => holdsNow(active) && active.context.strength === 'commitment');
+  const fixed = all.some(active => active.context.pinned) ? all.filter(active => active.context.pinned) : all;
+  for (const [index, a] of fixed.entries()) {
+    const b = fixed.slice(index + 1).find(other => !a.areas.some(area => other.areas.includes(area)));
+    if (b !== undefined) return choiceBetween(contextChoice(a), contextChoice(b));
   }
 
   const [held] = fixed;
