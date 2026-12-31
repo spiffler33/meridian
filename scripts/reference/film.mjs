@@ -5,10 +5,14 @@
  *   node scripts/reference/film.mjs [--url /dev/now-harness.html?scenario=reference] [--height 793]
  *                                   [--out dir] [--publish dir]
  *
- * Takes Chromium's own presented frames over one open and one close, writes
- * them as a contact sheet, and measures how much each frame differs from its
- * neighbours: a flash is a frame unlike both the one before it and the one
- * after, and there should be none.
+ * Takes Chromium's own presented frames over one open and one close and asks
+ * three things of them. Does the scene ever go back on itself? A speck in the
+ * corner is coloured by `--travel`, so every frame carries the position it was
+ * composited at. Is any frame unlike both of its neighbours — a flash? And how
+ * many frames were there. Then writes them as a contact sheet, speck removed.
+ *
+ * Frames are encoded on several threads and can be delivered out of turn, so
+ * they are put in order by the compositor's own timestamp, never by arrival.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -36,6 +40,12 @@ try {
   await page.locator('.now-later').waitFor()
   await page.evaluate(() => document.fonts.ready)
   await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    const speck = document.createElement('i')
+    speck.style.cssText =
+      'position:absolute;top:0;left:0;z-index:9;width:8px;height:8px;background:rgb(calc(255 * var(--travel)) 0 0)'
+    document.querySelector('.now-frame').append(speck)
+  })
   const cdp = await page.context().newCDPSession(page)
   let taking = null
   cdp.on('Page.screencastFrame', (frame) => {
@@ -55,13 +65,22 @@ try {
       value
     )
     await page.waitForTimeout(250)
-    const frames = taking
+    const arrived = taking
     taking = null
+    const frames = [...arrived].sort((a, b) => a.at - b.at)
+    const outOfTurn = arrived.filter((frame, index) => frame !== frames[index]).length
     const files = frames.map((frame, index) => {
       const file = path.join(work, `${name}-${String(index).padStart(2, '0')}.png`)
       writeFileSync(file, Buffer.from(frame.data, 'base64'))
       return file
     })
+    const travelled = files.map((file) => {
+      const pixel = execFileSync('convert', [file, '-crop', '1x1+3+3', '+repage', '-format', '%[fx:r]', 'info:'], { encoding: 'utf8' })
+      return Number.parseFloat(pixel)
+    })
+    const forwards = travelled.map((p) => (value === '1' ? p : 1 - p))
+    const backwards = forwards.slice(1).filter((p, index) => p < forwards[index] - 0.002).length
+    for (const file of files) execFileSync('convert', [file, '-chop', '0x8', file])
     const apart = (a, b) => {
       const run = spawnSync('compare', ['-metric', 'RMSE', a, b, 'null:'], { encoding: 'utf8' })
       return Number.parseFloat(run.stderr.slice(run.stderr.indexOf('(') + 1))
@@ -72,8 +91,9 @@ try {
       .map((file, i) => ({ file, before: steps[i], after: steps[i + 1], across: apart(files[i], files[i + 2]) }))
       .filter(({ before, after, across }) => Math.min(before, after) > 0.02 && across < 0.5 * Math.min(before, after))
     console.log(
-      `${name}: ${files.length} frames presented over ${(frames.at(-1).at - frames[0].at).toFixed(0)}ms; difference from one to the next ${steps.map((s) => s.toFixed(3)).join(' ')}; flashes ${flashes.length}`
+      `${name}: ${files.length} frames over ${(frames.at(-1).at - frames[0].at).toFixed(0)}ms (${outOfTurn} delivered out of turn); travel ${travelled.map((p) => p.toFixed(2)).join(' ')}; steps backwards ${backwards}; flashes ${flashes.length}`
     )
+    if (backwards > 0 || flashes.length > 0) process.exitCode = 1
     const wanted = Math.min(files.length, 9)
     const chosen = Array.from({ length: wanted }, (_, i) => files[Math.round((i * (files.length - 1)) / Math.max(1, wanted - 1))])
     execFileSync('convert', [...chosen, '-bordercolor', '#fffaf0', '-border', '3', '+append', '-resize', '1800x', path.join(out, `${name}.png`)])
