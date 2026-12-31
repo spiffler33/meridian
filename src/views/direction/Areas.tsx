@@ -191,6 +191,9 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
 // The name
 // ============================================================================
 
+/** A name has to be readable on the water as well, where each light has a fifth of the width. */
+const NAME_LENGTH = 24;
+
 function RenameEditor({ area, onDone }: { area: Area; onDone: () => void }) {
   const { gateway, snapshot } = useDirection();
   const { failed, run } = useWrite();
@@ -216,6 +219,7 @@ function RenameEditor({ area, onDone }: { area: Area; onDone: () => void }) {
             className="lk-field"
             autoFocus
             autoComplete="off"
+            maxLength={NAME_LENGTH}
             value={text}
             onChange={event => setText(event.target.value)}
           />

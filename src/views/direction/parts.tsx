@@ -6,7 +6,7 @@
  * native radio or checkbox underneath, a field whose error belongs to it.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 import type { Area } from '../../direction/types';
 import { AREA_COLORS } from '../../direction/types';
@@ -72,14 +72,16 @@ export function Dot({ area }: { area: Area }) {
 export function AreaNames({ areas }: { areas: readonly Area[] }) {
   const { snapshot } = useDirection();
   return (
-    <span className="lkd-areas">
+    <>
       {inOrder(areas).map(area => (
-        <span key={area} className="lkd-area">
-          <Dot area={area} />
-          {areaLabel(snapshot.profile.preferences.labels, area)}
-        </span>
+        <Fragment key={area}>
+          <span className="lkd-area">
+            <Dot area={area} />
+            {areaLabel(snapshot.profile.preferences.labels, area)}
+          </span>{' '}
+        </Fragment>
       ))}
-    </span>
+    </>
   );
 }
 
