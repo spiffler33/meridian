@@ -10,7 +10,7 @@
 
 import { hasStretch, roomMs } from './horizon';
 import type { Moment } from './moment';
-import { dateLabel, estimateLabel, joinFacts, shorten } from './text';
+import { capitalise, dateLabel, estimateLabel, joinFacts, midSentence, shorten } from './text';
 import { MINUTE_MS, addDays, clockLabel, localDay } from './time';
 import type { Anchor, Commitment } from './types';
 
@@ -139,38 +139,39 @@ export function commitmentDetail(moment: Moment, item: Commitment): string | und
   return joinFacts([estimate, dueLabel(moment, item), tradeOff(moment, item)]);
 }
 
-/** `Due by 17:00`, `Due today`, `Was due 8 January`. Undefined when no due was recorded. */
+/** `Due by 17:00`, `Due today`, `Was due on 8 January`. Undefined when no due was recorded. */
 export function dueLabel(moment: Moment, item: Commitment): string | undefined {
   const { nowMs, today, zone } = moment;
   if (item.dueMs === undefined) {
     if (item.dueDay === undefined) return undefined;
-    if (item.isEvent) return item.dueDay === today ? 'Today' : dateLabel(item.dueDay);
-    if (item.dueDay === today) return 'Due today';
-    return `${item.dueDay < today ? 'Was due' : 'Due'} ${dayWords(item.dueDay, today)}`;
+    const when = dayWords(item.dueDay, today);
+    if (item.isEvent) return capitalise(when);
+    return `${item.dueDay < today ? 'Was due' : 'Due'} ${when}`;
   }
 
   const day = localDay(item.dueMs, zone);
   const time = clockLabel(item.dueMs, zone);
-  if (item.isEvent) return day === today ? `At ${time}` : `${time}, ${dayWords(day, today)}`;
-  if (item.dueMs > nowMs) return day === today ? `Due by ${time}` : `Due by ${time}, ${dayWords(day, today)}`;
-  return day === today ? `Was due ${time}` : `Was due ${dayWords(day, today)}`;
+  const ahead = item.dueMs > nowMs;
+  // A time that has gone by on another day is only a date by now.
+  if (!ahead && day !== today) return `${item.isEvent ? 'Was' : 'Was due'} ${dayWords(day, today)}`;
+  const at = day === today ? time : `${time} ${dayWords(day, today)}`;
+  if (item.isEvent) return `At ${at}`;
+  return ahead ? `Due by ${at}` : `Was due at ${at}`;
 }
 
 /** One side of a conflict: `90 min by 17:00`. */
 export function demandLabel(moment: Moment, item: Commitment): string {
-  const due = dueLabel(moment, item) ?? '';
-  const ahead = item.dueMs !== undefined && item.dueMs > moment.nowMs;
   const estimate = estimateLabel(item.estimateMin ?? 0);
-  if (!ahead) return `${estimate}, ${due.slice(0, 1).toLowerCase()}${due.slice(1)}`;
-  const day = localDay(item.dueMs ?? 0, moment.zone);
-  const time = clockLabel(item.dueMs ?? 0, moment.zone);
-  return day === moment.today ? `${estimate} by ${time}` : `${estimate} by ${time}, ${dayWords(day, moment.today)}`;
+  const due = midSentence(dueLabel(moment, item) ?? '');
+  const ahead = item.dueMs !== undefined && item.dueMs > moment.nowMs;
+  return ahead ? `${estimate} ${due.slice('due '.length)}` : `${estimate}, ${due}`;
 }
 
 function dayWords(day: string, today: string): string {
+  if (day === today) return 'today';
   if (day === addDays(today, 1)) return 'tomorrow';
   if (day === addDays(today, -1)) return 'yesterday';
-  return dateLabel(day);
+  return `on ${dateLabel(day)}`;
 }
 
 function tradeOff(moment: Moment, item: Commitment): string | undefined {

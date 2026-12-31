@@ -7,6 +7,8 @@
  */
 
 export { project } from './project';
+export { explain } from './explain';
+export { lightDetail } from './detail';
 export { presentNow } from './present';
 
 export { activeContexts, contextRef } from './contexts';

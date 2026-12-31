@@ -24,6 +24,8 @@ export type Horizon = {
   allDay: { ref: string; title: string }[];
   /** Something timed is in progress, so nothing may call this moment open. */
   busy: boolean;
+  /** What a timed entry covering the whole of today is called, when there is one. */
+  covering?: string;
   /** The calendar is current and covers today, so its silence means something. */
   reliable: boolean;
   /** Nothing at all is listed for today, not even something that has ended. */
@@ -60,6 +62,7 @@ export function readHorizon(
     later,
     allDay,
     busy: ongoing || covering.length > 0,
+    covering: covering[0]?.title,
     reliable: calendar.status === 'current' && coversDay(calendar, day.key),
     empty: listsNothing(calendar, day.startMs, day.endMs),
     taken: merged(live),

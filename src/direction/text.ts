@@ -29,6 +29,11 @@ export function capitalise(text: string): string {
   return first === undefined ? text : first.toUpperCase() + rest.join('');
 }
 
+/** The start of a line, taken into the middle of a sentence: `Due by 17:00` → `due by 17:00`. */
+export function midSentence(line: string): string {
+  return line.slice(0, 1).toLowerCase() + line.slice(1);
+}
+
 /** A number with its noun: `1 day`, `3 days`. */
 export function plural(count: number, noun: string): string {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
