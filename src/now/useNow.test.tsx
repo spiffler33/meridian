@@ -274,3 +274,120 @@ describe('Tuesday 12 January, 14:15', () => {
     expect(id.length).toBeGreaterThan(0);
   });
 });
+
+describe('one thing finished and the next already in the sky', () => {
+  it('keeps the undo for the first while the check belongs to the second, and takes back exactly that one', async () => {
+    vi.setSystemTime(TUESDAY_AFTERNOON - 60 * 60_000);
+    await savePreferences({ timeZone: SGT }, 'journal');
+    const first = await createTowerItem({ text: 'Seed list' });
+    await setAreaLink(`tower:${first.id}`, { areas: ['build'], dueAtMs: Date.parse(at('2027-01-12', '15:30')), estimateMin: 10 });
+    const second = await createTowerItem({ text: 'Rota for the open day' });
+    await setAreaLink(`tower:${second.id}`, { areas: ['work'], dueAtMs: Date.parse(at('2027-01-12', '18:00')), estimateMin: 10 });
+    vi.setSystemTime(TUESDAY_AFTERNOON);
+
+    const { result } = await mount(tuesdayMirror());
+    expect(result.current.view.headline).toBe('Seed list');
+    // Nothing has been done yet, so there is nothing earlier to take back.
+    expect(result.current.view.earlierUndo).toBeNull();
+    const before = (await written()).length;
+
+    act(() => result.current.commands.act());
+    await waitFor(() => expect(result.current.view.headline).toBe('Rota for the open day'));
+
+    // The check now belongs to the second. The undo for the first is still there.
+    expect(result.current.view.action).toEqual({ kind: 'complete', ariaLabel: 'Mark Rota for the open day done' });
+    expect(result.current.view.earlierUndo).toEqual({ label: 'Undo Seed list', ariaLabel: 'Undo Seed list' });
+
+    // Not heard in the moment the first command has just landed...
+    vi.setSystemTime(TUESDAY_AFTERNOON + 200);
+    act(() => result.current.commands.undo());
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(result.current.view.headline).toBe('Rota for the open day');
+
+    // ...and heard a moment later: the first is back, once, and the second untouched.
+    vi.setSystemTime(TUESDAY_AFTERNOON + 1_500);
+    act(() => result.current.commands.undo());
+    await waitFor(() => expect(result.current.view.headline).toBe('Seed list'));
+    expect(result.current.view.earlierUndo).toBeNull();
+
+    const items = await getTowerItems(true);
+    expect(items.map(item => `${item.text}: ${item.status}`).sort()).toEqual([
+      'Rota for the open day: active',
+      'Seed list: active',
+    ]);
+    // Two writes in all, both on the first item: done, and not done.
+    expect((await written()).slice(before)).toEqual([
+      { type: 'upsert', entity: ENTITY.towerItem, entityId: first.id },
+      { type: 'upsert', entity: ENTITY.towerItem, entityId: first.id },
+    ]);
+  });
+});
+
+describe('two things that cannot both be done', () => {
+  async function seedConflict(): Promise<{ a: string; b: string }> {
+    vi.setSystemTime(TUESDAY_AFTERNOON - 60 * 60_000);
+    await savePreferences({ timeZone: SGT }, 'journal');
+    const a = await createTowerItem({ text: 'Proof the programme' });
+    await setAreaLink(`tower:${a.id}`, { areas: ['work'], dueAtMs: Date.parse(at('2027-01-12', '15:00')), estimateMin: 40 });
+    const b = await createTowerItem({ text: 'Rig the lights' });
+    await setAreaLink(`tower:${b.id}`, { areas: ['build'], dueAtMs: Date.parse(at('2027-01-12', '15:10')), estimateMin: 40 });
+    vi.setSystemTime(TUESDAY_AFTERNOON);
+    return { a: `tower:${a.id}`, b: `tower:${b.id}` };
+  }
+
+  it('asks once, and a choice pins one and leaves the other exactly as it was', async () => {
+    const { a, b } = await seedConflict();
+
+    const { result } = await mount(tuesdayMirror());
+    expect(result.current.view.choices.map(choice => choice.ref).sort()).toEqual([a, b].sort());
+    // Nothing can be completed from a question.
+    expect(result.current.view.action).toBeNull();
+    const before = (await written()).length;
+
+    act(() => result.current.commands.choose(b));
+    await waitFor(() => expect(result.current.view.choices).toEqual([]));
+
+    expect(result.current.view.headline).toBe('Rig the lights');
+    // One write: the pin. The other was not pinned, so there was nothing to take off it.
+    expect((await written()).slice(before)).toEqual([{ type: 'upsert', entity: ENTITY.areaLink, entityId: b }]);
+    // Nothing was finished, cancelled or moved.
+    const items = await getTowerItems(true);
+    expect(items.map(item => item.status)).toEqual(['active', 'active']);
+  });
+
+  it('changes its mind cleanly: choosing the other takes the pin off the first', async () => {
+    const { a, b } = await seedConflict();
+    // Both pinned is the question again, not an answer.
+    await setAreaLink(a, { pinned: true });
+    await setAreaLink(b, { pinned: true });
+
+    const { result } = await mount(tuesdayMirror());
+    expect(result.current.view.choices).toHaveLength(2);
+    const before = (await written()).length;
+
+    act(() => result.current.commands.choose(a));
+    await waitFor(() => expect(result.current.view.choices).toEqual([]));
+
+    expect(result.current.view.headline).toBe('Proof the programme');
+    // The other's pin came off; the chosen one's was already on.
+    expect((await written()).slice(before)).toEqual([{ type: 'upsert', entity: ENTITY.areaLink, entityId: b }]);
+  });
+
+  it('will not pin something that is not one of the two on offer', async () => {
+    await seedConflict();
+    const stray = await createTowerItem({ text: 'Something else entirely' });
+
+    const { result } = await mount(tuesdayMirror());
+    const before = (await written()).length;
+
+    act(() => result.current.commands.choose(`tower:${stray.id}`));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+    expect((await written()).slice(before)).toEqual([]);
+    expect(result.current.view.choices).toHaveLength(2);
+  });
+});
