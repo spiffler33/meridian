@@ -129,6 +129,13 @@ describe('following the layer', () => {
     expect(vi.getTimerCount()).toBe(1);
   });
 
+  it('does not repeat a transition the browser has already shown', () => {
+    start(true);
+    engine.follow(false, true);
+    expect(at()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('with reduced motion, simply is there', () => {
     still = true;
     start();

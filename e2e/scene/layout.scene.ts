@@ -203,6 +203,29 @@ test('long words: two lines, three rows, and the rest within reach', async ({ pa
   }
 })
 
+test('the way back from the last thing done takes nothing from the heading or the day', async ({ page }) => {
+  const at = async (scenario: string) => {
+    await openHarness(page, `scenario=${scenario}`)
+    await page.locator('.now-later').click()
+    await settledAt(page, 1)
+    const { y: heading } = (await page.locator('.now-lead h1').boundingBox()) ?? { y: Number.NaN }
+    const { y: paper } = (await page.locator('.now-paper').boundingBox()) ?? { y: Number.NaN }
+    const seen = await audit(page)
+    await page.keyboard.press('Escape')
+    await settledAt(page, 0)
+    return { heading, paper, rows: seen.rowsInView, small: seen.small, overlapping: seen.overlapping }
+  }
+  for (const [width, height] of [[393, 793], [393, 852], [390, 797]] as const) {
+    await page.setViewportSize({ width, height })
+    const without = await at('reference')
+    const withIt = await at('second')
+    expect(withIt).toEqual({ ...without, rows: 3, small: [], overlapping: [] })
+  }
+  // Nothing of it on the lake.
+  await openHarness(page, 'scenario=second')
+  await expect(page.locator('.now-comp').getByText('Undo')).toHaveCount(0)
+})
+
 test('nothing moves when the words arrive', async ({ page }) => {
   await page.goto('/dev/now-harness.html?scenario=reference&wait=900')
   await page.locator('.now-frame').waitFor()

@@ -74,6 +74,7 @@ function StandInCapture() {
 function Harness() {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash);
   const [acted, setActed] = useState(false);
+  const [takenBack, setTakenBack] = useState(false);
   const [ready, setReady] = useState(waitMs === 0);
 
   useEffect(() => {
@@ -94,13 +95,22 @@ function Harness() {
 
   const model = useMemo<NowModel>(
     () => ({
-      view: !ready ? FIXTURES.waiting.view : acted && fixture.after ? fixture.after : fixture.view,
+      view: !ready
+        ? FIXTURES.waiting.view
+        : takenBack && fixture.takenBack
+          ? fixture.takenBack
+          : acted && fixture.after
+            ? fixture.after
+            : fixture.view,
       commands: {
         act: () => {
           calls.push('act');
           setActed(was => !was);
         },
-        undo: () => calls.push('undo'),
+        undo: () => {
+          calls.push('undo');
+          setTakenBack(true);
+        },
         choose: ref => calls.push(`choose ${ref}`),
         goDirection: go('direction'),
         goRead: go('read'),
@@ -115,7 +125,7 @@ function Harness() {
       lightDetail: fixture.lightDetail,
       explain: () => fixture.explain,
     }),
-    [acted, ready]
+    [acted, ready, takenBack]
   );
 
   if (hash.startsWith('#view=')) {

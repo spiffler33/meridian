@@ -21,6 +21,14 @@
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--lk-paper);
+}
+
+/*
+ * What this screen adds to the Lakeside kit — a link wide enough for a thumb, a
+ * date field that keeps to its column — hangs on a class of its own, because a
+ * sheet over an older view (the Tower's commitment) is made of the same parts.
+ */
+.lkd-kit {
   /* Most of the words here are the owner's, and some of them are long. */
   overflow-wrap: anywhere;
 }
@@ -184,19 +192,15 @@
 /* ── Actions ──────────────────────────────────────────────────────────────── */
 
 /* The kit's link is 44px tall; short words would leave it narrower than that. */
-.lkd-page .lk-link {
+.lkd-kit .lk-link {
   min-width: 44px;
   gap: 6px;
   padding: 0;
   text-align: left;
 }
 
-.lkd-page .lk-link:active {
+.lkd-kit .lk-link:active {
   opacity: 0.75;
-}
-
-.lkd-page .lk-link:disabled {
-  opacity: 0.5;
 }
 
 .lkd-back > svg {
@@ -230,7 +234,7 @@
 }
 
 /* A quiet action with a line to itself. */
-.lkd-page .lkd-add {
+.lkd-kit .lkd-add {
   display: flex;
   width: fit-content;
   margin-top: 2px;
@@ -318,7 +322,7 @@
 
 /* iOS draws a date or time input at its own intrinsic width unless it is told
    it is a plain box, and lets it push past the column. */
-.lkd-page .lk-field {
+.lkd-kit .lk-field {
   display: block;
   min-width: 0;
   max-width: 100%;
@@ -326,19 +330,19 @@
   appearance: none;
 }
 
-.lkd-page .lk-field::-webkit-date-and-time-value {
+.lkd-kit .lk-field::-webkit-date-and-time-value {
   text-align: left;
 }
 
-.lkd-page textarea.lk-field {
+.lkd-kit textarea.lk-field {
   resize: vertical;
 }
 
-.lkd-page .lk-field[aria-invalid='true'] {
+.lkd-kit .lk-field[aria-invalid='true'] {
   border-color: var(--lk-ink);
 }
 
-.lkd-page .lkd-short {
+.lkd-kit .lkd-short {
   width: 6em;
 }
 
@@ -361,6 +365,7 @@
   display: inline-flex;
 }
 
+/* Unseen and out of the way: it is the label around it that is pressed. */
 .lkd-pill input {
   position: absolute;
   inset: 0;
@@ -368,6 +373,7 @@
   height: 100%;
   margin: 0;
   opacity: 0;
+  pointer-events: none;
 }
 
 .lkd-pill-face,
@@ -409,15 +415,12 @@
   opacity: 0.75;
 }
 
-.lkd-say:disabled {
-  opacity: 0.5;
-}
-
 .lkd-tick > label {
   display: flex;
   min-height: 44px;
   align-items: center;
   gap: 12px;
+  padding: 6px 0;
   color: var(--lk-ink);
   font: 400 calc(var(--lk-scale) * max(14px, 3.9cqw)) / 1.35 var(--lk-sans);
 }
@@ -494,7 +497,7 @@
   color: var(--lk-blue);
 }
 
-.lkd-page .lkd-covered .lk-link {
+.lkd-kit .lkd-covered .lk-link {
   justify-content: center;
   margin-right: -14px;
   padding: 0 14px;
@@ -514,7 +517,7 @@
   margin-bottom: 8px;
 }
 
-.lkd-page .lkd-part .lk-link {
+.lkd-kit .lkd-part .lk-link {
   flex: none;
   justify-content: center;
   margin-right: -12px;
@@ -610,9 +613,15 @@
 
 /* The shared close button gives its icon a size only a stylesheet can read;
    as an attribute WebKit refuses it. */
+.lk-sheet:has(.lkd-kit) .lk-close > svg,
 .lkd-sheets .lk-close > svg {
   width: max(22px, 5.8cqw);
   height: max(22px, 5.8cqw);
+}
+
+/* A sheet titled in the owner's own words, however long they are. */
+.lk-sheet:has(.lkd-kit) .lk-title {
+  overflow-wrap: anywhere;
 }
 
 /*

@@ -42,7 +42,7 @@ export interface PulseViewProps {
   onCapture?: () => void;
 }
 
-export function PulseView({ onCapture }: PulseViewProps = {}) {
+export function PulseView({ onCapture }: PulseViewProps) {
   const today = getToday();
   const timeZone = deviceTimeZone();
   const pulses = usePulses(today, timeZone);
@@ -54,13 +54,29 @@ export function PulseView({ onCapture }: PulseViewProps = {}) {
   // scrolls itself into view rather than landing under the fold. Before paint,
   // so the jump is never seen. What is waiting sits below the stream, so it
   // arriving moves the foot of the page as well.
+  //
+  // Correcting an older line is the one change that is not an arrival. The
+  // owner is up there reading it, so the page stays where they are until
+  // something new is said.
+  const newest = pulses.today.at(-1)?.id;
+  const heldWhile = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
+    if (heldWhile.current !== undefined && heldWhile.current === newest) return;
+    heldWhile.current = undefined;
     window.scrollTo(0, document.body.scrollHeight);
-  }, [pulses.today, waiting]);
+  }, [pulses.today, waiting, newest]);
+
+  const actions: Pulses = {
+    ...pulses,
+    correct: (id, text) => {
+      if (id !== newest) heldWhile.current = newest;
+      return pulses.correct(id, text);
+    },
+  };
 
   return (
     <>
-      <PulseStream pulses={pulses.today} timeZone={timeZone} actions={pulses} />
+      <PulseStream pulses={pulses.today} timeZone={timeZone} actions={actions} />
       <KeptRecordings waiting={waiting} timeZone={timeZone} />
       <Dock>
         <NutritionLine

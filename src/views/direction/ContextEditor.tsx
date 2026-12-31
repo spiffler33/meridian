@@ -155,6 +155,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
 
       <AreaPills
         legend="Areas"
+        labels={snapshot.profile.preferences.labels}
         hint={areas.length === 0 ? 'None picked means the whole day.' : undefined}
         value={areas}
         onChange={setAreas}
