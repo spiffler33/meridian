@@ -1,0 +1,101 @@
+{
+  "format": "meridian.settings",
+  "version": 1,
+  "timeZone": "Pacific/Auckland",
+  "labels": {
+    "work": "Lantern studio",
+    "build": "Boatshed"
+  },
+  "mappings": {
+    "domains": {
+      "studio": ["work"],
+      "kin": ["family"],
+      "boatshed": ["build"]
+    },
+    "activities": {
+      "harbour-swim": ["health"],
+      "lighthouse-walk": ["health", "family"],
+      "paperwork": []
+    },
+    "calendars": {
+      "studio": ["work"],
+      "kin": ["family"]
+    },
+    "habits": {
+      "example-habit-stretch": ["health"]
+    }
+  },
+  "workMorning": {
+    "enabled": true,
+    "window": { "startMin": 510, "endMin": 750, "days": [1, 2, 3, 4] },
+    "parts": [
+      { "id": "orders", "label": "Answer lantern orders" },
+      { "id": "apprentice", "label": "Set up the apprentice" },
+      { "id": "one-lantern", "label": "Finish one lantern" }
+    ]
+  },
+  "openContextFadeDays": 7,
+  "goals": [
+    {
+      "id": "example-goal-swim",
+      "area": "health",
+      "kind": "wish",
+      "text": "In the harbour a few times a week",
+      "cadence": { "count": 3, "per": "week" },
+      "limit": null,
+      "window": null,
+      "counts": { "activities": ["harbour-swim"] },
+      "intentionYear": 2027
+    },
+    {
+      "id": "example-goal-supper",
+      "area": "family",
+      "kind": "commitment",
+      "text": "Supper at the long table on Sundays",
+      "cadence": { "count": 1, "per": "week" },
+      "limit": null,
+      "window": { "startMin": 1050, "endMin": 1200, "days": [7] },
+      "counts": { "domains": ["kin"] },
+      "intentionYear": null
+    },
+    {
+      "id": "example-goal-late",
+      "area": "self",
+      "kind": "limit",
+      "text": "Late nights at the workbench",
+      "cadence": null,
+      "limit": { "max": 2, "per": "week" },
+      "window": null,
+      "counts": { "activities": ["late-bench"] },
+      "intentionYear": null
+    }
+  ],
+  "contexts": [
+    {
+      "id": "example-context-festival",
+      "label": "Festival of Paper Boats",
+      "heading": "Time on the quay",
+      "startDay": "2027-02-05",
+      "endDay": "2027-02-08",
+      "zone": "Pacific/Auckland",
+      "areas": ["family"],
+      "window": null,
+      "effect": "protect",
+      "strength": "commitment",
+      "pinned": true
+    },
+    {
+      "id": "example-context-evenings",
+      "label": "Evening knot practice",
+      "heading": null,
+      "startDay": "2027-01-11",
+      "endDay": null,
+      "zone": "Pacific/Auckland",
+      "areas": ["self", "build"],
+      "window": { "startMin": 1200, "endMin": 1290 },
+      "effect": "emphasise",
+      "strength": "soft",
+      "pinned": false
+    }
+  ]
+}

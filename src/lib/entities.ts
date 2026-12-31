@@ -1110,6 +1110,44 @@ export function resetSession(): void {
   sessionEvents = [];
   sessionState = {};
   hydration = null;
+  announce();
+}
+
+// ----------------------------------------------------------------------------
+// Session changes, announced
+// ----------------------------------------------------------------------------
+
+/*
+ * Now is a projection of everything at once — Tower, pulses, habits, contexts —
+ * and has to be right the moment any of them changes, including when a pull
+ * lands a change this tab did not make. Every one of those arrives through
+ * exactly two doors: a fold (`refold`), or a reset that will be followed by a
+ * fold on the next read. So the announcement lives here, at the doors, rather
+ * than being remembered at each of the dozens of call sites that write.
+ *
+ * A listener is told only THAT something changed, never what: it re-reads
+ * through the ordinary readers, so there is no second copy of the state to
+ * keep in step. A listener that throws must not take the write that
+ * triggered it down with it — the write has already happened.
+ */
+const sessionListeners = new Set<() => void>();
+
+function announce(): void {
+  for (const listener of Array.from(sessionListeners)) {
+    try {
+      listener();
+    } catch {
+      // The listener's failure is the listener's; the session is intact.
+    }
+  }
+}
+
+/** Be told whenever the folded state may have changed. Returns the unsubscribe. */
+export function subscribeSession(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
 }
 
 /** The folded state of the session. */
@@ -1286,6 +1324,7 @@ export function profileEntityId(): string {
 /** Every record folded from scratch. See `commit` for why it is never incremental. */
 function refold(): void {
   sessionState = fold(sessionEvents).state;
+  announce();
 }
 
 /** Bytes of hex to mint where `crypto.randomUUID` is unavailable. */
