@@ -804,10 +804,15 @@ describe('Calendar', () => {
   it('never prints a negative time, whatever the clock has moved on to', () => {
     const now = input(NOW, { calendar: calendar([gym]) });
     const projection = project(now);
-    for (const later of ['2027-01-12 15:59:30', '2027-01-12 16:30', '2027-01-12 17:00', '2027-01-12 21:00']) {
-      const view = presentNow({ ...now, nowMs: sgt(later) }, projection);
-      expect(view.pill.text).toBe(later < '2027-01-12 17:00' ? 'Gym · now' : 'Today');
-      expect(view.agenda).toHaveLength(later < '2027-01-12 17:00' ? 1 : 0);
+    for (const [later, text] of [
+      ['15:59:30', 'Gym · in 1m'],
+      ['16:30', 'Gym · now'],
+      ['17:00', 'Today'],
+      ['21:00', 'Today'],
+    ]) {
+      const view = presentNow({ ...now, nowMs: sgt(`2027-01-12 ${later}`) }, projection);
+      expect(view.pill.text).toBe(text);
+      expect(view.agenda).toHaveLength(text === 'Today' ? 0 : 1);
     }
   });
 
