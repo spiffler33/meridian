@@ -11,7 +11,7 @@
  * Why not `context.route`: it was tried first and it leaks. Once the app's
  * service worker controls the page, WebKit sends the page's cross-origin
  * requests past Playwright's interception and onto the network (measured on
- * Playwright 1.63 / WebKit 26.6, see docs/meridian-2027/review/qa/README.md).
+ * Playwright 1.63 / WebKit 26.6, see docs/meridian-2027/review/QA.md).
  * On a machine whose environment carries a credential-injecting proxy that is
  * a synthetic journal event written to a real repository. A proxy is below the
  * worker, so it sees everything, identically in both engines.
