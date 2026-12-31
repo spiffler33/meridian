@@ -10,7 +10,7 @@
 
 import { hasStretch, roomMs } from './horizon';
 import type { Moment } from './moment';
-import { capitalise, dateLabel, estimateLabel, joinFacts, midSentence, shorten } from './text';
+import { capitalise, dateLabel, estimateLabel, joinFacts, midSentence, shorten, titleOf } from './text';
 import { MINUTE_MS, addDays, clockLabel, localDay } from './time';
 import type { Anchor, Commitment } from './types';
 
@@ -96,18 +96,21 @@ export function needMs(item: Commitment): number {
 
 /**
  * How an estimate sits against the clock and the next anchor.
- *  - `fits`    — done before the next anchor starts, and before it is due;
- *  - `after`   — not before that anchor, but in one stretch once it ends;
- *  - `crowded` — not before that anchor and, as listed, not after it either;
- *  - `late`    — longer than the time left before it is due, calendar aside.
+ *  - `fits`   — done before that anchor starts, and before it is due;
+ *  - `late`   — longer than the time left before it is due, calendar aside;
+ *  - `before` — it runs into the anchor;
+ *  - `after`  — not before the anchor, but in one stretch once it ends;
+ *  - `missed` — the anchor is under way, and what is left after it is too short.
  */
 export type Fit =
   | { kind: 'fits' }
   | { kind: 'late' }
-  | { kind: 'after'; anchor: Anchor }
-  | { kind: 'crowded'; anchor: Anchor };
+  | { kind: 'before' | 'after' | 'missed'; anchor: Anchor };
 
-/** Null without an explicit estimate: there is nothing to compare. */
+/**
+ * Null when there is nothing to compare: no explicit estimate, or a calendar
+ * that cannot be trusted about the only stretch that would do.
+ */
 export function fitOf(moment: Moment, item: Commitment): Fit | null {
   if (item.estimateMin === undefined || item.isEvent) return null;
   const { nowMs, horizon } = moment;
@@ -120,18 +123,14 @@ export function fitOf(moment: Moment, item: Commitment): Fit | null {
   // "There is room after it" is a claim about an empty stretch, so it needs a
   // calendar that can be believed about one.
   const free = hasStretch(anchor.endMs ?? anchor.startMs, due ?? moment.dayEndMs, need, horizon.taken);
-  return { kind: horizon.reliable && free ? 'after' : 'crowded', anchor };
+  if (free && horizon.reliable) return { kind: 'after', anchor };
+  if (!horizon.ongoing) return { kind: 'before', anchor };
+  return free ? null : { kind: 'missed', anchor };
 }
 
 // ============================================================================
 // In words
 // ============================================================================
-
-/** What to call a commitment. A blank title is still a real obligation, so it is shown as one. */
-export function titleOf(item: { title: string }): string {
-  const title = item.title.trim();
-  return title.length > 0 ? title : 'Untitled';
-}
 
 /** What is explicitly known, in one line: `20 min · Due by 17:00`. */
 export function commitmentDetail(moment: Moment, item: Commitment): string | undefined {
@@ -178,7 +177,13 @@ function tradeOff(moment: Moment, item: Commitment): string | undefined {
   const fit = fitOf(moment, item);
   if (fit === null || fit.kind === 'fits') return undefined;
   if (fit.kind === 'late') return 'Will not fit before then';
-  const title = shorten(fit.anchor.title, NAMED_IN_CAPTION);
-  if (fit.kind === 'after') return `Fits after ${title}`;
-  return moment.horizon.ongoing ? `Will not fit after ${title}` : `Will not fit before ${title}`;
+  const title = shorten(titleOf(fit.anchor), NAMED_IN_CAPTION);
+  switch (fit.kind) {
+    case 'after':
+      return `Fits after ${title}`;
+    case 'before':
+      return `Will not fit before ${title}`;
+    case 'missed':
+      return `Will not fit after ${title}`;
+  }
 }
