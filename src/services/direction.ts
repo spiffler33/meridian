@@ -44,6 +44,7 @@ import type {
   Stance,
   WorkMorning,
 } from '../direction/types';
+import { readPayload } from '../exchange/envelope';
 import { queued } from '../lib/async';
 import { dayKey, deviceTimeZone } from '../lib/calendar';
 import { deleteMeta, getMeta, setMeta } from '../lib/db';
@@ -58,6 +59,7 @@ import {
   oneOf,
   prefsFieldsOf,
   readAreaReportRows,
+  readExchangeRows,
   SOURCES,
   STANCES,
   STRENGTHS,
@@ -78,6 +80,7 @@ import type {
   AreaReportRow,
   ContextRow,
   DirectionPrefsRow,
+  ExchangeRow,
   Fields,
   GoalRow,
 } from '../lib/directionRows';
@@ -1155,26 +1158,93 @@ export function towerRev(row: Pick<TowerItemRow, 'status' | 'last_touched'>): st
 }
 
 /**
- * The command as stored: what the app is told, plus what it takes to put the
- * item back exactly as it was.
+ * An accepted deadline's revision. Its receipt is stamped on every decision, so
+ * a correction, a cancellation or a later version all read as a different one.
  */
-type StoredCommand = LastCommand & { restore: { status: TowerStatus; last_touched: string | null } };
+export function exchangeRev(row: Pick<ExchangeRow, 'status' | 'revision' | 'decidedAt' | 'doneAt'>): string {
+  return `${row.status}:${row.revision}@${row.decidedAt}/${row.doneAt ?? ''}`;
+}
 
 const TOWER_REF = 'tower:';
+const EXCHANGE_REF = 'exchange:';
 
-const PRIOR_STATUSES: readonly Commitment['status'][] = ['open', 'done', 'waiting', 'held'];
-const TOWER_STATUSES: readonly TowerStatus[] = ['active', 'waiting', 'someday', 'done'];
+/** Something a completion can act on, reduced to what completing and undoing need to know about it. */
+type Completable = {
+  title: string;
+  areas: Area[];
+  status: Commitment['status'];
+  rev: string;
+  entity: string;
+  entityId: string;
+  /** The fields that complete it. Its previous values of the same fields are what undo puts back. */
+  done: (doneAt: string) => Fields;
+  prior: Fields;
+  /** Its revision once `done` has been written. */
+  revAfter: (doneAt: string) => string;
+};
+
+function towerItem(id: string): Completable | null {
+  const row = readTowerItemRows().find((item) => item.id === id);
+  // Something to show up to rather than do has no completion.
+  if (row === undefined || row.is_event) return null;
+  return {
+    title: row.text,
+    areas: [],
+    status: COMMITMENT_STATUS[row.status],
+    rev: towerRev(row),
+    entity: ENTITY.towerItem,
+    entityId: id,
+    // The same three fields `completeTowerItem` writes.
+    done: (doneAt) => ({ status: 'done', done_at: doneAt, last_touched: doneAt }),
+    // `last_touched` goes back too: Tower surfaces the longest-untouched first,
+    // and a mis-tap that was undone must not cost the item its place.
+    prior: { status: row.status, done_at: null, last_touched: row.last_touched },
+    revAfter: (doneAt) => towerRev({ status: 'done', last_touched: doneAt }),
+  };
+}
+
+function acceptedDeadline(id: string): Completable | null {
+  const row = readExchangeRows().find((item) => item.id === id);
+  const deadline = row?.type === 'deadline' && row.status === 'applied' ? readPayload('deadline', row.payload) : null;
+  if (row === undefined || deadline === null) return null;
+  return {
+    title: deadline.title,
+    areas: deadline.areas,
+    status: row.doneAt === null ? 'open' : 'done',
+    rev: exchangeRev(row),
+    entity: ENTITY.exchange,
+    entityId: id,
+    done: (doneAt) => ({ doneAt }),
+    prior: { doneAt: null },
+    revAfter: (doneAt) => exchangeRev({ ...row, doneAt }),
+  };
+}
+
+function completableOf(ref: string): Completable | null {
+  if (ref.startsWith(TOWER_REF)) return towerItem(ref.slice(TOWER_REF.length));
+  if (ref.startsWith(EXCHANGE_REF)) return acceptedDeadline(ref.slice(EXCHANGE_REF.length));
+  return null;
+}
+
+/**
+ * The command as stored: what the app is told, plus the write that puts the
+ * item back exactly as it was. Worked out when the command ran, so undoing
+ * restores rather than reconstructs.
+ */
+type StoredCommand = LastCommand & { restore: { entity: string; entityId: string; fields: Fields } };
+
+const STATUSES: readonly Commitment['status'][] = ['open', 'done', 'waiting', 'held'];
 
 function readCommand(stored: unknown): StoredCommand | null {
   if (!isFields(stored) || !isFields(stored.prior) || !isFields(stored.restore)) return null;
   const { id, ref, title, atMs, revAfter } = stored;
-  const status = oneOf(stored.prior.status, PRIOR_STATUSES);
-  const restoreStatus = oneOf(stored.restore.status, TOWER_STATUSES);
+  const status = oneOf(stored.prior.status, STATUSES);
   const rev = stored.prior.rev;
-  const touched = stored.restore.last_touched;
+  const { entity, entityId, fields } = stored.restore;
   if (typeof id !== 'string' || typeof ref !== 'string' || typeof title !== 'string') return null;
   if (typeof atMs !== 'number' || typeof revAfter !== 'string' || typeof rev !== 'string') return null;
-  if (stored.kind !== 'complete' || status === undefined || restoreStatus === undefined) return null;
+  if (stored.kind !== 'complete' || status === undefined) return null;
+  if (typeof entity !== 'string' || typeof entityId !== 'string' || !isFields(fields)) return null;
   return {
     id,
     kind: 'complete',
@@ -1184,7 +1254,7 @@ function readCommand(stored: unknown): StoredCommand | null {
     atMs,
     prior: { status, rev },
     revAfter,
-    restore: { status: restoreStatus, last_touched: typeof touched === 'string' ? touched : null },
+    restore: { entity, entityId, fields },
   };
 }
 
@@ -1197,12 +1267,6 @@ function publicCommand(command: StoredCommand): LastCommand {
 export async function getLastCommand(): Promise<LastCommand | null> {
   const command = readCommand(await getMeta<unknown>(LAST_COMMAND));
   return command === null ? null : publicCommand(command);
-}
-
-function towerRowOf(ref: string): TowerItemRow | undefined {
-  if (!ref.startsWith(TOWER_REF)) return undefined;
-  const id = ref.slice(TOWER_REF.length);
-  return readTowerItemRows().find((row) => row.id === id);
 }
 
 /**
@@ -1220,11 +1284,12 @@ async function rereadStore(): Promise<void> {
 /**
  * Complete a real, editable item — once.
  *
- * Writes the same three fields `completeTowerItem` writes. An item that is
- * already done writes nothing and answers with the command that did it, so a
- * double tap, a retry, a reload or a second tab never produce a second event.
- * Null means there was nothing to complete: the item is gone, or it is
- * something to show up to rather than do, or it was finished some other way.
+ * A Tower item, by the same three fields Tower's own completion writes; or a
+ * deadline accepted from an assistant, on its receipt. An item that is already
+ * done writes nothing and answers with the command that did it, so a double
+ * tap, a retry, a reload or a second tab never produce a second event. Null
+ * means there was nothing to complete: the item is gone, or it is something to
+ * show up to rather than do, or it was finished some other way.
  *
  * The receipt is stored BEFORE the event. Stored after, a crash between the
  * two would leave the item done and its undo lost; this way round, a crash
@@ -1237,41 +1302,35 @@ export async function completeCommitment(ref: string, nowMs: number): Promise<La
     const previous = await getMeta<unknown>(LAST_COMMAND);
     const last = readCommand(previous);
     await hydrate();
-    let row = towerRowOf(ref);
+    let item = completableOf(ref);
     // The stored receipt says this very revision was already completed, and
     // this tab still shows it open. One of them is out of date; look again.
-    if (row !== undefined && last !== null && last.ref === ref && last.prior.rev === towerRev(row)) {
+    if (item !== null && last !== null && last.ref === ref && last.prior.rev === item.rev) {
       await rereadStore();
-      row = towerRowOf(ref);
+      item = completableOf(ref);
     }
-    if (row === undefined) return null;
-    if (row.status === 'done') {
-      return last !== null && last.ref === ref && last.revAfter === towerRev(row) ? publicCommand(last) : null;
+    if (item === null) return null;
+    if (item.status === 'done') {
+      return last !== null && last.ref === ref && last.revAfter === item.rev ? publicCommand(last) : null;
     }
-    if (row.is_event) return null;
 
     const link = ownValue(recordsOf(ENTITY.areaLink), ref);
+    const linked = link === undefined ? null : toAreaLinkRow(ref, link);
+    const { entity, entityId } = item;
     const command: StoredCommand = {
       id: newId(),
       kind: 'complete',
       ref,
-      title: row.text,
-      areas: link === undefined ? [] : toAreaLinkRow(ref, link).areas,
+      title: item.title,
+      areas: linked?.hasAreas ? linked.areas : item.areas,
       atMs: nowMs,
-      prior: { status: COMMITMENT_STATUS[row.status], rev: towerRev(row) },
-      revAfter: towerRev({ status: 'done', last_touched: doneAt }),
-      restore: { status: row.status, last_touched: row.last_touched },
+      prior: { status: item.status, rev: item.rev },
+      revAfter: item.revAfter(doneAt),
+      restore: { entity, entityId, fields: item.prior },
     };
     await setMeta(LAST_COMMAND, command);
     try {
-      await commitAndFlush([
-        {
-          entity: ENTITY.towerItem,
-          entityId: row.id,
-          type: 'upsert',
-          fields: { status: 'done', done_at: doneAt, last_touched: doneAt },
-        },
-      ]);
+      await commitAndFlush([{ entity, entityId, type: 'upsert', fields: { ...item.done(doneAt) } }]);
     } catch (error) {
       // The write did not happen, so neither did the command. Put back the
       // undo it displaced; if even that fails, the stale receipt is harmless.
@@ -1284,11 +1343,7 @@ export async function completeCommitment(ref: string, nowMs: number): Promise<La
 }
 
 /**
- * Take back the last command, and only that.
- *
- * Restores the status it had and clears `done_at` in one commit, with
- * `last_touched` put back too: Tower surfaces the longest-untouched first, and
- * a mis-tap that was undone must not cost the item its place.
+ * Take back the last command, and only that, in one commit.
  *
  * `stale` means the item is no longer as the command left it — edited, moved
  * or finished again elsewhere. Nothing is written; what is there now is the
@@ -1298,26 +1353,15 @@ export async function undoLastCommand(): Promise<'undone' | 'stale' | 'nothing'>
   return serialize(async () => {
     const command = readCommand(await getMeta<unknown>(LAST_COMMAND));
     if (command === null) return 'nothing';
-    const matches = () => {
-      const row = towerRowOf(command.ref);
-      return row !== undefined && towerRev(row) === command.revAfter ? row : null;
-    };
+    const asLeft = () => completableOf(command.ref)?.rev === command.revAfter;
     await hydrate();
-    let row = matches();
-    if (row === null) {
+    if (!asLeft()) {
       await rereadStore();
-      row = matches();
+      if (!asLeft()) return 'stale';
     }
-    if (row === null) return 'stale';
 
-    await commitAndFlush([
-      {
-        entity: ENTITY.towerItem,
-        entityId: row.id,
-        type: 'upsert',
-        fields: { status: command.restore.status, done_at: null, last_touched: command.restore.last_touched },
-      },
-    ]);
+    const { entity, entityId, fields } = command.restore;
+    await commitAndFlush([{ entity, entityId, type: 'upsert', fields: { ...fields } }]);
     // Cleared second. If this never runs, the item's revision has moved on and
     // the same undo answers `stale` rather than running twice.
     await deleteMeta(LAST_COMMAND);

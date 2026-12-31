@@ -29,23 +29,20 @@
 
 import { DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, AREAS, isArea } from '../direction/types';
 import type { Area, AreaMappings, Context, DayWindow, Goal, Scope } from '../direction/types';
+import { canonicalAreas, complete, isFields, Reading, within } from '../exchange/reading';
+import type { Fields, Issue } from '../exchange/reading';
 import { deviceTimeZone } from '../lib/calendar';
 import { deleteMeta, getMeta, setMeta } from '../lib/db';
 import {
-  canonicalAreas,
   EFFECTS,
   GOAL_KINDS,
-  isFields,
-  isLocalDay,
-  isTimeZone,
-  oneOf,
   PER,
   prefsFieldsOf,
   STRENGTHS,
   toContextRow,
   toGoalRow,
 } from '../lib/directionRows';
-import type { ContextRow, DirectionPrefsRow, Fields, GoalRow } from '../lib/directionRows';
+import type { ContextRow, DirectionPrefsRow, GoalRow } from '../lib/directionRows';
 import { hydrate, newId, recordsOf, ENTITY } from '../lib/entities';
 import type { EventDraft } from '../lib/entities';
 import { compareCodeUnits } from '../lib/order';
@@ -87,11 +84,6 @@ const MAX_RECORDS = 200;
 const MAX_PARTS = 12;
 const MAX_RATE = 1000;
 const MAX_FADE_DAYS = 366;
-const MINUTES_PER_DAY = 1440;
-const DAYS_PER_WEEK = 7;
-
-/** Reported at most this many at a time. Past it, the file is not nearly right. */
-const MAX_ISSUES = 25;
 
 export type SettingsGoal = {
   id: string;
@@ -136,7 +128,7 @@ export type SettingsFile = {
 };
 
 /** One thing wrong with a file. `path` is empty when it is the file itself. */
-export type SettingsIssue = { path: string; message: string };
+export type SettingsIssue = Issue;
 
 export type SettingsParse =
   /** `ignored`: the paths of fields this build does not know. Never stored, never acted on. */
@@ -146,119 +138,6 @@ export type SettingsParse =
 // ============================================================================
 // Reading a file
 // ============================================================================
-
-/**
- * Collects what is wrong and what was not recognised, so one pass over the file
- * tells the owner everything at once. A failed read answers `undefined`; the
- * caller carries on to find the next problem, and nothing is returned at the
- * end unless there were none.
- */
-class Reading {
-  readonly errors: SettingsIssue[] = [];
-  readonly ignored: string[] = [];
-
-  fail(path: string, message: string): undefined {
-    if (this.errors.length < MAX_ISSUES) this.errors.push({ path, message });
-    return undefined;
-  }
-
-  /** An object, with everything outside `known` reported by path. `null` accepts any key. */
-  object(value: unknown, path: string, known: readonly string[] | null): Fields | undefined {
-    if (!isFields(value)) return this.fail(path, 'must be an object');
-    if (known !== null) {
-      for (const key of Object.keys(value)) if (!known.includes(key)) this.ignored.push(within(path, key));
-    }
-    return value;
-  }
-
-  text(value: unknown, path: string, max: number): string | undefined {
-    if (typeof value !== 'string') return this.fail(path, 'must be text');
-    const words = value.trim();
-    if (words.length === 0) return this.fail(path, 'must not be blank');
-    return words.length > max ? this.fail(path, `must be at most ${max} characters`) : words;
-  }
-
-  whole(value: unknown, path: string, min: number, max: number): number | undefined {
-    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
-      ? value
-      : this.fail(path, `must be a whole number from ${min} to ${max}`);
-  }
-
-  flag(value: unknown, path: string, fallback: boolean): boolean | undefined {
-    if (value === undefined) return fallback;
-    return typeof value === 'boolean' ? value : this.fail(path, 'must be true or false');
-  }
-
-  choice<T extends string>(value: unknown, path: string, options: readonly T[]): T | undefined {
-    return oneOf(value, options) ?? this.fail(path, `must be one of ${options.join(', ')}`);
-  }
-
-  day(value: unknown, path: string): string | undefined {
-    return isLocalDay(value) ? value : this.fail(path, 'must be a calendar date, YYYY-MM-DD');
-  }
-
-  zone(value: unknown, path: string): string | undefined {
-    return isTimeZone(value) ? value : this.fail(path, 'must be a time zone this device knows, like Asia/Singapore');
-  }
-
-  list<T>(value: unknown, path: string, max: number, each: (item: unknown, path: string) => T | undefined): T[] | undefined {
-    if (!Array.isArray(value)) return this.fail(path, 'must be a list');
-    if (value.length > max) return this.fail(path, `must hold at most ${max}`);
-    const items: T[] = [];
-    value.forEach((item, at) => {
-      const read = each(item, `${path}[${at}]`);
-      if (read !== undefined) items.push(read);
-    });
-    return items.length === value.length ? items : undefined;
-  }
-
-  areas(value: unknown, path: string): Area[] | undefined {
-    const named = this.list(value, path, AREAS.length, (item, at) => this.choice(item, at, AREAS));
-    return named === undefined ? undefined : canonicalAreas(named);
-  }
-
-  window(value: unknown, path: string): DayWindow | undefined {
-    const fields = this.object(value, path, ['startMin', 'endMin', 'days']);
-    if (fields === undefined) return undefined;
-    const startMin = this.whole(fields.startMin, within(path, 'startMin'), 0, MINUTES_PER_DAY);
-    const endMin = this.whole(fields.endMin, within(path, 'endMin'), 0, MINUTES_PER_DAY);
-    if (startMin !== undefined && endMin !== undefined && endMin <= startMin) {
-      return this.fail(path, 'must end after it starts; a stretch past midnight is two windows');
-    }
-    if (fields.days === undefined) {
-      return startMin === undefined || endMin === undefined ? undefined : { startMin, endMin };
-    }
-    const at = within(path, 'days');
-    const days = this.list(fields.days, at, DAYS_PER_WEEK, (item, where) => this.whole(item, where, 1, DAYS_PER_WEEK));
-    if (days?.length === 0) return this.fail(at, 'names no day; leave it out for every day');
-    if (startMin === undefined || endMin === undefined || days === undefined) return undefined;
-    return { startMin, endMin, days: [...new Set(days)].sort((a, b) => a - b) };
-  }
-
-  /** `null` and absent both mean "none"; anything else must read. */
-  optional<T>(value: unknown, read: (value: unknown) => T | undefined): T | null | undefined {
-    return value === undefined || value === null ? null : read(value);
-  }
-
-  /** The ids in a list must tell its records apart, or a re-import could not know which is which. */
-  distinct(records: readonly { id: string }[], path: string): void {
-    const seen = new Set<string>();
-    records.forEach(({ id }, at) => {
-      if (seen.has(id)) this.fail(`${path}[${at}].id`, 'is used twice');
-      seen.add(id);
-    });
-  }
-}
-
-function within(path: string, key: string): string {
-  return path.length === 0 ? key : `${path}.${key}`;
-}
-
-/** Every value defined, narrowed; or undefined when any one of them failed to read. */
-function complete<T extends Record<string, unknown>>(parts: T): { [K in keyof T]: Exclude<T[K], undefined> } | undefined {
-  for (const value of Object.values(parts)) if (value === undefined) return undefined;
-  return parts as { [K in keyof T]: Exclude<T[K], undefined> };
-}
 
 function readRate<K extends 'count' | 'max'>(
   reading: Reading,
@@ -428,7 +307,7 @@ export function parseSettingsFile(text: string): SettingsParse {
   if (body.format !== SETTINGS_FORMAT) return refuse('format', `must be "${SETTINGS_FORMAT}"`);
   if (body.version !== SETTINGS_VERSION) return refuse('version', `must be ${SETTINGS_VERSION}, the only version this build reads`);
 
-  const reading = new Reading();
+  const reading = new Reading('report');
   reading.object(body, '', TOP_KEYS);
   const settings: SettingsFile = { format: SETTINGS_FORMAT, version: SETTINGS_VERSION };
 
@@ -469,7 +348,7 @@ function clock(minutes: number): string {
 function windowWords(window: DayWindow): string {
   const hours = `${clock(window.startMin)}–${clock(window.endMin)}`;
   const days = window.days ?? [];
-  if (days.length === 0 || days.length === DAYS_PER_WEEK) return hours;
+  if (days.length === 0 || days.length === WEEKDAYS.length) return hours;
   const run = days.length > 2 && days.every((day, at) => day === days[0] + at);
   const names = days.map((day) => WEEKDAYS[day - 1]);
   return `${hours}, ${run ? `${names[0]}–${names[names.length - 1]}` : names.join(' ')}`;

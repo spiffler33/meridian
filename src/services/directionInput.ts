@@ -31,10 +31,11 @@ import type {
   EvidenceKind,
   ProjectionInput,
 } from '../direction/types';
+import { readPayload } from '../exchange/envelope';
 import { dayKey, daysTouched, parseCalendar } from '../lib/calendar';
 import type { CalendarEvent, CalendarMirror } from '../lib/calendar';
-import { isLocalDay, readAreaLinkRows, readAreaReportRows } from '../lib/directionRows';
-import type { AreaLinkRow, AreaReportRow } from '../lib/directionRows';
+import { isLocalDay, readAreaLinkRows, readAreaReportRows, readExchangeRows } from '../lib/directionRows';
+import type { AreaLinkRow, AreaReportRow, ExchangeRow } from '../lib/directionRows';
 import {
   hydrate,
   readHabits,
@@ -50,7 +51,7 @@ import { compareOldestFirst } from '../lib/pulse';
 import { DEFAULT_HABITS } from '../types';
 import type { HabitCategory } from '../types';
 import { addDays } from '../utils/dates';
-import { COMMITMENT_STATUS, getLastCommand, profileFrom, readDeviceTier, towerRev } from './direction';
+import { COMMITMENT_STATUS, exchangeRev, getLastCommand, profileFrom, readDeviceTier, towerRev } from './direction';
 
 const MS_PER_MINUTE = 60_000;
 
@@ -700,6 +701,105 @@ export function reportEvidence(reports: readonly AreaReportRow[], window: Eviden
 }
 
 // ============================================================================
+// What an assistant said, and the owner accepted
+// ============================================================================
+
+/*
+ * Only `applied` receipts, and only the ones whose payload still reads. A
+ * constraint is not here: accepting one made a context, and it arrives with
+ * the rest of the profile, where the owner can edit or end it.
+ */
+
+const exchangeRef = (id: string): string => `exchange:${id}`;
+
+/** Areas the owner linked to an accepted item, else the ones it came with. */
+function acceptedAreas(row: ExchangeRow, areas: Area[], links: Links): Area[] {
+  const link = links.get(exchangeRef(row.id));
+  return link?.hasAreas ? link.areas : areas;
+}
+
+/** Accepted deadlines. The due time was stated outright, so it is a hard one; the owner's own link still outranks it. */
+export function exchangeCommitments(rows: readonly ExchangeRow[], links: Links): Commitment[] {
+  const commitments: Commitment[] = [];
+  for (const row of rows) {
+    const deadline = row.type === 'deadline' && row.status === 'applied' ? readPayload('deadline', row.payload) : null;
+    if (deadline === null) continue;
+    const link = links.get(exchangeRef(row.id));
+    const commitment: Commitment = {
+      ref: exchangeRef(row.id),
+      title: deadline.title,
+      areas: acceptedAreas(row, deadline.areas, links),
+      status: row.doneAt === null ? 'open' : 'done',
+      dueMs: Date.parse(link?.dueAt ?? deadline.dueAt),
+      pinned: link?.pinned ?? false,
+      isEvent: false,
+      rev: exchangeRev(row),
+    };
+    const minutes = link?.estimateMin ?? deadline.estimateMin;
+    if (minutes !== null) commitment.estimateMin = minutes;
+    if (row.doneAt !== null) commitment.doneAtMs = Date.parse(row.doneAt);
+    commitments.push(commitment);
+  }
+  return commitments.sort((a, b) => compareCodeUnits(a.ref, b.ref));
+}
+
+/**
+ * Accepted fixed times touching today or tomorrow.
+ *
+ * One that names a mirror event which is also here is left to the mirror: that
+ * copy moves when the calendar does, and showing both would put one meeting on
+ * the water twice.
+ */
+export function exchangeAnchors(
+  rows: readonly ExchangeRow[],
+  links: Links,
+  window: EvidenceWindow,
+  onCalendar: ReadonlySet<string>
+): CalendarAnchor[] {
+  const opens = startOfLocalDayMs(window.today, window.timeZone);
+  const anchors: CalendarAnchor[] = [];
+  for (const row of rows) {
+    const anchor = row.type === 'anchor' && row.status === 'applied' ? readPayload('anchor', row.payload) : null;
+    if (anchor === null || (anchor.eventId !== null && onCalendar.has(calendarRef(anchor.eventId)))) continue;
+    const startMs = Date.parse(anchor.startAt);
+    const endMs = Date.parse(anchor.endAt);
+    if (endMs <= opens || startMs >= window.plansEndMs) continue;
+    anchors.push({
+      ref: exchangeRef(row.id),
+      title: anchor.title,
+      startMs,
+      endMs,
+      areas: acceptedAreas(row, anchor.areas, links),
+      calendar: row.origin,
+    });
+  }
+  return anchors.sort(byStart);
+}
+
+/** An accepted time is a plan, as every scheduled thing is. An accepted deadline is a fact once the owner finished it. */
+export function exchangeEvidence(rows: readonly ExchangeRow[], links: Links, window: EvidenceWindow): Evidence[] {
+  const evidence: Evidence[] = [];
+  for (const row of rows) {
+    const ref = exchangeRef(row.id);
+    if (row.type === 'anchor' && row.status === 'applied') {
+      const anchor = readPayload('anchor', row.payload);
+      const observedAt = Date.parse(anchor?.startAt ?? '');
+      if (anchor === null || !covers(window, 'planned', observedAt)) continue;
+      const fact: Evidence = { ref, areas: acceptedAreas(row, anchor.areas, links), observedAt, kind: 'planned', label: anchor.title };
+      if (anchor.eventId !== null) fact.sameAs = calendarRef(anchor.eventId);
+      evidence.push(fact);
+    }
+    // Finished is finished, even where the source has cancelled it since.
+    const deadline = row.type === 'deadline' && row.doneAt !== null ? readPayload('deadline', row.payload) : null;
+    const doneAt = Date.parse(row.doneAt ?? '');
+    if (deadline !== null && covers(window, 'confirmed', doneAt)) {
+      evidence.push({ ref, areas: acceptedAreas(row, deadline.areas, links), observedAt: doneAt, kind: 'confirmed', label: deadline.title });
+    }
+  }
+  return evidence.sort(byInstant);
+}
+
+// ============================================================================
 // All of it
 // ============================================================================
 
@@ -723,6 +823,11 @@ export async function buildProjectionInput(args: {
   const window = evidenceWindow(nowMs, timeZone);
   const links: Links = new Map(readAreaLinkRows().map((row) => [row.id, row]));
   const tower = readTowerItemRows();
+  const accepted = readExchangeRows();
+
+  const mirrored = calendarInput(calendar, mappings, links, window);
+  const onCalendar = new Set(mirrored.events.map((event) => event.ref));
+  const anchors = exchangeAnchors(accepted, links, window, onCalendar);
 
   return {
     nowMs,
@@ -733,9 +838,13 @@ export async function buildProjectionInput(args: {
       ...towerEvidence(tower, links, window),
       ...calendarEvidence(calendar.mirror, mappings, links, window),
       ...reportEvidence(readAreaReportRows(), window),
+      ...exchangeEvidence(accepted, links, window),
     ].sort(byInstant),
-    commitments: towerCommitments(tower, links),
-    calendar: calendarInput(calendar, mappings, links, window),
+    commitments: [...exchangeCommitments(accepted, links), ...towerCommitments(tower, links)],
+    // A time the owner accepted is known whether or not the calendar can be
+    // read, so it is here either way. It says nothing about the calendar: an
+    // unavailable one stays unavailable.
+    calendar: { ...mirrored, events: [...mirrored.events, ...anchors].sort(byStart) },
     lastCommand,
   };
 }
