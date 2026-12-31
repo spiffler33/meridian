@@ -20,6 +20,26 @@ import { defineConfig } from '@playwright/test'
 const PORT = Number(process.env.E2E_PORT ?? 4317)
 const ORIGIN = `http://127.0.0.1:${PORT}`
 
+/**
+ * The browser has no way out of this machine.
+ *
+ * Its proxy is a loopback port nothing listens on, so any request that is not
+ * for the app's own origin is refused where it starts, whoever sent it and
+ * whether or not a test remembered to intercept it. The browser is also started
+ * without the shell's proxy variables: a proxy that adds credentials to
+ * outgoing requests would turn one forgotten mock and a fake token into a real
+ * write to a real repository.
+ *
+ * `e2e/support/test.ts` replaces the dead port with a stand-in that answers and
+ * keeps a log. This is what holds for a spec that does not use it.
+ */
+const NOWHERE = { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' }
+
+const environment: Record<string, string> = {}
+for (const [name, value] of Object.entries(process.env)) {
+  if (value !== undefined && !name.toLowerCase().includes('proxy')) environment[name] = value
+}
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
@@ -42,6 +62,7 @@ export default defineConfig({
     locale: 'en-SG',
     serviceWorkers: 'allow',
     trace: 'retain-on-failure',
+    launchOptions: { proxy: NOWHERE, env: environment },
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
