@@ -6,7 +6,7 @@
  * everything in the providers.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AppProvider } from './store/AppContext';
 import { SKY_BAR, ThemeProvider, barColorFor, paintStatusBar, useTheme } from './store/ThemeContext';
@@ -15,10 +15,17 @@ import { ViewBoundary } from './components/ViewBoundary';
 import { useNavigation } from './hooks/useNavigation';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useCalendar } from './hooks/useCalendar';
+import { useLayer } from './hooks/useLayer';
 import { closeTopLayer, openLayer } from './lib/layers';
 import type { ViewType } from './types';
 import { NowView } from './now/NowView';
+import { captureSuggestions } from './now/suggestions';
 import { useNow } from './now/useNow';
+import type { NowFrame } from './now/useNow';
+import type { CaptureSuggestion } from './pulse/contract';
+import { PulseSheet } from './pulse/PulseSheet';
+import { createLiveGateway } from './services/directionGateway';
+import { createManualExchange } from './services/exchangeBridge';
 import { DirectionView } from './views/DirectionView';
 import TowerView from './views/TowerView';
 import { PulseView } from './views/PulseView';
@@ -72,12 +79,15 @@ function AppContent() {
     goToToday();
   }, [currentView, goToToday]);
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts. The arrows step the selected day, which only two
+  // views show: on the lake they used to move a date nobody could see, one
+  // history entry per press, and Habits then opened on the wrong day.
+  const showsDate = currentView === 'habits' || currentView === 'year';
   useKeyboardShortcuts({
     onViewChange: changeView,
     onGoToToday: returnToToday,
-    onPreviousDay: nav.goToPreviousDay,
-    onNextDay: nav.goToNextDay,
+    onPreviousDay: showsDate ? nav.goToPreviousDay : null,
+    onNextDay: showsDate ? nav.goToNextDay : null,
     onOpenWeek: openWeek,
   });
 
@@ -110,8 +120,54 @@ function AppContent() {
   // `setView`, not a surface: Read reopens wherever the owner last left it.
   const goRead = useCallback(() => setView('read'), [setView]);
   const goYear = useCallback(() => setView('year'), [setView]);
-  const capture = useCallback(() => openLayer('pulse'), []);
-  const now = useNow({ goDirection, goRead, goYear, capture });
+  /**
+   * Capture is a layer, so it can be opened from the lake, from the journal's
+   * dock and from the Pulse page, and Back closes it from any of them.
+   *
+   * What it will offer once a note is saved is decided here, at the moment it
+   * opens, from the state the lake is showing — never from the note. The frame
+   * is read through a ref because this callback is handed INTO the hook that
+   * produces the frame.
+   */
+  const frame = useRef<NowFrame | null>(null);
+  const refreshNow = useRef<() => void>(() => undefined);
+  const [suggestions, setSuggestions] = useState<CaptureSuggestion[]>([]);
+  const capture = useCallback(() => {
+    setSuggestions(captureSuggestions(frame.current, () => refreshNow.current()));
+    openLayer('pulse');
+  }, []);
+  const now = useNow({ calendar, goDirection, goRead, goYear, capture });
+  useEffect(() => {
+    frame.current = now.frame;
+    refreshNow.current = now.refresh;
+  }, [now.frame, now.refresh]);
+
+  /**
+   * Direction's door onto the real app. Made once — a different gateway is a
+   * different screen to it — and handed the calendar whenever the mirror or
+   * its freshness changes, so it reads the mirror as it is now.
+   */
+  const [direction] = useState(() =>
+    // The assistant exchange is the manual one: the owner pastes in, and shares
+    // or copies out. Nothing here reaches a network; no relay is constructed.
+    createLiveGateway({ exchange: ports => createManualExchange(ports) })
+  );
+  const { mirror, loaded, configured, error: calendarError, stale } = calendar;
+  useEffect(() => {
+    direction.setCalendar({ mirror, loaded, configured, error: calendarError, stale });
+  }, [direction, mirror, loaded, configured, calendarError, stale]);
+
+  const pulse = useLayer('pulse');
+  const openHistory = useCallback(() => setView('pulse'), [setView]);
+  const captureSheet = (
+    <PulseSheet
+      open={pulse.open}
+      onClose={pulse.hide}
+      suggestions={suggestions}
+      onOpenHistory={openHistory}
+      onSaved={now.refresh}
+    />
+  );
 
   const handleHabitsDateSelect = (date: string) => {
     nav.setSelectedDate(date);
@@ -121,13 +177,14 @@ function AppContent() {
   const renderView = () => {
     switch (nav.view) {
       case 'now':
-        return <NowView model={now} />;
+        // Inside the scene, so the sheet rises within the same frame as the lake.
+        return <NowView model={now}>{captureSheet}</NowView>;
       case 'direction':
-        return <DirectionView onViewChange={changeView} />;
+        return <DirectionView onViewChange={changeView} gateway={direction.gateway} />;
       case 'tower':
         return <TowerView mirror={calendar.mirror} />;
       case 'pulse':
-        return <PulseView />;
+        return <PulseView onCapture={capture} />;
       case 'habits':
         return (
           <HabitsView
@@ -179,6 +236,8 @@ function AppContent() {
       <ViewBoundary key={nav.view} view={nav.view}>
         {renderView()}
       </ViewBoundary>
+      {/* Everywhere else it takes the viewport. One sheet, never two. */}
+      {nav.view === 'now' ? null : captureSheet}
     </Layout>
   );
 }

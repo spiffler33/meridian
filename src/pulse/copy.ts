@@ -1,0 +1,76 @@
+/**
+ * What the sheet says, in one place, so it can be read in one sitting.
+ *
+ * Each line states what happened and what can be done about it. None of them
+ * apologises, congratulates, or claims a state the app has not reached: a
+ * recording is called a recording and never a note, and nothing is "saved"
+ * until the write has resolved.
+ */
+
+import { isBlank, showsRecorder } from './machine';
+import type { CaptureState, Notice } from './machine';
+
+export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
+  // The microphone did not start.
+  insecure: 'The microphone only works on a secure address. Type it here.',
+  unsupported: 'This browser cannot record. Type it here.',
+  blocked: 'The microphone is blocked for Meridian in this browser’s settings. Type it here.',
+  dismissed: 'The microphone was not allowed this time. Type it here, or try it again.',
+  'not-allowed': 'The microphone was not allowed. Type it here, or try it again.',
+  'no-device': 'No microphone was found. Type it here.',
+  busy: 'The microphone is in use elsewhere. Type it here, or try it again.',
+  'mic-failed': 'The microphone could not be started. Type it here, or try it again.',
+  full: 'This device is holding as many recordings as it keeps. Type one out or discard one before recording again.',
+  'no-store': 'This device cannot store a recording right now. Type it here.',
+
+  // It stopped, and not because the owner asked.
+  interrupted: 'The recording was interrupted. What was said up to then is kept on this device.',
+  hidden: 'The recording stopped when Meridian left the screen. What was said up to then is kept on this device.',
+  'too-long': 'Recordings stop at three minutes. This one is kept on this device.',
+  'too-big': 'The recording reached the largest size this device keeps. What was said up to then is kept.',
+  'recorder-failed': 'The recorder stopped by itself. What was said up to then is kept on this device.',
+
+  empty: 'Nothing was recorded, so nothing was kept.',
+  'not-kept': 'This device could not store the whole recording. Play it and type it here now: what is not stored is gone when this closes.',
+  'no-words': 'The recogniser returned nothing. The recording is still here to type out.',
+  'part-heard': 'The recogniser stopped before you did, so the end may be missing.',
+  restored: 'Not saved last time. It is still here.',
+  'not-saved': 'Not saved. The words are still here. Try again.',
+};
+
+/** Notices that send the owner to the kept recordings rather than to the field. */
+export function leadsToKept(notice: Notice | null): boolean {
+  return notice === 'full';
+}
+
+export function titleFor(state: CaptureState): string {
+  if (showsRecorder(state)) return state.phase === 'asking' ? 'Opening the microphone' : 'Recording';
+  if (state.phase === 'saved') return 'Saved';
+  return state.clip === null ? 'A quick note' : 'Recorded';
+}
+
+/** What a recording amounts to so far. The one place the difference between sound and words is spelled out. */
+function wordsLine(state: CaptureState): string | null {
+  if (state.heardBy !== null) return `Heard by ${state.heardBy}. It can be wrong: read it before you save.`;
+  if (state.expecting) return 'Waiting for the recogniser.';
+  return isBlank(state.text) ? 'There is no transcript. Type it to make it a note.' : null;
+}
+
+/** The lines under the title: what has happened, then what it means for the note. */
+export function linesFor(state: CaptureState): string[] {
+  if (showsRecorder(state)) {
+    return [
+      state.phase === 'asking'
+        ? 'Allow it if this browser asks, or type instead.'
+        : 'It stops by itself at three minutes.',
+    ];
+  }
+  const lines: string[] = [];
+  if (state.notice !== null) lines.push(NOTICE_TEXT[state.notice]);
+  if (state.clip !== null && state.notice === null) lines.push('Kept on this device.');
+  if (state.clip !== null || state.heardBy !== null) {
+    const words = wordsLine(state);
+    if (words !== null) lines.push(words);
+  }
+  return lines;
+}

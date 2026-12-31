@@ -23,9 +23,21 @@ interface NavigationState {
   selectedDate: string;
   selectedYear: number;
   read: ReadRoute;
+  /**
+   * How the address should be brought into line with this state.
+   *
+   * `replace` — the state was READ from the address (a launch, Back, Forward,
+   * a pasted link) or is the same place restated (the day rolled over). The
+   * address is tidied in place. Writing a new entry here is how Back becomes a
+   * trap: the short form the owner arrived on is rewritten to its long form as
+   * a NEW entry, Back returns to the short form, and it is rewritten again.
+   *
+   * `push` — the app itself moved, and that is a step Back should undo.
+   */
+  write: 'replace' | 'push';
 }
 
-interface UseNavigationReturn extends NavigationState {
+interface UseNavigationReturn extends Omit<NavigationState, 'write'> {
   setView: (view: ViewType) => void;
   setSelectedDate: (date: string) => void;
   setSelectedYear: (year: number) => void;
@@ -95,6 +107,7 @@ function parseHash(prev?: NavigationState): NavigationState {
       selectedDate: prev?.selectedDate ?? getToday(),
       selectedYear: prev?.selectedYear ?? new Date().getFullYear(),
       read,
+      write: 'replace',
     };
   }
 
@@ -107,7 +120,24 @@ function parseHash(prev?: NavigationState): NavigationState {
   const date = params.get('date') || getToday();
   const year = parseInt(params.get('year') || '') || new Date().getFullYear();
 
-  return { view, selectedDate: date, selectedYear: year, read: prev?.read ?? DEFAULT_READ };
+  return {
+    view,
+    selectedDate: date,
+    selectedYear: year,
+    read: prev?.read ?? DEFAULT_READ,
+    write: 'replace',
+  };
+}
+
+/** Bring the address into line with `target`, as a step or in place. */
+function writeHash(target: string, write: NavigationState['write']): void {
+  if (window.location.hash === target) return;
+  if (write === 'replace') {
+    // `history.state` is kept: it is where the open layers are recorded.
+    history.replaceState(history.state, '', target);
+    return;
+  }
+  window.location.hash = target;
 }
 
 function updateHash(state: NavigationState, previous: NavigationState | null): void {
@@ -116,7 +146,7 @@ function updateHash(state: NavigationState, previous: NavigationState | null): v
 
   if (state.view === 'read') {
     const segments = ['read', state.read.surface, ...state.read.item.map(encodeURIComponent)];
-    window.location.hash = `/${segments.join('/')}`;
+    writeHash(`#/${segments.join('/')}`, state.write);
     return;
   }
 
@@ -127,7 +157,7 @@ function updateHash(state: NavigationState, previous: NavigationState | null): v
     state.selectedYear === currentYear
   ) {
     if (window.location.hash) {
-      if (previous !== null && previous.view !== DEFAULT_VIEW) {
+      if (state.write === 'push' && previous !== null && previous.view !== DEFAULT_VIEW) {
         // Arriving from another view is a step forward, so it is an entry of
         // its own: Back returns to where the owner came from. Replacing here
         // would silently eat the view they just left.
@@ -145,8 +175,11 @@ function updateHash(state: NavigationState, previous: NavigationState | null): v
   params.set('view', state.view);
   params.set('date', state.selectedDate);
   params.set('year', state.selectedYear.toString());
-  window.location.hash = params.toString();
+  writeHash(`#${params.toString()}`, state.write);
 }
+
+/** How often an open app checks whether the local day has turned. */
+const DAY_CHECK_MS = 30_000;
 
 export function useNavigation(): UseNavigationReturn {
   const [state, setState] = useState<NavigationState>(() => parseHash());
@@ -167,25 +200,70 @@ export function useNavigation(): UseNavigationReturn {
     synced.current = state;
   }, [state]);
 
+  /**
+   * An app left open across midnight must not go on living in yesterday.
+   *
+   * The selected date starts as "today" and used to stay whatever today was at
+   * launch: a phone picked up on New Year's morning opened Habits on 31
+   * December and recorded the tick there. So when the local day turns, a
+   * session that was looking at the old today is moved to the new one — and
+   * its year with it. A date the owner deliberately chose is somebody's
+   * choice, not a stale default, and is left exactly where it is.
+   *
+   * Checked on a slow interval and whenever the app is foregrounded, which is
+   * when a sleeping tab finds out how long it slept.
+   */
+  useEffect(() => {
+    let known = getToday();
+    const check = () => {
+      const today = getToday();
+      if (today === known) return;
+      const was = known;
+      known = today;
+      setState(prev => {
+        if (prev.selectedDate !== was) return prev;
+        const wasYear = Number(was.slice(0, 4));
+        return {
+          ...prev,
+          selectedDate: today,
+          selectedYear: prev.selectedYear === wasYear ? Number(today.slice(0, 4)) : prev.selectedYear,
+          // The same place, restated — never a new history entry.
+          write: 'replace',
+        };
+      });
+    };
+    const timer = window.setInterval(check, DAY_CHECK_MS);
+    const onForeground = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onForeground);
+    window.addEventListener('focus', onForeground);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onForeground);
+      window.removeEventListener('focus', onForeground);
+    };
+  }, []);
+
   const setView = useCallback((view: ViewType) => {
-    setState(prev => ({ ...prev, view }));
+    setState(prev => ({ ...prev, view, write: 'push' }));
   }, []);
 
   const setReadSurface = useCallback((surface: ReadSurface) => {
     // Changing tab drops the item: the rail selects a surface, not an entry.
-    setState(prev => ({ ...prev, view: 'read', read: { surface, item: [] } }));
+    setState(prev => ({ ...prev, view: 'read', read: { surface, item: [] }, write: 'push' }));
   }, []);
 
   const setReadRoute = useCallback((surface: ReadSurface, item: string[]) => {
-    setState(prev => ({ ...prev, view: 'read', read: { surface, item } }));
+    setState(prev => ({ ...prev, view: 'read', read: { surface, item }, write: 'push' }));
   }, []);
 
   const setSelectedDate = useCallback((selectedDate: string) => {
-    setState(prev => ({ ...prev, selectedDate }));
+    setState(prev => ({ ...prev, selectedDate, write: 'push' }));
   }, []);
 
   const setSelectedYear = useCallback((selectedYear: number) => {
-    setState(prev => ({ ...prev, selectedYear }));
+    setState(prev => ({ ...prev, selectedYear, write: 'push' }));
   }, []);
 
   const goToToday = useCallback(() => {
@@ -194,6 +272,7 @@ export function useNavigation(): UseNavigationReturn {
       view: DEFAULT_VIEW,
       selectedDate: getToday(),
       selectedYear: new Date().getFullYear(),
+      write: 'push',
     }));
   }, []);
 
@@ -202,7 +281,7 @@ export function useNavigation(): UseNavigationReturn {
   // `addDays` already owns — and four copies is four places for a
   // month boundary to be got wrong.
   const step = useCallback((days: number) => {
-    setState(prev => ({ ...prev, selectedDate: addDays(prev.selectedDate, days) }));
+    setState(prev => ({ ...prev, selectedDate: addDays(prev.selectedDate, days), write: 'push' }));
   }, []);
 
   const goToPreviousDay = useCallback(() => step(-1), [step]);
@@ -211,7 +290,10 @@ export function useNavigation(): UseNavigationReturn {
   const goToNextWeek = useCallback(() => step(7), [step]);
 
   return {
-    ...state,
+    view: state.view,
+    selectedDate: state.selectedDate,
+    selectedYear: state.selectedYear,
+    read: state.read,
     setView,
     setSelectedDate,
     setSelectedYear,

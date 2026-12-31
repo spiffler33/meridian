@@ -239,6 +239,24 @@
   opacity: 1;
 }
 
+/* The sheet's own Lakeside surface: what `cqw` is measured against inside it. */
+.lk-frame {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.lk-frame > .lk-sheet {
+  pointer-events: auto;
+}
+
+.lk-mask-viewport .lk-frame {
+  max-width: 480px;
+}
+
 .lk-away {
   position: absolute;
   inset: 0;

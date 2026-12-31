@@ -2,26 +2,33 @@ import { forceCloseDatabase } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   allCachedFiles,
+  appendPendingAudio,
   clearToken,
   closeDb,
   DbError,
+  deletePendingCapture,
   enqueue,
   getCachedFile,
   getDeviceId,
   getMeta,
+  getPendingAudio,
   getState,
   getToken,
+  listPendingCaptures,
   nextSeq,
   openDb,
   outboxSize,
   peekOutbox,
   putCachedFile,
+  putPendingCapture,
   removeFromOutbox,
   requestPersistence,
   setMeta,
   setState,
   setToken,
+  updatePendingCapture,
 } from './db'
+import type { PendingCaptureRecord } from './db'
 
 type TestEvent = {
   id: string
@@ -401,5 +408,126 @@ describe('requestPersistence', () => {
   it('returns false when persist() rejects', async () => {
     set({ persist: () => Promise.reject(new Error('denied')) })
     await expect(requestPersistence()).resolves.toBe(false)
+  })
+})
+
+describe('pending captures', () => {
+  const capture = (id: string, over: Partial<PendingCaptureRecord> = {}): PendingCaptureRecord => ({
+    id,
+    startedAt: '2027-01-12T06:15:00.000Z',
+    state: 'recording',
+    mime: 'audio/mp4',
+    bytes: 0,
+    durationMs: 0,
+    text: '',
+    heardBy: null,
+    saved: false,
+    updatedAt: 1,
+    ...over,
+  })
+
+  /** Bytes that cannot be mistaken for one another, whatever order they come back in. */
+  const piece = (...values: number[]): ArrayBuffer => new Uint8Array(values).buffer
+  const bytesOf = (pieces: readonly ArrayBuffer[]): number[][] =>
+    pieces.map((one) => Array.from(new Uint8Array(one)))
+
+  it('round-trips a record and its sound across a close and reopen', async () => {
+    await putPendingCapture(capture('a'))
+    expect(await appendPendingAudio('a', 0, piece(1, 2), { bytes: 2, durationMs: 3000, updatedAt: 2 })).toBe(true)
+    expect(await appendPendingAudio('a', 1, piece(3), { bytes: 3, durationMs: 6000, updatedAt: 3 })).toBe(true)
+    await reopen()
+
+    expect(await listPendingCaptures()).toEqual([capture('a', { bytes: 3, durationMs: 6000, updatedAt: 3 })])
+    expect(bytesOf(await getPendingAudio('a'))).toEqual([[1, 2], [3]])
+  })
+
+  it('hands the pieces back in recorded order past nine of them, and keeps captures apart', async () => {
+    await putPendingCapture(capture('a'))
+    await putPendingCapture(capture('ab'))
+    // Written backwards: order comes from the key, as a number, so ten is not
+    // filed between one and two.
+    for (let index = 11; index >= 0; index -= 1) await appendPendingAudio('a', index, piece(index), {})
+    await appendPendingAudio('ab', 0, piece(99), {})
+
+    expect(bytesOf(await getPendingAudio('a')).flat()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect(bytesOf(await getPendingAudio('ab')).flat()).toEqual([99])
+  })
+
+  it('lists what is waiting without its sound', async () => {
+    await putPendingCapture(capture('a'))
+    await appendPendingAudio('a', 0, piece(1), { bytes: 1 })
+
+    const [record] = await listPendingCaptures()
+    const values: unknown[] = Object.values(record)
+    expect(values.some((value) => value instanceof ArrayBuffer)).toBe(false)
+  })
+
+  it('removes a capture and every piece of it, and nothing else', async () => {
+    await putPendingCapture(capture('a'))
+    await putPendingCapture(capture('ab'))
+    await appendPendingAudio('a', 0, piece(1), {})
+    await appendPendingAudio('ab', 0, piece(2), {})
+
+    await deletePendingCapture('a')
+
+    expect((await listPendingCaptures()).map((record) => record.id)).toEqual(['ab'])
+    expect(await getPendingAudio('a')).toEqual([])
+    expect(bytesOf(await getPendingAudio('ab'))).toEqual([[2]])
+  })
+
+  it('does not bring a removed capture back when a late write arrives for it', async () => {
+    await putPendingCapture(capture('a'))
+    await deletePendingCapture('a')
+
+    expect(await updatePendingCapture('a', { text: 'too late' })).toBe(false)
+    expect(await appendPendingAudio('a', 4, piece(4), { bytes: 4 })).toBe(false)
+
+    expect(await listPendingCaptures()).toEqual([])
+    expect(await getPendingAudio('a')).toEqual([])
+  })
+
+  it('changes only what a patch names', async () => {
+    await putPendingCapture(capture('a', { bytes: 7 }))
+    expect(await updatePendingCapture('a', { state: 'waiting', text: 'the gate is open' })).toBe(true)
+    expect(await listPendingCaptures()).toEqual([
+      capture('a', { bytes: 7, state: 'waiting', text: 'the gate is open' }),
+    ])
+  })
+
+  it('stores neither the piece nor the new totals when the write fails', async () => {
+    await putPendingCapture(capture('a'))
+    // A duplicate key wedged into the same transaction aborts it, the way
+    // running out of room does.
+    await interceptTransactions((tx, mode) => {
+      if (mode !== 'readwrite') return
+      tx.objectStore('pendingAudio').add('clash', ['clash'])
+      tx.objectStore('pendingAudio').add('clash', ['clash'])
+    })
+
+    const error = await rejection(appendPendingAudio('a', 0, piece(1), { bytes: 1 }))
+    await reopen()
+
+    expect(error).toBeInstanceOf(DbError)
+    expect((error as DbError).kind).toBe('transaction')
+    expect(await getPendingAudio('a')).toEqual([])
+    expect((await listPendingCaptures())[0].bytes).toBe(0)
+  })
+
+  it('says why a record could not be stored', async () => {
+    await putPendingCapture(capture('a'))
+    const uncloneable = { text: (() => undefined) as unknown as string }
+
+    const error = await rejection(updatePendingCapture('a', uncloneable))
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message.length).toBeGreaterThan(0)
+    expect((error as Error).name).not.toBe('AbortError')
+    expect((await listPendingCaptures())[0].text).toBe('')
+  })
+
+  it('never touches the outbox', async () => {
+    await putPendingCapture(capture('a', { text: 'the gate is open' }))
+    await appendPendingAudio('a', 0, piece(1), { bytes: 1 })
+    expect(await outboxSize()).toBe(0)
   })
 })

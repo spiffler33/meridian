@@ -65,7 +65,8 @@ import type { JournalEvent } from '../lib/journal';
 import { usePulses } from './usePulses';
 import { CODER_REV } from '../services/coder';
 import type { Coding } from '../services/coder';
-import { getPulses } from '../services/data';
+import { announceCaptureChanged } from '../pulse/changes';
+import { createPulse, getPulses } from '../services/data';
 
 const DAY = '2026-08-28';
 const ZONE = 'America/Los_Angeles';
@@ -434,5 +435,165 @@ describe('a write that already landed is never re-reported as lost (F6)', () => 
     await waitFor(async () => {
       expect((await getPulses()).some((row) => row.text === LINE)).toBe(true);
     });
+  });
+});
+
+/**
+ * One uncoded pulse already on the device before the page opens.
+ *
+ * Each test names its own id. A coder that never answers, in a test above,
+ * leaves the id it was asked about in flight for the rest of the file, and the
+ * sweep is right to leave an id in flight alone.
+ */
+async function already(id: string, text: string, at = '2026-08-28T08:00:00.000Z') {
+  await enqueue([
+    {
+      id: `e-${id}`,
+      device: 'a',
+      seq: 1,
+      ts: Date.parse(at),
+      type: 'upsert',
+      entity: ENTITY.pulse,
+      entityId: id,
+      fields: { text, at },
+    } satisfies JournalEvent,
+  ]);
+}
+
+describe('correcting a line', () => {
+  const WRONG = 'met Orla at the pear';
+  const RIGHT = 'met Orla at the pier';
+
+  it('puts the new words where the old ones were, and codes them once', async () => {
+    await already('c-replaced', WRONG);
+    codePulseMock.mockImplementation(async (text: string) => (text === RIGHT ? SAMPLE_CODING : null));
+    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    await waitFor(() => expect(result.current.today.map((row) => row.text)).toEqual([WRONG]));
+    await waitFor(() => expect(codedTimes(WRONG)).toBe(1));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.correct('c-replaced', RIGHT);
+    });
+
+    expect(ok).toBe(true);
+    expect(result.current.today).toHaveLength(1);
+    expect(result.current.today[0]).toMatchObject({ text: RIGHT, at: '2026-08-28T08:00:00.000Z' });
+    expect(result.current.today[0].id).not.toBe('c-replaced');
+    expect(scheduleFlushMock).toHaveBeenCalled();
+
+    await waitFor(() => expect(result.current.today[0].signal).toBe('note'));
+    expect(codedTimes(RIGHT)).toBe(1);
+    expect(codedTimes(WRONG)).toBe(1);
+  });
+
+  it('is not undone, and costs nothing more, when the coder answers late for the old words', async () => {
+    await already('c-late', WRONG);
+    let answerOld: (coding: Coding | null) => void = () => undefined;
+    codePulseMock.mockImplementation((text: string) => {
+      if (text === WRONG) {
+        return new Promise<Coding | null>((resolve) => {
+          answerOld = resolve;
+        });
+      }
+      return text === RIGHT ? Promise.resolve(null) : NEVER();
+    });
+    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    await waitFor(() => expect(codedTimes(WRONG)).toBe(1));
+
+    await act(async () => {
+      await result.current.correct('c-late', RIGHT);
+    });
+    await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
+    await act(async () => {
+      answerOld({ ...SAMPLE_CODING, domain: 'orchard' });
+    });
+
+    // Not a second line, not the old one back, and not the old one's meaning
+    // on the new one. The sweep that was waiting re-reads after this.
+    await waitFor(async () => expect((await getPulses()).map((row) => row.text)).toEqual([RIGHT]));
+    expect(result.current.today.map((row) => [row.text, row.domain])).toEqual([[RIGHT, undefined]]);
+    expect(codedTimes(WRONG)).toBe(1);
+    expect(codedTimes(RIGHT)).toBe(1);
+  });
+
+  it('writes, pushes and codes nothing when the words are the same', async () => {
+    await already('c-same', WRONG);
+    codePulseMock.mockResolvedValue(null);
+    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    await waitFor(() => expect(codedTimes(WRONG)).toBe(1));
+    scheduleFlushMock.mockClear();
+
+    await act(async () => {
+      expect(await result.current.correct('c-same', `  ${WRONG} `)).toBe(true);
+    });
+    expect(result.current.today.map((row) => row.id)).toEqual(['c-same']);
+    expect(scheduleFlushMock).not.toHaveBeenCalled();
+    expect(codedTimes(WRONG)).toBe(1);
+  });
+
+  it('answers false and leaves the line alone when nothing could be written', async () => {
+    await already('c-refused', WRONG);
+    codePulseMock.mockResolvedValue(null);
+    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    await waitFor(() => expect(result.current.today).toHaveLength(1));
+
+    await act(async () => {
+      expect(await result.current.correct('c-refused', '   ')).toBe(false);
+      expect(await result.current.correct('never-there', RIGHT)).toBe(false);
+    });
+    expect(result.current.today.map((row) => row.text)).toEqual([WRONG]);
+  });
+});
+
+describe('a line taken away stays away', () => {
+  it('when a read that began before the delete finishes after it, and on every read after that', async () => {
+    const LINE = 'said by mistake';
+    await already('g-deleted', LINE);
+    codePulseMock.mockResolvedValue(null);
+    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
+    await waitFor(() => expect(result.current.today).toHaveLength(1));
+
+    // A read that has seen the line and not yet reached the list.
+    let release: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => {
+      readGate.entered = resolve;
+    });
+    readGate.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    act(() => announceCaptureChanged());
+    await act(async () => {
+      await entered;
+    });
+
+    act(() => result.current.remove('g-deleted'));
+    expect(result.current.today).toEqual([]);
+    await waitFor(async () => expect(await getPulses()).toEqual([]));
+
+    await act(async () => {
+      release?.();
+    });
+    await act(async () => {
+      announceCaptureChanged();
+    });
+    expect(result.current.today).toEqual([]);
+  });
+});
+
+describe('a note saved somewhere else', () => {
+  it('appears on this page without a remount, a sweep or a coder call', async () => {
+    const LINE = 'said into the sheet';
+    codePulseMock.mockResolvedValue(null);
+    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    await waitFor(() => expect(result.current.today).toEqual([]));
+
+    await createPulse(LINE, { id: 'from-the-sheet', at: '2026-08-28T09:30:00.000Z' });
+    act(() => announceCaptureChanged());
+
+    await waitFor(() => expect(result.current.today.map((row) => row.id)).toEqual(['from-the-sheet']));
+    // Whoever saved it has already sent it to be coded. This only looks.
+    expect(codedTimes(LINE)).toBe(0);
   });
 });

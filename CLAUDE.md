@@ -1,6 +1,8 @@
 # Meridian
 
-Single-user personal cockpit: iPhone home-screen PWA + laptop browser. React 19 · TS · Vite 5 · Tailwind. No backend.
+Single-user pocket compass: iPhone home-screen PWA + laptop browser. React 19 · TS · Vite 5 · Tailwind. No backend.
+
+A plain launch opens **Now** — Lakeside at rest, the Field Journal when expanded: one view, one painting, two positions. `docs/meridian-2027/` is the brief (PLAN, DESIGN, ACCEPTANCE) and its review; the section "Meridian 2027" below is what it added to this file's rules.
 
 **GitHub is the durable store; IndexedDB is the working copy.** Every state change is an append-only journal event in the private repo `spiffler33/meridian-data`; the app folds them locally, opens instantly offline, and syncs in the background.
 
@@ -23,7 +25,9 @@ One JSON object per line. Seven fields:
 
 `JournalEvent` is discriminated on `type`: an upsert without `fields` is a compile error, not a runtime drop. In `fields`, an explicit `undefined` means **no write** (skipped — `JSON.stringify` erases it, so the record would not round-trip); `null` is a real value meaning **clear**.
 
-Twelve entities: profile · habit · dailyEntry · habitCompletion · task · yearTheme · towerItem · pack · packSession · readItem · pulse · pulseVocab — the last three grown here, with no export behind them: `readItem` is read-state, its entity id **being** the natural key `<surface>:<itemKey>`; `pulse` is the capture primitive, one utterance; `pulseVocab` is the coder's vocabulary, a singleton under one fixed id. No `user_id` — no owner concept locally. Three were keyed in Postgres by a composite unique constraint, so locally the entity id **is** that natural key (dailyEntry: date; habitCompletion: habit+date; yearTheme: year); `resolveEntityId` adopts a seeded row's id when one already holds the key.
+Eighteen entities. The original twelve: profile · habit · dailyEntry · habitCompletion · task · yearTheme · towerItem · pack · packSession · readItem · pulse · pulseVocab — the last three grown here, with no export behind them: `readItem` is read-state, its entity id **being** the natural key `<surface>:<itemKey>`; `pulse` is the capture primitive, one utterance; `pulseVocab` is the coder's vocabulary, a singleton under one fixed id. No `user_id` — no owner concept locally. Three were keyed in Postgres by a composite unique constraint, so locally the entity id **is** that natural key (dailyEntry: date; habitCompletion: habit+date; yearTheme: year); `resolveEntityId` adopts a seeded row's id when one already holds the key.
+
+Six more arrived with Meridian 2027, all additive, shapes and readers in `src/lib/directionRows.ts`: **directionPrefs** (singleton, fixed id `direction`: area labels, machine-label → area mappings, the work-morning lens) · **goal** (what "enough" means for an area) · **context** (an editable, time-bounded influence) · **areaLink** (areas — and for a commitment an explicit due time and estimate — attached to another record; its id **is** that record's ref, `tower:<id>` / `pulse:<id>`) · **areaReport** (one explicit report from the owner) · **exchange** (the receipt for one item accepted or declined from an external assistant; id `<origin>:<originId>`, which is what makes a replay a no-op). camelCase fields, ISO instants, explicit `null` for a cleared optional.
 
 ## Fold rule
 
@@ -114,6 +118,28 @@ First paint reads IndexedDB and never awaits the network. `navigator.storage.per
 3. **The duplicate-natural-key merge is row-granular.** In a duplicate-key group an unrelated write to one record makes all its fields newer, so it can overwrite the other's. Fix needs the fold's per-field timestamps — same family as (1).
 4. **Cross-tab staleness.** Each tab memoises its own session; a write in one is invisible to the other until it resets. Survivable (duplicates merge); a BroadcastChannel nudge calling `resetSession()` closes it.
 
+## Meridian 2027
+
+**Routes.** No hash is Now. `#view=tower|pulse|habits|year|settings|direction&date=…&year=…` and the Read paths (`#/read/<surface>/…`) name what they always named. `0` returns to Now; `n` Now, `d` Direction, the rest as before.
+
+**Layers, not routes.** The Field Journal, a light's sheet, "Why now?", the Pulse capture sheet are *positions* of a view. `history.state.layers` records what is open (`src/lib/layers.ts`, `useLayer`): opening pushes exactly one entry — never one per gesture frame — Back closes the top one, closing from the interface is `history.back()`, and a reload or a Back-return finds the layer open. Never hold an overlay's open state in component state alone; never write `history.replaceState(null, …)` (it erases the layers).
+
+**One projection.** `src/direction/` is pure: `project(input)` → `NowProjection`, with `nowMs` and the zone as inputs. No DOM, storage, network, wall clock or reading of natural language in it. `src/services/directionInput.ts` builds the input from stored rows; `src/now/useNow.ts` is the only place they meet the clock. The projection is ephemeral — recomputed on a session change, a minute tick, foreground, a calendar change — and never stored.
+
+- **Missing is unknown, and unknown is not zero.** A blank day is not a day on which nothing happened. Nothing scores, ranks or grades.
+- **A calendar entry is a plan, never proof** — before, during and after its time. An unavailable calendar is unknown, never a free day.
+- **A due time and an estimate exist only where the owner recorded them** (on the item's `areaLink`). Tower's `expects_by` and `effort` never become one.
+- **`attention` only from something explicit**: an owner report, or a real commitment due. Never from silence.
+- The session announces every fold (`subscribeSession` in entities.ts); listeners re-read through the ordinary readers.
+
+**Two tiers of profile.** A settings import lands on the device (`meta` key `direction:profile`, never journalled) unless the owner chooses the journal. The owner's real configuration never enters this repository — fixtures, tests and docs are fictional.
+
+**The artwork is locked.** `src/assets/lakeside/lake.webp` and the three WOFF files are pinned by `docs/meridian-2027/ASSETS.sha256`. Import them from those paths; never re-encode, optimise, recolour, crop or replace; never edit the manifest to make a check pass. `npm run assets:check` (after a build) proves the emitted bytes are the locked ones, referenced and precached.
+
+**Scoped exceptions to DESIGN_PRINCIPLES.md**, for Lakeside surfaces only (`.lk`): the painting, DM Sans + Fraunces, soft elevation on paper, round-ended controls, the specified continuous gesture, and 39 vendored Lucide glyphs (`src/components/lake/icons.tsx`, ISC — still no icon *dependency*). Restraint, honest numbers and the quiet voice are not excepted. On this palette **red is the Self light and never means failure**; `error` is rust.
+
+**The coder is untouched.** `CODER_REV`, the model, the prompt, `SWEEP_MIN_INTERVAL_MS` and the backfill are exactly as before. Capture offers structured chips derived from *state*; it never derives an action from a note's words.
+
 ## Hard fences
 
 - **No regex, no keyword lists, no string-pattern heuristics in shipped logic.** `JSON.parse` and splitting a machine-defined filename are fine; rules over natural language never are.
@@ -126,7 +152,7 @@ First paint reads IndexedDB and never awaits the network. `navigator.storage.per
 
 ## Commands
 
-`npm test -- --run` · `npm run build` · `npx tsc -b` · `npm run lint`
+`npm test -- --run` · `npm run build` · `npx tsc -b` · `npm run lint` · `npm run assets:check` (after a build) · `npm run e2e` (builds, then Chromium + WebKit against the production build; `npx playwright install chromium webkit` once)
 
 One that hangs forever right after an `npm install` is this machine's Node 25 `dlopen` deadlock on `node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node`, not a corrupt install: symlink that path to a renamed copy. No postinstall hook.
 

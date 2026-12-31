@@ -9,7 +9,7 @@
  * by a route that does not carry one.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { useNavigation } from './useNavigation';
@@ -126,5 +126,147 @@ describe('what a read route does not carry', () => {
     expect(result.current.view).toBe('read');
     expect(result.current.selectedDate).toBe('2026-01-05');
     expect(result.current.selectedYear).toBe(2026);
+  });
+});
+
+/**
+ * Back must always be a way out.
+ *
+ * An address the owner arrived on — typed, pasted, bookmarked, or reached with
+ * Back — is tidied in place. It used to be rewritten to its long form as a NEW
+ * history entry, so Back returned to the short form, which was rewritten
+ * again: from `#view=tower` there was no leaving. Found in both engines the
+ * night Now became the default.
+ */
+describe('an address the owner arrived on', () => {
+  it('is tidied in place, not written as a new entry', () => {
+    goTo('#view=tower');
+    const before = window.history.length;
+
+    const { result } = renderHook(() => useNavigation());
+
+    expect(result.current.view).toBe('tower');
+    // The long form, on the SAME entry.
+    expect(window.location.hash).toContain('view=tower');
+    expect(window.location.hash).toContain('date=');
+    expect(window.history.length).toBe(before);
+  });
+
+  it('does the same for the bare read route', () => {
+    goTo('#/read');
+    const before = window.history.length;
+
+    renderHook(() => useNavigation());
+
+    expect(window.location.hash).toBe('#/read/tape');
+    expect(window.history.length).toBe(before);
+  });
+
+  it('keeps the open layers recorded on that entry', () => {
+    window.history.replaceState({ layers: ['journal'] }, '', '#view=now');
+
+    renderHook(() => useNavigation());
+
+    // `#view=now` today is the clean address; the state came along.
+    expect(window.location.hash).toBe('');
+    expect(window.history.state).toEqual({ layers: ['journal'] });
+  });
+
+  it('still writes a new entry when the app itself moves', () => {
+    const { result } = renderHook(() => useNavigation());
+    const before = window.history.length;
+
+    act(() => result.current.setView('habits'));
+
+    expect(window.location.hash).toContain('view=habits');
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  it('gives Now its own entry when arriving from another view, so Back returns there', () => {
+    goTo('#view=tower');
+    const { result } = renderHook(() => useNavigation());
+    const before = window.history.length;
+
+    act(() => result.current.setView('now'));
+
+    expect(window.location.hash).toBe('');
+    expect(window.history.length).toBe(before + 1);
+  });
+});
+
+/**
+ * An app left open across midnight.
+ *
+ * The selected date is "today" until the owner chooses otherwise. It used to
+ * stay whatever today was at launch, so a phone picked up on New Year's
+ * morning opened Habits on 31 December and recorded the tick there.
+ */
+describe('the day turning while the app is open', () => {
+  function pinClock(iso: string) {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date(iso));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('moves a session that was on today to the new today, and its year with it', () => {
+    pinClock('2026-12-31T23:59:00');
+    const { result } = renderHook(() => useNavigation());
+    expect(result.current.selectedDate).toBe('2026-12-31');
+    expect(result.current.selectedYear).toBe(2026);
+
+    vi.setSystemTime(new Date('2027-01-01T00:01:00'));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    expect(result.current.selectedDate).toBe('2027-01-01');
+    expect(result.current.selectedYear).toBe(2027);
+    // Still the clean address: Now, today.
+    expect(window.location.hash).toBe('');
+  });
+
+  it('finds out on foreground, without waiting for the interval', () => {
+    pinClock('2026-12-31T23:59:00');
+    const { result } = renderHook(() => useNavigation());
+
+    vi.setSystemTime(new Date('2027-01-01T07:30:00'));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    expect(result.current.selectedDate).toBe('2027-01-01');
+  });
+
+  it('leaves a date the owner chose exactly where it is', () => {
+    pinClock('2026-12-31T23:59:00');
+    goTo('#view=habits&date=2026-12-20&year=2026');
+    const { result } = renderHook(() => useNavigation());
+
+    vi.setSystemTime(new Date('2027-01-01T00:01:00'));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    expect(result.current.selectedDate).toBe('2026-12-20');
+    expect(result.current.selectedYear).toBe(2026);
+  });
+
+  it('restates the address in place rather than adding an entry', () => {
+    pinClock('2026-12-31T23:59:00');
+    goTo('#view=habits');
+    const { result } = renderHook(() => useNavigation());
+    const before = window.history.length;
+
+    vi.setSystemTime(new Date('2027-01-01T00:01:00'));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    expect(result.current.selectedDate).toBe('2027-01-01');
+    expect(window.location.hash).toContain('date=2027-01-01');
+    expect(window.history.length).toBe(before);
   });
 });
