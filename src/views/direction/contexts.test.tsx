@@ -337,6 +337,30 @@ describe('changing one', () => {
     expect(within(row('Break with guests')).queryByRole('button', { name: /^Still true/ })).toBeNull();
   });
 
+  it('says when one has faded, and one tap brings it back', async () => {
+    const seed = structuredClone(SEEDS.break);
+    const study = seed.contexts.find(context => context.id === 'c-study');
+    if (study) study.affirmedAtMs = Date.parse('2026-12-20T20:00:00+08:00');
+    // A Friday evening, when it would otherwise be what the moment is about.
+    seed.nowMs = Date.parse('2027-01-01T19:30:00+08:00');
+    const { now } = await showDirection(seed);
+    expect(row('Evening study')).toHaveTextContent('Faded, last true as of 20 December');
+    expect((await now()).influences.map(influence => influence.label)).not.toContain('Evening study');
+
+    await tap(button('Still true: Evening study'));
+
+    expect(row('Evening study')).toHaveTextContent('Still true as of today');
+    expect((await now()).influences.map(influence => influence.label)).toContain('Evening study');
+  });
+
+  it('does not ask whether something that has not begun is still true', async () => {
+    await showDirection(SEEDS.break);
+
+    expect(row('Back to training')).toHaveTextContent('From 5 January, open-ended');
+    expect(row('Back to training')).not.toHaveTextContent('true as of');
+    expect(screen.queryByRole('button', { name: 'Still true: Back to training' })).toBeNull();
+  });
+
   it('removes one in two taps', async () => {
     const { now } = await showDirection(SEEDS.break);
 

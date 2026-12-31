@@ -273,7 +273,8 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
       if (context.endedAtMs !== undefined) return false;
       if (nowMs < context.startMs || (context.endMs !== undefined && nowMs >= context.endMs)) return false;
       const fades = context.endDay === undefined && context.strength === 'soft';
-      const quietFor = daysBetween(dayKey(context.affirmedAtMs, timeZone), today());
+      // Counted from when it began, if it was written down before then.
+      const quietFor = daysBetween(dayKey(Math.max(context.affirmedAtMs, context.startMs), timeZone), today());
       if (fades && quietFor >= profile.preferences.openContextFadeDays) return false;
       return inWindow(context.window);
     });
@@ -456,8 +457,19 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
   }
 
   /** `{ "items": [{ "id", "rev", "summary", "detail", "origin", "expires", "withdrawn", "unclear" }] }` */
-  function judge(row: Json): InboundItem {
+  function judge(row: Json, position: number): InboundItem {
     const id = textOf(row.id);
+    // Entry by entry: one that is not an item says which field is missing, and loses only itself.
+    const missing = ['id', 'summary'].find(field => textOf(row[field]) === '');
+    if (missing !== undefined) {
+      return {
+        id: `entry-${position + 1}`,
+        summary: `Entry ${position + 1}`,
+        detail: `${missing} is missing.`,
+        verdict: 'unreadable',
+        acceptable: false,
+      };
+    }
     const rev = typeof row.rev === 'number' ? row.rev : 1;
     const withdrawn = row.withdrawn === true;
     const known = accepted.get(id);
@@ -693,7 +705,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
     async previewInbound(text) {
       await gate('previewInbound');
       const file = readJson(text);
-      const items = file === null ? [] : rows(file.items).filter(row => textOf(row.id) !== '');
+      const items = file === null ? [] : rows(file.items);
       if (items.length === 0) {
         return { ok: false, error: 'There is nothing here Meridian can read. It expects the assistant’s exchange format.' };
       }

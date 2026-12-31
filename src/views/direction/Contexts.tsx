@@ -39,8 +39,14 @@ function lastDayOf(context: Context, timeZone: string): string {
   return context.endDay ?? context.startDay;
 }
 
+/** Open-ended and soft: it lasts for as long as the owner keeps saying it is true. */
 function fades(context: Context): boolean {
   return context.endDay === undefined && context.strength === 'soft';
+}
+
+/** The local day it was last said to be true. It cannot have been true before it began. */
+function trueAsOf(context: Context, timeZone: string): string {
+  return dayKey(Math.max(context.affirmedAtMs, context.startMs), timeZone);
 }
 
 // ============================================================================
@@ -70,11 +76,18 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
   }
 
   const byHand = context.endedAtMs !== undefined;
-  const fading = phase !== 'ended' && fades(context);
+  const fading = phase === 'active' && fades(context);
+  const saidOn = trueAsOf(context, timeZone);
+  // What influences the moment is the projection's to say; this only finds the
+  // words for one that has gone quiet for as long as it takes.
+  const faded =
+    fading &&
+    !snapshot.influences.some(influence => influence.contextId === context.id) &&
+    daysBetween(saidOn, localDay) >= snapshot.profile.preferences.openContextFadeDays;
   const since = byHand
     ? `ended ${nearDayWords(lastDayOf(context, timeZone), localDay)}`
     : fading
-      ? `still true as of ${nearDayWords(dayKey(context.affirmedAtMs, timeZone), localDay)}`
+      ? `${faded ? 'faded, last' : 'still'} true as of ${nearDayWords(saidOn, localDay)}`
       : null;
   const facts = [
     since,
