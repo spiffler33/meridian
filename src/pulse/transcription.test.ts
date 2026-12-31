@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeDb, getMeta, setMeta } from '../lib/db';
 import { FakeRecogniser, installRecogniser } from './fakes';
 import { chooseProvider, chosenProvider } from './settings';
-import { browserSpeech, LAST_WORDS_MS, none, PROVIDERS } from './transcription';
+import { browserSpeech, LAST_WORDS_MS, none, openaiSpeech, PROVIDERS, readsRecordings } from './transcription';
 import type { TranscriptionSession } from './transcription';
 
 let remove: () => void = () => undefined;
@@ -47,10 +47,28 @@ async function finish(session: TranscriptionSession, lastWords?: readonly string
 }
 
 describe('what ships', () => {
-  it('is two providers, and the first and default one does nothing at all', async () => {
-    expect(PROVIDERS.map((provider) => provider.id)).toEqual(['none', 'browser-speech']);
+  it('is three providers, and the first and default one does nothing at all', async () => {
+    // Pinned on purpose. A fourth would be another place a voice can go, and
+    // that is the owner's decision, not something a list quietly grows.
+    expect(PROVIDERS.map((provider) => provider.id)).toEqual(['none', 'browser-speech', 'openai']);
     expect(none.start()).toBeNull();
     expect(FakeRecogniser.made).toHaveLength(0);
+  });
+
+  it('has one way of being a provider each: listening beside the recorder, or reading the recording after', () => {
+    expect(readsRecordings(none)).toBe(false);
+    expect(readsRecordings(browserSpeech)).toBe(false);
+    expect(readsRecordings(openaiSpeech)).toBe(true);
+    // The one that is sent the recording never touches the microphone.
+    expect(openaiSpeech.start()).toBeNull();
+    expect(FakeRecogniser.made).toHaveLength(0);
+  });
+
+  it('never describes sending a recording to a service as local or private either', () => {
+    expect(openaiSpeech.privacy).toContain('sends each recording to OpenAI');
+    for (const claim of ['on-device', 'on this device', 'private', 'locally', 'never leaves']) {
+      expect(openaiSpeech.privacy.toLowerCase()).not.toContain(claim);
+    }
   });
 
   it('never describes the browser\'s recogniser as local or private', () => {

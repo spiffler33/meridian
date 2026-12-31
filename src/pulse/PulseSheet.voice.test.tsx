@@ -70,7 +70,8 @@ import { useIsHistoryPage } from './historyPage';
 import { MAX_KEPT_RECORDINGS } from './limits';
 import { PulseSheet } from './PulseSheet';
 import { chooseProvider } from './settings';
-import { browserSpeech } from './transcription';
+import { browserSpeech, openaiSpeech } from './transcription';
+import { clearVoiceKey, saveVoiceKey } from './voiceKey';
 
 const NOW = new Date('2027-01-12T06:15:00.000Z');
 
@@ -1190,5 +1191,271 @@ describe('a recogniser the owner switched on', () => {
       ]);
     });
     expect(await getPulses()).toEqual([]);
+  });
+});
+
+describe('a recording sent for its words', () => {
+  /**
+   * The provider and the client are real. `fetch` is the stand-in, and it is
+   * counted: a request is what is charged for, so "sent once" is one request.
+   */
+  const URL = 'https://api.openai.com/v1/audio/transcriptions';
+
+  interface Sent {
+    url: string;
+    file: File;
+    signal: AbortSignal | null;
+  }
+
+  let sent: Sent[] = [];
+  let answers: (() => Promise<Response>)[] = [];
+
+  const says = (text: string) => async () => new Response(JSON.stringify({ text, languages: [] }), { status: 200 });
+  const refuses = (status: number, code?: string) => async () =>
+    new Response(JSON.stringify({ error: { code } }), { status });
+  /** An answer that waits to be given. */
+  function held(): { answer: () => Promise<Response>; give: (response: Response) => void } {
+    let give: (response: Response) => void = () => undefined;
+    const waiting = new Promise<Response>((resolve) => {
+      give = resolve;
+    });
+    return { answer: () => waiting, give };
+  }
+
+  const online = (value: boolean) =>
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => value });
+
+  beforeEach(async () => {
+    sent = [];
+    answers = [says('the gate was left open')];
+    online(true);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        sent.push({
+          url: String(input),
+          file: (init?.body as FormData).get('file') as File,
+          signal: init?.signal ?? null,
+        });
+        const next = answers.shift();
+        if (next === undefined) throw new Error('asked more often than this test allows');
+        return next();
+      })
+    );
+    await saveVoiceKey('sk-not-a-real-key');
+    await chooseProvider(openaiSpeech);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    online(true);
+    await clearVoiceKey();
+  });
+
+  const HEARD = 'Heard by OpenAI. It can be wrong: read it before you save.';
+
+  it('goes once when the owner stops it, and its words are put in the field to be checked', async () => {
+    const waiting = held();
+    answers = [waiting.answer];
+    const { onSaved } = await recorded();
+    const [{ id }] = await listPendingCaptures();
+
+    // Out, and said to be. The recording is kept whatever comes back.
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(screen.getByText('Waiting for the recogniser.')).toBeInTheDocument();
+    expect(screen.getByText('Kept on this device.')).toBeInTheDocument();
+    expect(field().value).toBe('');
+    expect(sent[0].url).toBe(URL);
+    expect(sent[0].file.name).toBe('recording.webm');
+    // Exactly what was recorded: every piece, in order.
+    expect(Array.from(new Uint8Array(await sent[0].file.arrayBuffer()))).toEqual([1, 2, 3, 4, 5]);
+
+    await act(async () => waiting.give(await says('the gate was left open')()));
+    await waitFor(() => expect(field().value).toBe('the gate was left open'));
+    expect(screen.getByText(HEARD)).toBeInTheDocument();
+    // A draft, not a note: nothing is saved until the owner saves it.
+    expect(await getPulses()).toEqual([]);
+    await waitFor(async () => expect((await listPendingCaptures())[0]).toMatchObject({ id, text: 'the gate was left open', heardBy: 'OpenAI' }));
+    expect(await keptSound(id)).toEqual([1, 2, 3, 4, 5]);
+
+    typeNote('the gate was left open again');
+    fireEvent.click(button('Save'));
+    await title('Saved');
+    expect(await getPulses()).toEqual([{ id, text: 'the gate was left open again', at: NOW.toISOString() }]);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('is not sent when the owner turned to the keyboard instead', async () => {
+    await record();
+    fireEvent.click(button('Type instead'));
+    await title('Recorded');
+    typeNote('my own words');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(sent).toHaveLength(0);
+  });
+
+  it('is not sent when the sheet is closed on it: nobody is there to want the words', async () => {
+    const view = await record();
+    await view.hide();
+    await waitFor(async () => expect((await listPendingCaptures())[0]?.bytes).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(sent).toHaveLength(0);
+  });
+
+  for (const [what, end] of [
+    ['the microphone went away', () => microphone.streams[0].track.end()],
+    ['the app left the screen', () => setVisible(false)],
+  ] as const) {
+    it(`is not sent by itself when ${what}, and is one tap away afterwards`, async () => {
+      await record();
+      act(() => end());
+      await title('Recorded');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(sent).toHaveLength(0);
+      act(() => setVisible(true));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn into words' }));
+      await waitFor(() => expect(field().value).toBe('the gate was left open'));
+      expect(sent).toHaveLength(1);
+    });
+  }
+
+  const failures: [string, () => Promise<Response>, RegExp][] = [
+    ['the key is refused', refuses(401, 'invalid_api_key'), /^The API key was refused\. Check it in Settings\./],
+    ['the account has no credit', refuses(429, 'insufficient_quota'), /^The account behind the API key has no credit left\./],
+    ['the service is busy', refuses(429, 'rate_limit_exceeded'), /^The service is turning requests away for the moment\./],
+    ['the service fails', refuses(500), /^The words did not come back\./],
+    ['it heard nothing', says('   '), /^The recogniser returned nothing\./],
+  ];
+  for (const [what, answer, line] of failures) {
+    it(`says so when ${what}, makes nothing up, and does not try again by itself`, async () => {
+      answers = [answer];
+      await recorded();
+      const [{ id }] = await listPendingCaptures();
+
+      expect(await screen.findByText(line)).toBeInTheDocument();
+      expect(field().value).toBe('');
+      expect(screen.queryByText(HEARD)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      // Still here, whole, to be typed out.
+      expect(await keptSound(id)).toEqual([1, 2, 3, 4, 5]);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(sent).toHaveLength(1);
+    });
+  }
+
+  it('tries once more on the owner’s tap, and a second tap is not a second request', async () => {
+    const second = held();
+    answers = [refuses(500), second.answer];
+    await recorded();
+    await screen.findByText(/^The words did not come back\./);
+
+    const again = button('Turn into words');
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    // Asking again is moving past the last failure.
+    expect(screen.queryByText(/^The words did not come back\./)).toBeNull();
+    expect(screen.getByText('Waiting for the recogniser.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn into words' })).toBeNull();
+
+    await act(async () => second.give(await says('the ferry left early')()));
+    await waitFor(() => expect(field().value).toBe('the ferry left early'));
+    expect(sent).toHaveLength(2);
+    expect(Array.from(new Uint8Array(await sent[1].file.arrayBuffer()))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('is not sent while the device knows it is offline, and goes when it is back and asked', async () => {
+    online(false);
+    await recorded();
+    expect(await screen.findByText(/^There is no connection, so the recording was not sent\./)).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    online(true);
+    fireEvent.click(button('Turn into words'));
+    await waitFor(() => expect(field().value).toBe('the gate was left open'));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('is called back when the owner throws the recording away while it is out', async () => {
+    const waiting = held();
+    answers = [waiting.answer];
+    await recorded();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].signal?.aborted).toBe(false);
+
+    fireEvent.click(button('Discard the recording'));
+    fireEvent.click(button('Discard for good: the recording'));
+    await waitFor(() => expect(sent[0].signal?.aborted).toBe(true));
+    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
+
+    // Whatever it says now is about a recording that is gone.
+    await act(async () => waiting.give(await says('too late')()));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(field().value).toBe('');
+    expect(await listPendingCaptures()).toEqual([]);
+  });
+
+  it('keeps words that come back after the owner started typing out of their way', async () => {
+    const waiting = held();
+    answers = [waiting.answer];
+    await recorded();
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    typeNote('my own words');
+    await act(async () => waiting.give(await says('something else')()));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(field().value).toBe('my own words');
+    expect(screen.queryByText(HEARD)).toBeNull();
+  });
+
+  it('keeps words that come back after the sheet was closed, beside their recording', async () => {
+    const waiting = held();
+    answers = [waiting.answer];
+    const view = await recorded();
+    const [{ id }] = await listPendingCaptures();
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    await view.hide();
+    await act(async () => waiting.give(await says('the gate was left open')()));
+    await waitFor(async () =>
+      expect((await listPendingCaptures())[0]).toMatchObject({ id, text: 'the gate was left open', heardBy: 'OpenAI' })
+    );
+    // Paid for once, and not a note until it is read and saved.
+    expect(sent).toHaveLength(1);
+    expect(await getPulses()).toEqual([]);
+  });
+
+  it('does nothing at all without a key, however it was switched on', async () => {
+    await clearVoiceKey();
+    await recorded();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(sent).toHaveLength(0);
+    expect(screen.getByText('There is no transcript. Type it to make it a note.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn into words' })).toBeNull();
+    expect(button('Type it')).toBeEnabled();
+  });
+
+  it('does nothing at all when it is not what the owner switched on', async () => {
+    await chooseProvider(browserSpeech);
+    await recorded();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(sent).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Turn into words' })).toBeNull();
+  });
+
+  it('sends nothing for opening the sheet, typing a note, or saving one', async () => {
+    const { tap } = mount();
+    tap();
+    await title('Recording');
+    fireEvent.click(button('Type instead'));
+    typeNote('the kite permit came back stamped');
+    // The recorder is still letting go; the note can be saved once it has.
+    await waitFor(() => expect(button('Save')).toBeEnabled());
+    fireEvent.click(button('Save'));
+    await title('Saved');
+    expect(sent).toHaveLength(0);
   });
 });

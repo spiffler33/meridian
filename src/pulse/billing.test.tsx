@@ -15,7 +15,13 @@ import { resetSession } from '../lib/entities';
 import { clearApiKey, saveApiKey } from '../services/claude';
 import { CODER_REV } from '../services/coder';
 import { codeUncodedPulses, correctPulse, createPulse, enrichPulse, getPulses } from '../services/data';
+import { appendPendingAudio, putPendingCapture } from '../lib/db';
+import { KeptRecordings } from './KeptRecordings';
 import { PulseSheet } from './PulseSheet';
+import { chooseProvider } from './settings';
+import { none, openaiSpeech } from './transcription';
+import { usePending } from './usePending';
+import { clearVoiceKey, saveVoiceKey } from './voiceKey';
 
 const CODER = 'https://api.anthropic.com/v1/messages';
 
@@ -174,5 +180,72 @@ describe('a correction', () => {
     await quiet();
     expect(await getPulses()).toEqual([{ id: corrected.id, text: 'planted the second row', at: old.at }]);
     expect(requests).toEqual([CODER, CODER]);
+  });
+});
+
+describe('with a service switched on to read recordings', () => {
+  /**
+   * The other thing here that is paid for by use. It is for a recording the
+   * owner stopped or tapped, so everything else — typing, saving, opening,
+   * looking — has to leave it exactly as silent as it was before it existed.
+   */
+  const READER = 'https://api.openai.com/v1/audio/transcriptions';
+
+  function Waiting() {
+    const pending = usePending();
+    return <KeptRecordings waiting={pending.waiting} unread={pending.unread} timeZone="UTC" />;
+  }
+
+  beforeEach(async () => {
+    await saveVoiceKey('not-a-real-key');
+    await chooseProvider(openaiSpeech);
+  });
+
+  afterEach(async () => {
+    await chooseProvider(none);
+    await clearVoiceKey();
+  });
+
+  it('a typed note is still one request, to the coder and nowhere else', async () => {
+    await saveFromSheet('planted the second row');
+    await waitFor(async () => expect((await getPulses())[0].signal).toBe('note'));
+    await quiet();
+    expect(requests).toEqual([CODER]);
+  });
+
+  it('recordings that are waiting cost nothing to open a sheet beside, or to look at', async () => {
+    await clearApiKey();
+    for (const id of ['one', 'two']) {
+      await putPendingCapture({
+        id,
+        startedAt: '2027-01-11T06:10:00.000Z',
+        state: 'waiting',
+        mime: 'audio/mp4',
+        bytes: 0,
+        durationMs: 0,
+        text: '',
+        heardBy: null,
+        saved: false,
+        updatedAt: 1,
+      });
+      await appendPendingAudio(id, 0, new Uint8Array([1, 2]).buffer, { bytes: 2, durationMs: 5_000 });
+    }
+
+    for (let time = 0; time < 3; time += 1) {
+      resetSession();
+      const sheet = render(
+        <PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} />
+      );
+      await screen.findByRole('button', { name: 'Pulse history · 2 waiting' });
+      await quiet();
+      sheet.unmount();
+
+      const page = render(<Waiting />);
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /into words$/ })).toHaveLength(2));
+      await quiet();
+      page.unmount();
+    }
+    expect(requests).toEqual([]);
+    expect(requests).not.toContain(READER);
   });
 });

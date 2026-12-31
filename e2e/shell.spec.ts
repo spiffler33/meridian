@@ -1,8 +1,9 @@
 /**
  * The fences around the app: its policy, its origin, its storage, its manifest.
  *
- * Proves: the served page carries the policy main carried, to the byte; with
- * nothing configured, opening every view sends nothing anywhere; the source
+ * Proves: the served page carries the policy main carried, to the byte, with
+ * the one host added since and nothing else; with nothing configured, opening
+ * every view sends nothing anywhere; the source
  * names no browser storage but IndexedDB; what the manifest promises exists.
  * Does not prove: how iOS uses any of it on a home screen.
  */
@@ -17,6 +18,16 @@ import { expect, test } from './support/test'
 
 /** The commit this branch started from, whose page is the policy of record. */
 const BASELINE = '91771e8'
+
+/**
+ * The one change to that policy since, made on the owner's instruction: a
+ * recording may be sent to OpenAI to be turned into words (CLAUDE.md, "A
+ * recording leaves the device only on the owner's stop or tap"). Written as the
+ * line it was and the line it became, so that this test still fails for any
+ * other difference — a second host, a wildcard, a directive loosened.
+ */
+const CONNECT_WAS = "connect-src 'self' https://api.github.com https://api.anthropic.com;"
+const CONNECT_IS = "connect-src 'self' https://api.github.com https://api.anthropic.com https://api.openai.com;"
 
 const VIEWS = ['now', 'direction', 'tower', 'pulse', 'habits', 'year', 'read', 'settings']
 
@@ -38,18 +49,21 @@ function filesUnder(directory: string): string[] {
   })
 }
 
-test('the content security policy is the one main had, byte for byte', async ({ page, request }) => {
+test('the content security policy is the one main had, byte for byte, plus one host', async ({ page, request }) => {
   const main = policyIn(
     execFileSync('git', ['show', `${BASELINE}:index.html`], { cwd: REPO_ROOT, encoding: 'utf8' })
   )
   expect(main).toHaveLength(1)
-  expect(policyIn(await (await request.get('/')).text())).toEqual(main)
+  // The baseline had exactly the line the addition was made to, once.
+  expect(main[0].split(CONNECT_WAS)).toHaveLength(2)
+  const policy = main[0].replace(CONNECT_WAS, CONNECT_IS)
+  expect(policyIn(await (await request.get('/')).text())).toEqual([policy])
 
   // And the one the document ended up with, which is what is enforced.
   await page.goto('/')
   const live = page.locator('meta[http-equiv="Content-Security-Policy"]')
   await expect(live).toHaveCount(1)
-  expect(await live.getAttribute('content')).toBe(main[0])
+  expect(await live.getAttribute('content')).toBe(policy)
 })
 
 test('the policy is enforced: a request to anywhere else is refused by the page', async ({ page, wire, problems }) => {

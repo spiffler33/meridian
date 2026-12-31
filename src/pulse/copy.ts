@@ -7,8 +7,9 @@
  * until the write has resolved.
  */
 
-import { isBlank, showsRecorder } from './machine';
+import { isBlank, showsRecorder, UNHEARD_NOTICE } from './machine';
 import type { CaptureState, Notice } from './machine';
+import type { Unheard } from './transcription';
 
 export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
   // The microphone did not start.
@@ -34,9 +35,24 @@ export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
   'not-kept': 'This device could not store the whole recording. Play it and type it here now: what is not stored is gone when this closes.',
   'no-words': 'The recogniser returned nothing. The recording is still here to type out.',
   'part-heard': 'The recogniser stopped before you did, so the end may be missing.',
+
+  // The recording was to be sent for its words, and they did not come back.
+  'words-offline': 'There is no connection, so the recording was not sent. It is kept here: turn it into words when you are online, or type it.',
+  'words-key': 'The API key was refused. Check it in Settings. The recording is still here to type out.',
+  'words-credit': 'The account behind the API key has no credit left. The recording is still here to type out.',
+  'words-busy': 'The service is turning requests away for the moment. The recording is still here: try again shortly, or type it.',
+  'words-failed': 'The words did not come back. The recording is still here: try again, or type it.',
   restored: 'Not saved last time. It is still here.',
   'not-saved': 'Not saved. The words are still here. Try again.',
 };
+
+/**
+ * The line for a recording that was sent and came back without words. Null for
+ * the one case with nothing to say: the owner threw it away while it was out.
+ */
+export function noticeForUnheard(why: Unheard): Notice | null {
+  return UNHEARD_NOTICE[why];
+}
 
 /** Notices that send the owner to the kept recordings rather than to the field. */
 export function leadsToKept(notice: Notice | null): boolean {

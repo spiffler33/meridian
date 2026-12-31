@@ -6,6 +6,7 @@ import App from './App.tsx'
 import { queuedWork, whenQueuesIdle } from './lib/async'
 import { openLayers, subscribeLayers } from './lib/layers'
 import { createQuietReload, pageIsBusy } from './lib/quietReload'
+import { captureInProgress } from './pulse/live'
 import { registerSW } from 'virtual:pwa-register'
 
 createRoot(document.getElementById('root')!).render(
@@ -38,7 +39,11 @@ createRoot(document.getElementById('root')!).render(
  */
 const quiet = createQuietReload({
   reload: () => window.location.reload(),
-  isBusy: () => pageIsBusy(document, openLayers),
+  // A capture can be in hand with nothing on the page to show for it: a
+  // recording still being written down after its sheet closed, or one that is
+  // out being turned into words. A reload then would lose the answer to a
+  // request that has already been sent, and charged for.
+  isBusy: () => pageIsBusy(document, openLayers) || captureInProgress(),
   queuedWork,
   whenQueuesIdle,
 })

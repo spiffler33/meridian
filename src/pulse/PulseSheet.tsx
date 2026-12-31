@@ -81,6 +81,8 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
   const [capture] = useState(createCapture);
   const state = useSyncExternalStore(capture.subscribe, capture.getState);
   const waiting = useSyncExternalStore(capture.subscribe, capture.getWaiting);
+  /** The recording here can be sent for its words: switched on, a key saved, and not already out. */
+  const canHear = useSyncExternalStore(capture.subscribe, capture.getCanHear);
   // Over the Pulse page, the way there is to get out of its way.
   const overHistory = useOverHistoryPage();
   const toHistory = overHistory ? onClose : onOpenHistory;
@@ -275,7 +277,12 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
             onConfirm={capture.discard}
           />
         ) : null}
-        {clip !== null && blank ? (
+        {clip !== null && blank && canHear ? (
+          // The owner's tap, and one request. The field above is still there to type in instead.
+          <button ref={next} type="button" className="lk-option lk-primary pc-act" onClick={capture.hear}>
+            Turn into words
+          </button>
+        ) : clip !== null && blank ? (
           <button
             ref={next}
             type="button"
