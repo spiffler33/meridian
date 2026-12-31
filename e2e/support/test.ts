@@ -59,7 +59,13 @@ export const test = base.extend<Fixtures>({
   problems: [
     async ({ context }, provide) => {
       const problems: Problems = { uncaught: [], policy: [], console: [] }
-      context.on('weberror', error => problems.uncaught.push(String(error.error())))
+      context.on('weberror', error => {
+        const text = String(error.error())
+        // WebKit words a request cut short by the page going away as a refusal,
+        // and Playwright hands it over as an exception. Nothing was thrown.
+        if (text.includes('due to access control checks')) problems.console.push(text)
+        else problems.uncaught.push(text)
+      })
       context.on('console', (message: ConsoleMessage) => {
         if (message.type() !== 'error') return
         const text = message.text()

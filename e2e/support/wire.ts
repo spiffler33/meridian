@@ -69,10 +69,15 @@ const CORS: Record<string, string> = {
 
 let certificate: ReturnType<typeof mintCertificate> | null = null
 
-async function readBody(request: http.IncomingMessage): Promise<string> {
+/** The whole body, or null for a request that was cut off part way through. */
+async function readBody(request: http.IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = []
-  for await (const chunk of request) chunks.push(chunk as Buffer)
-  return Buffer.concat(chunks).toString('utf8')
+  try {
+    for await (const chunk of request) chunks.push(chunk as Buffer)
+  } catch {
+    return null
+  }
+  return request.complete ? Buffer.concat(chunks).toString('utf8') : null
 }
 
 export class Wire {
@@ -157,12 +162,13 @@ export class Wire {
   ): Promise<void> {
     const method = request.method ?? 'GET'
     const path = request.url ?? '/'
-    const body = await readBody(request).catch(() => '')
     const line: WireLine = { host, method, path, outcome: 'dropped' }
     this.log.push(line)
+    const body = await readBody(request)
 
+    // A page that goes away mid-upload leaves half a request. Nobody would act on it.
     const handler = this.handlers.get(host)
-    if (this.down || handler === undefined) {
+    if (body === null || this.down || handler === undefined) {
       request.socket.destroy()
       return
     }

@@ -60,6 +60,9 @@ export class FakeGitHub {
   /** The calendar mirror repo, or null for a token that cannot see it. */
   calendar: { head: string; text: string } | null = null
 
+  /** Every write meets this until it is cleared. For a failure that has to outlast a reload. */
+  standingTrouble: Trouble | null = null
+
   private readonly trouble: Trouble[] = []
   private otherDeviceLine = 0
 
@@ -129,7 +132,7 @@ export class FakeGitHub {
     const text = Buffer.from(body.content ?? '', 'base64').toString('utf8')
     const note = (status: Write['status']) => this.writes.push({ path, text, status })
 
-    const trouble = this.trouble.shift()
+    const trouble = this.trouble.shift() ?? this.standingTrouble
     if (trouble === 'server-error') {
       note(500)
       return { status: 500, body: { message: 'Server Error' } }

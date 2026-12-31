@@ -39,6 +39,7 @@ export class Origin {
   readonly served: string[] = []
 
   private port = 0
+  private build = path.join(REPO_ROOT, 'dist')
   private server: PreviewServer | null = null
   private readonly holds = new Map<string, { gate: Promise<void>; open: () => void }>()
 
@@ -54,6 +55,7 @@ export class Origin {
       // The preview needs `dist/` and nothing from the build's configuration.
       configFile: false,
       logLevel: 'silent',
+      build: { outDir: this.build },
       preview: { host: '127.0.0.1', port: this.port, strictPort: true },
       plugins: [
         {
@@ -80,6 +82,13 @@ export class Origin {
     const closed = new Promise<void>(resolve => http.close(() => resolve()))
     http.closeAllConnections?.()
     await closed
+  }
+
+  /** Replace what is being served, as a deployment does: same address, another build. */
+  async deploy(build: string): Promise<void> {
+    await this.stop()
+    this.build = build
+    await this.start()
   }
 
   /**
