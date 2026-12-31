@@ -82,7 +82,7 @@ export function readMoment(input: ProjectionInput): Moment {
     kind: 'planned',
     label: event.title,
   }));
-  const known = normaliseEvidence([...input.evidence, ...completions(commitments), ...planned], nowMs);
+  const known = normaliseEvidence([...input.evidence, ...completions(commitments), ...planned], nowMs, edges[0]);
 
   return {
     nowMs,

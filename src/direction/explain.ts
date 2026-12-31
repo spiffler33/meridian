@@ -15,7 +15,7 @@ import { morningCoverage } from './lights';
 import { labelOf, readMoment } from './moment';
 import type { Moment } from './moment';
 import { explainRef } from './refs';
-import { capitalise, dayLabel, joinWords, midSentence, spokenMinutes } from './text';
+import { capitalise, dayLabel, joinWords, midSentence, spokenMinutes, titleOf } from './text';
 import { MINUTE_MS, clockLabel, minuteLabel } from './time';
 import type { Commitment, Context, Direction, Explanation, Goal, NowProjection, ProjectionInput } from './types';
 
@@ -123,12 +123,14 @@ function fitClause(moment: Moment, item: Commitment): string | undefined {
     case 'late':
       return `${minutes} would run past that`;
     case 'fits':
-      if (anchor !== undefined) return `${minutes} fit before ${anchor.title.trim()} at ${clockLabel(anchor.startMs, moment.zone)}`;
+      if (anchor !== undefined) return `${minutes} fit before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`;
       return ahead && reliable ? `${minutes} fit before then` : undefined;
+    case 'before':
+      return `${minutes} will not fit before ${titleOf(fit.anchor)}`;
     case 'after':
-      return ongoing ? `${minutes} fit after ${fit.anchor.title.trim()}` : `${minutes} fit after ${fit.anchor.title.trim()}, not before`;
-    case 'crowded':
-      return `${minutes} will not fit ${ongoing ? 'after' : 'before'} ${fit.anchor.title.trim()}`;
+      return `${minutes} fit after ${titleOf(fit.anchor)}${ongoing ? '' : ', not before'}`;
+    case 'missed':
+      return `${minutes} will not fit after ${titleOf(fit.anchor)}`;
   }
 }
 
@@ -177,7 +179,7 @@ function goalReason(moment: Moment, goal: Goal): string {
   const room =
     anchor === undefined
       ? 'nothing else is on the calendar today'
-      : `nothing is on the calendar before ${anchor.title.trim()} at ${clockLabel(anchor.startMs, moment.zone)}`;
+      : `nothing is on the calendar before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`;
   return `You named this for ${labelOf(moment.preferences, goal.area)}, and ${room}.`;
 }
 
@@ -204,7 +206,7 @@ function openGround(moment: Moment, direction: Direction): Ground {
   const nothingDue = !moment.commitments.some(item => item.status === 'open' && isDue(moment, item));
   const calendar =
     anchor !== undefined
-      ? `nothing is on the calendar before ${anchor.title.trim()} at ${clockLabel(anchor.startMs, moment.zone)}`
+      ? `nothing is on the calendar before ${titleOf(anchor)} at ${clockLabel(anchor.startMs, moment.zone)}`
       : empty
         ? undefined
         : 'nothing else is on the calendar today';
@@ -223,7 +225,7 @@ function unknownGround(moment: Moment): Ground {
   return {
     reason:
       covering !== undefined && !ongoing && reliable
-        ? `${covering.trim()} is on the calendar all day.`
+        ? `${titleOf({ title: covering })} is on the calendar all day.`
         : 'Nothing is recorded for this moment.',
     confidence: 'none',
     restsOnCalendar: true,

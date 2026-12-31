@@ -30,6 +30,11 @@ export type Fact = {
    * doing more.
    */
   activity: boolean;
+  /**
+   * A corrected figure that names no record it replaces. Which of the day's
+   * other figures it already includes is then unknown, and must not be guessed.
+   */
+  looseCorrection: boolean;
 };
 
 /** An explicit report from the owner: how areas are going, or that part of a work morning is covered. */
@@ -59,9 +64,27 @@ const STRENGTH: Readonly<Record<EvidenceKind, number>> = {
  */
 const CLOCK_SKEW_MS = 10 * MINUTE_MS;
 
-/** Resolves records into occurrences and explicit reports. Order in never shows in the order out. */
-export function normaliseEvidence(evidence: readonly Evidence[], nowMs: number): { facts: Fact[]; reports: Report[] } {
-  const usable = evidence.filter(item => Number.isFinite(item.observedAt)).map(item => asObserved(item, nowMs));
+/**
+ * Resolves records into occurrences and explicit reports. Order in never shows
+ * in the order out.
+ *
+ * `sinceMs` is where the view begins. An older record is still read when it is
+ * tied to another — a correction dated last month can replace a note from this
+ * week — and left out when it stands alone, so that a year of history costs
+ * nothing to look past.
+ */
+export function normaliseEvidence(
+  evidence: readonly Evidence[],
+  nowMs: number,
+  sinceMs: number
+): { facts: Fact[]; reports: Report[] } {
+  const tied = new Set(evidence.flatMap(item => [item.sameAs, item.supersedes]));
+  const usable = evidence
+    .filter(item => Number.isFinite(item.observedAt))
+    .filter(
+      item => item.observedAt >= sinceMs || item.sameAs !== undefined || item.supersedes !== undefined || tied.has(item.ref)
+    )
+    .map(item => asObserved(item, nowMs));
   const records = distinctByRef(usable, compareRecords).sort(compareRecords);
   const standing = withoutSuperseded(records);
   return {
@@ -176,6 +199,7 @@ function toFact(group: readonly Evidence[]): Fact {
     // planned one: an hour in the calendar is not an hour spent.
     measure: observed.find(record => record.measure !== undefined)?.measure,
     activity: observed.some(record => record.stance === undefined || record.morningPart !== undefined),
+    looseCorrection: strongest.kind === 'corrected' && strongest.supersedes === undefined,
   };
 }
 

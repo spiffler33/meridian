@@ -18,7 +18,7 @@
  * word of a calendar that cannot be read.
  */
 
-import { collision, commitmentDetail, demandLabel, dueLabel, fitOf, isDueAtATime, needMs, surfacing, titleOf } from './commitments';
+import { collision, commitmentDetail, demandLabel, dueLabel, fitOf, isDueAtATime, needMs, surfacing } from './commitments';
 import { headingOf, isEased } from './contexts';
 import type { ActiveContext } from './contexts';
 import { cadenceMetBy, compareGoals, countedToward, goalRef, inForce } from './goals';
@@ -27,7 +27,7 @@ import { morningCoverage, standingStance } from './lights';
 import type { Moment } from './moment';
 import { labelOf } from './moment';
 import { inAreaOrder } from './normalise';
-import { estimateLabel, joinFacts, shorten } from './text';
+import { estimateLabel, joinFacts, shorten, titleOf } from './text';
 import { MINUTE_MS, clockLabel, instantAtMinute, windowCovers } from './time';
 import type { Area, Commitment, Direction, Goal } from './types';
 
@@ -357,7 +357,7 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
 function maySuggest(moment: Moment, goal: Goal): boolean {
   if (goal.kind === 'limit' || !inForce(goal, moment.today)) return false;
   if (isEased(moment.contexts, goal.area) || !areaIsAsking(moment, goal.area)) return false;
-  if (!rightTimeFor(moment, goal)) return false;
+  if (!rightTimeFor(moment, goal) || hasTimeAhead(moment, goal.area)) return false;
   if (cadenceMetBy(moment, goal) !== null) return false;
   // Once today is enough for today, however far the week has got. A goal with
   // no number was met when something counted toward it at all this week.
@@ -374,6 +374,18 @@ function areaIsAsking(moment: Moment, area: Area): boolean {
   const { stance, reports } = standingStance(moment, area);
   if (stance === 'settled') return false;
   return stance !== 'need' || reports[0]?.stance !== 'strain';
+}
+
+/**
+ * Whether something in an area is already planned for later today. It proves
+ * nothing about the goal, but the day has made its room for it and another
+ * word about it would only be pressure.
+ */
+function hasTimeAhead(moment: Moment, area: Area): boolean {
+  return moment.facts.some(
+    fact =>
+      fact.kind === 'planned' && fact.day === moment.today && fact.observedAt > moment.nowMs && fact.areas.includes(area)
+  );
 }
 
 function rightTimeFor(moment: Moment, goal: Goal): boolean {

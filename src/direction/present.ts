@@ -8,10 +8,9 @@
 
 import { LIGHT_BANDS, LIGHT_STATE_WORDS } from '../now/viewModel';
 import type { AgendaIcon, AgendaRowVM, NowActionVM, NowViewModel, PillVM } from '../now/viewModel';
-import { titleOf } from './commitments';
 import { calendarNote } from './horizon';
 import { labelOf } from './moment';
-import { capitalise, dayLabel, intervalLabel, intervalSpoken, joinFacts, shorten } from './text';
+import { capitalise, dayLabel, intervalLabel, intervalSpoken, joinFacts, shorten, titleOf } from './text';
 import { clockLabel, usableZone } from './time';
 import { AREAS, AREA_COLORS } from './types';
 import type { Anchor, Area, NowProjection, ProjectionInput } from './types';
@@ -62,7 +61,7 @@ export function presentNow(
     choices: (direction.choices ?? []).map(choice => ({ ref: choice.ref, title: shorten(choice.title, CHOICE_MAX) })),
     pill: pillOf(anchor, nowMs, zone),
     agenda: projection.later.filter(item => isAhead(item, nowMs)).map(item => rowOf(item, item.ref === anchor?.ref, nowMs, zone)),
-    allDay: projection.allDay.map(item => item.title),
+    allDay: projection.allDay.map(titleOf),
     calendarNote: calendarNote(calendar, nowMs, projection.localDay, zone),
     lights: AREAS.map(area => {
       const { state } = projection.lights[area];
@@ -107,7 +106,7 @@ function captionOf(
   if (action?.kind !== 'undo' || undo === null) return direction.detail;
   const done = `${shorten(titleOf(undo), DONE_TITLE_MAX)} done`;
   if (direction.kind !== 'open' || anchor === undefined) return joinFacts([done, direction.detail]);
-  return joinFacts([done, `${shorten(anchor.title, NEXT_IN_CAPTION_MAX)} ${intervalLabel(nowMs, anchor.startMs)}`]);
+  return joinFacts([done, `${shorten(titleOf(anchor), NEXT_IN_CAPTION_MAX)} ${intervalLabel(nowMs, anchor.startMs)}`]);
 }
 
 /** The control on the water. With no anchor known it still opens the day, and just says Today. */
@@ -117,14 +116,14 @@ function pillOf(anchor: Anchor | undefined, nowMs: number, zone: string): PillVM
   const interval = ` · ${intervalLabel(nowMs, anchor.startMs)}`;
   return {
     time,
-    text: `${shorten(anchor.title, PILL_MAX - interval.length)}${interval}`,
-    ariaLabel: `${time} ${anchor.title.trim()}, ${intervalSpoken(nowMs, anchor.startMs)}. ${EXPAND}`,
+    text: `${shorten(titleOf(anchor), PILL_MAX - interval.length)}${interval}`,
+    ariaLabel: `${time} ${titleOf(anchor)}, ${intervalSpoken(nowMs, anchor.startMs)}. ${EXPAND}`,
   };
 }
 
 function rowOf(item: Anchor, isNext: boolean, nowMs: number, zone: string): AgendaRowVM {
   const [area = null] = item.areas;
-  const fullTitle = item.title.trim();
+  const fullTitle = titleOf(item);
   return {
     ref: item.ref,
     time: clockLabel(item.startMs, zone),
