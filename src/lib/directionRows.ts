@@ -17,11 +17,12 @@
  * not as a crash on the path that paints the day.
  */
 
-import { AREAS, isArea } from '../direction/types';
+import { isArea } from '../direction/types';
 import type { Area, DayWindow, Goal, Provenance, Stance } from '../direction/types';
+import { canonicalAreas, isFields, isLocalDay, isTimeZone, oneOf } from '../exchange/reading';
+import type { Fields } from '../exchange/reading';
 import { deviceTimeZone, dayKey } from './calendar';
 import { ENTITY, recordsOf } from './entities';
-import { zoneFormat } from './intlParts';
 
 /** The fixed id of the `directionPrefs` singleton. Never derived or resolved. */
 export const DIRECTION_PREFS_ID = 'direction';
@@ -164,12 +165,13 @@ export type ExchangeRow = {
 // ============================================================================
 
 /*
- * Exact checks of formats a machine writes. Each one answers "is this exactly
- * that thing", and none of them reads language: a value that is nearly right
- * is not right.
+ * Exact checks of formats a machine writes. The ones a value from outside is
+ * held to as well live with the rest of that reading, in `exchange/reading.ts`,
+ * and are passed on from here so a row has one place to ask.
  */
+export { canonicalAreas, isFields, isLocalDay, isTimeZone, oneOf };
+export type { Fields };
 
-const DAY_LENGTH = 10;
 const MINUTES_PER_DAY = 1440;
 const DAYS_PER_WEEK = 7;
 
@@ -178,42 +180,6 @@ const MAX_FADE_DAYS = 366;
 
 /** No cadence or limit a person means is larger than this per day or week. */
 const MAX_RATE = 1000;
-
-/**
- * Exactly a calendar date, `YYYY-MM-DD`.
- *
- * By round trip rather than by a pattern, for the reason `entities.ts` gives
- * over its own copy: `Date.parse` rolls `2026-02-30` into March, and only
- * formatting the answer back out catches that.
- */
-export function isLocalDay(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length !== DAY_LENGTH) return false;
-  const wall = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(wall) && new Date(wall).toISOString().slice(0, DAY_LENGTH) === value;
-}
-
-/**
- * A zone this runtime can compute a local day in.
- *
- * Asked of `Intl` itself, because it is the thing that throws: a journal line
- * naming a zone this browser has never heard of would otherwise take down
- * every view that asks what day it is.
- */
-export function isTimeZone(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0) return false;
-  try {
-    zoneFormat(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The valid areas in a stored list: known ones only, once each, in display order. */
-export function canonicalAreas(value: unknown): Area[] {
-  if (!Array.isArray(value)) return [];
-  return AREAS.filter((area) => value.includes(area));
-}
 
 function isWhole(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
@@ -253,9 +219,6 @@ export function exchangeRowId(origin: string, originId: string): string {
 // Field readers
 // ============================================================================
 
-/** A record's fields are whatever the journal said they were: check each one. */
-export type Fields = Readonly<Record<string, unknown>>;
-
 /** Stands in for a missing timestamp, exactly as `entities.ts` does it. */
 const EPOCH_FLOOR = new Date(0).toISOString();
 
@@ -267,15 +230,6 @@ export const EFFECTS: readonly ContextRow['effect'][] = ['protect', 'emphasise',
 export const STRENGTHS: readonly ContextRow['strength'][] = ['soft', 'commitment'];
 export const STANCES: readonly Stance[] = ['ease', 'strain', 'attention', 'enough', 'rest'];
 const EXCHANGE_STATUSES: readonly ExchangeRow['status'][] = ['applied', 'dismissed', 'cancelled'];
-
-export function isFields(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** One of a closed set, or undefined. */
-export function oneOf<T extends string>(value: unknown, options: readonly T[]): T | undefined {
-  return options.find((option) => option === value);
-}
 
 function text(fields: Fields, key: string): string | null {
   const value = fields[key];
