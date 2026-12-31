@@ -124,10 +124,15 @@ export const Journal = memo(function Journal({
 
   return (
     <section ref={paperRef} id={id} className="now-paper" aria-label="Field Journal" inert={!open}>
-      <button ref={foldRef} type="button" className="now-fold" onClick={onFold}>
+      <button
+        ref={foldRef}
+        type="button"
+        className="now-fold"
+        aria-label={`${ready ? `${view.dateLabel}. ` : ''}Collapse Field Journal and return to Lakeside`}
+        onClick={onFold}
+      >
         <span className="now-kicker now-date">{ready ? view.dateLabel : ''}</span>
         <span className="now-fold-text">
-          <span className="now-sr">Collapse Field Journal and return to </span>
           Lakeside
           <Icon name="chevron-down" />
         </span>

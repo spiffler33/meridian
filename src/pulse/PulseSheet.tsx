@@ -8,14 +8,16 @@
  *
  * Opened by a tap, it goes straight to the microphone: one tap starts, one tap
  * stops, and the keyboard is one tap away throughout. Opened any other way — a
- * reload that kept the owner's place, the browser's Forward — it waits at the
- * field, because nobody asked for a microphone.
+ * reload that kept the owner's place, the browser's Back or Forward — it waits
+ * at the field, because nobody asked for a microphone. It has to have been on
+ * the page, closed, to know the difference: mount it with the view and open it,
+ * rather than mounting it open.
  *
  * The sheet draws. `capture.ts` does the work and `machine.ts` says what may
  * happen next; nothing here decides either.
  */
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
 import { Icon } from '../components/lake/icons';
@@ -25,6 +27,7 @@ import { createCapture } from './capture';
 import { ClipPlayer } from './ClipPlayer';
 import type { PulseSheetProps } from './contract';
 import { leadsToKept, linesFor, titleFor } from './copy';
+import { useOverHistoryPage } from './historyPage';
 import { canSave, isBlank, offersRecording, showsRecorder } from './machine';
 import { Suggestions } from './Suggestions';
 import { clock } from './time';
@@ -32,41 +35,73 @@ import { TwoTap } from './TwoTap';
 import './capture.css';
 
 /**
- * Whether the owner's own tap is what brought the sheet up, just now.
+ * Whether the owner's own tap is what is opening the sheet.
  *
- * Open layers are kept in the browser's history, so a reload or a Forward can
- * open the sheet with nobody having touched it. The browser knows the
- * difference and is asked. Where it cannot say, a sheet that was already on the
- * page and closed is taken to have been opened by hand, and one that arrives
- * open is not.
+ * Open layers are kept in the browser's history, so a reload, a Back or a
+ * Forward can bring the sheet up with nobody having touched a microphone. Two
+ * of those can be told for certain and are asked first: a sheet that arrives
+ * already open was brought by the page it came with, and one that opens while
+ * the browser is moving through its history was brought by that.
+ *
+ * Only then is the browser asked whether a tap is still fresh. On its own that
+ * is not enough, because it stays fresh for seconds: a tap on anything at all,
+ * and then Back, would have opened the microphone.
  */
-function openedByTap(wasClosedHere: boolean): boolean {
-  const activation: UserActivation | undefined = navigator.userActivation;
-  return activation === undefined ? wasClosedHere : activation.isActive;
+function useOpenedByTap(open: boolean): () => boolean {
+  const wasClosedHere = useRef(false);
+  const inHistoryMove = useRef(false);
+
+  useEffect(() => {
+    if (!open) wasClosedHere.current = true;
+  }, [open]);
+
+  useEffect(() => {
+    let timer = 0;
+    const onMove = () => {
+      inHistoryMove.current = true;
+      window.clearTimeout(timer);
+      // Everything the move opens, it opens in this same turn.
+      timer = window.setTimeout(() => {
+        inHistoryMove.current = false;
+      }, 0);
+    };
+    // Capturing, so as to know before whoever opens the sheet on this event.
+    window.addEventListener('popstate', onMove, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('popstate', onMove, true);
+    };
+  }, []);
+
+  return useCallback(() => {
+    if (!wasClosedHere.current || inHistoryMove.current) return false;
+    const activation: UserActivation | undefined = navigator.userActivation;
+    return activation === undefined || activation.isActive;
+  }, []);
 }
 
 export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved }: PulseSheetProps) {
   const [capture] = useState(createCapture);
   const state = useSyncExternalStore(capture.subscribe, capture.getState);
   const waiting = useSyncExternalStore(capture.subscribe, capture.getWaiting);
+  // Over the Pulse page, the way there is to get out of its way.
+  const overHistory = useOverHistoryPage();
+  const toHistory = overHistory ? onClose : onOpenHistory;
 
   const fieldId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   /** Whatever the owner would press next in the current phase. */
   const next = useRef<HTMLButtonElement>(null);
-  const wasClosedHere = useRef(false);
+  const openedByTap = useOpenedByTap(open);
 
   // Whoever closes the sheet — its own controls, Back, or the shell — it closes
   // here, so there is one place unfinished work is put away and one place the
   // microphone is let go.
   useEffect(() => {
-    if (!open) {
-      wasClosedHere.current = true;
-      return;
-    }
-    capture.open({ tapped: openedByTap(wasClosedHere.current) });
+    if (!open) return;
+    capture.open({ tapped: openedByTap() });
     return () => capture.close();
-  }, [open, capture]);
+  }, [open, capture, openedByTap]);
 
   // The shell's single-letter shortcuts belong to the views, and the views are
   // behind this. Without it a stray key on a laptop leaves the page in the
@@ -139,7 +174,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
   );
 
   const history = (
-    <button type="button" className="lk-link pc-history" onClick={onOpenHistory}>
+    <button type="button" className="lk-link pc-history" onClick={toHistory}>
       {waiting === 0 ? 'Pulse history' : `Pulse history · ${waiting} waiting`}
     </button>
   );
@@ -218,7 +253,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
         <p className="lk-small pc-line">The dictation key on your keyboard works here.</p>
       ) : null}
       {leadsToKept(notice) ? (
-        <button type="button" className="lk-option pc-lead pc-act-wide" onClick={onOpenHistory}>
+        <button type="button" className="lk-option pc-lead pc-act-wide" onClick={toHistory}>
           See what is waiting
         </button>
       ) : null}

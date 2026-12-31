@@ -15,7 +15,7 @@
  */
 
 import { parseBatch } from './envelope';
-import type { BatchParse, OutboundEnvelope } from './envelope';
+import type { BatchParse, Envelope, OutboundEnvelope } from './envelope';
 import { shareText } from './handoff';
 import type { SharePort } from './handoff';
 
@@ -59,6 +59,12 @@ export interface ExchangeAdapter {
   pull(): Promise<Pulled>;
   /** Something the owner has already read and approved. */
   push(outgoing: Outgoing): Promise<Pushed>;
+  /**
+   * The owner has decided about this one, so whatever carried it can let go of
+   * its words. Best effort, and absent where there is nothing to let go of: a
+   * copy that comes again is recognised by its receipt either way.
+   */
+  acknowledge?(envelope: Envelope): Promise<void>;
 }
 
 export function failure(kind: ExchangeFailureKind, message: string): ExchangeFailure {

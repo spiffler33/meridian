@@ -22,7 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { explain, lightDetail, presentNow, project } from '../direction';
+import { contextRef, explain, lightDetail, presentNow, project } from '../direction';
 import { AREAS, AREA_COLORS, DEFAULT_AREA_LABELS } from '../direction/types';
 import type { Area, Explanation, LightDetail, NowProjection, ProjectionInput } from '../direction/types';
 import { useNowClock } from '../hooks/useNowClock';
@@ -31,7 +31,7 @@ import { getMeta, getToken } from '../lib/db';
 import { subscribeSession } from '../lib/entities';
 import { onPushFailure } from '../lib/github';
 import { scheduleFlush } from '../lib/sync';
-import { completeCommitment, setAreaLink, undoLastCommand } from '../services/direction';
+import { completeCommitment, saveContext, setAreaLink, undoLastCommand } from '../services/direction';
 import { buildProjectionInput } from '../services/directionInput';
 import type { NowModel, NowViewModel } from './viewModel';
 import { LIGHT_BANDS, LIGHT_STATE_WORDS } from './viewModel';
@@ -90,6 +90,7 @@ const WAITING: NowViewModel = {
     ariaLabel: `${DEFAULT_AREA_LABELS[area]}, ${LIGHT_STATE_WORDS.unknown}`,
   })),
   action: null,
+  earlierUndo: null,
   backupFailing: false,
 };
 
@@ -207,14 +208,62 @@ export function useNow(options: UseNowOptions): UseNowResult {
   }, []);
 
   /**
-   * Resolving a conflict is the owner saying which of two real commitments
-   * comes first. That is a pin on the one they chose — nothing is cancelled,
-   * rescheduled or marked done, and the other is still there afterwards.
+   * Take back the last completion, whatever the check has become since. The
+   * same guards as `act`: one command at a time, and none in the moment after
+   * one has just landed.
+   */
+  const undo = useCallback(() => {
+    const current = latest.current;
+    if (current === null || busy.current || current.projection.undo === null) return;
+    if (Date.now() - landedAt.current < SETTLE_MS) return;
+    busy.current = true;
+    void undoLastCommand()
+      .then(
+        () => scheduleFlush(),
+        failure => {
+          if (import.meta.env.DEV) console.error('The undo did not land:', failure);
+        }
+      )
+      .finally(() => {
+        busy.current = false;
+        landedAt.current = Date.now();
+        setRevision(value => value + 1);
+      });
+  }, []);
+
+  /**
+   * Resolving a conflict is the owner saying which of two things comes first.
+   * That is a pin on the one they chose and no pin on the other — nothing is
+   * cancelled, rescheduled or marked done, and the other is still there
+   * afterwards. Only what is on offer can be chosen.
+   *
+   * A choice is a commitment (its pin lives on its area link) or a fixed
+   * context (its pin is its own). The other is unpinned FIRST: if the second
+   * write were lost, the two would be left equal and the question would simply
+   * be asked again, rather than answered the wrong way round.
    */
   const choose = useCallback((ref: string) => {
-    if (busy.current) return;
+    const current = latest.current;
+    if (current === null || busy.current) return;
+    const choices = current.projection.direction.choices ?? [];
+    if (!choices.some(choice => choice.ref === ref)) return;
+
+    const pin = async (target: string, pinned: boolean): Promise<void> => {
+      const context = current.input.profile.contexts.find(item => contextRef(item.id) === target);
+      if (context === undefined) {
+        await setAreaLink(target, { pinned });
+      } else if (context.pinned !== pinned) {
+        await saveContext({ id: context.id, pinned }, context.scope);
+      }
+    };
+
     busy.current = true;
-    void setAreaLink(ref, { pinned: true })
+    void (async () => {
+      for (const other of choices) {
+        if (other.ref !== ref) await pin(other.ref, false);
+      }
+      await pin(ref, true);
+    })()
       .then(
         () => scheduleFlush(),
         failure => {
@@ -251,12 +300,12 @@ export function useNow(options: UseNowOptions): UseNowResult {
   return useMemo<UseNowResult>(
     () => ({
       view,
-      commands: { act, choose, goDirection, goRead, goYear, capture },
+      commands: { act, undo, choose, goDirection, goRead, goYear, capture },
       lightDetail: detail,
       explain: why,
       frame,
       refresh,
     }),
-    [view, act, choose, goDirection, goRead, goYear, capture, detail, why, frame, refresh]
+    [view, act, undo, choose, goDirection, goRead, goYear, capture, detail, why, frame, refresh]
   );
 }

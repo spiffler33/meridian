@@ -17,7 +17,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { walkthroughB } from '../fixtures/scenarios'
-import { drag, touchDrag, touchTakenAway } from '../support/gestures'
+import { drag, flick, touchDrag, touchTakenAway } from '../support/gestures'
 import type { Point } from '../support/gestures'
 import { timeTransition } from '../support/motion'
 import { scene, sceneReady, settled } from '../support/scene'
@@ -139,10 +139,16 @@ test('a slow, short drag goes back, and does not count as a tap', async ({ page,
 })
 
 test('a quick flick opens it from a shorter distance than a drag would', async ({ page, wire }) => {
-  const { pill } = await open(page, wire)
+  const { pill, fold } = await open(page, wire)
+  const before = await entries(page)
   const start = await middle(pill)
-  await drag(page, start, { x: start.x, y: start.y - 60 }, { moves: 2 })
+  // 45 px is half of what a drag needs. At 0.75 px/ms it is enough.
+  await flick(page, pill, start, { x: start.x, y: start.y - 45 }, 60)
   await expectAt(page, 'open')
+  expect(await entries(page)).toBe(before + 1)
+  const header = await middle(fold)
+  await flick(page, fold, header, { x: header.x, y: header.y + 45 }, 60)
+  await expectAt(page, 'folded')
 })
 
 test('a press that barely moves is a tap', async ({ page, wire }) => {

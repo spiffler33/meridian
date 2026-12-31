@@ -188,6 +188,35 @@ export async function readStore<T = unknown>(page: Page, store: string): Promise
   }, store)
 }
 
+/**
+ * Keep one store busy, the way slow storage does: every write to it waits.
+ *
+ * Call it on a second page of the same device. Resolves once the store is held;
+ * the hold ends by itself after `forMs`.
+ */
+export async function holdStore(page: Page, store: string, forMs: number): Promise<void> {
+  await page.evaluate(
+    ([name, lasts]) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('meridian')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const until = performance.now() + (lasts as number)
+          const held = request.result.transaction(name as string, 'readwrite').objectStore(name as string)
+          // A transaction lives as long as it is asked for something.
+          const again = () => {
+            if (performance.now() < until) held.count().onsuccess = again
+          }
+          held.count().onsuccess = () => {
+            resolve()
+            again()
+          }
+        }
+      }),
+    [store, forMs] as const
+  )
+}
+
 export interface QueuedEvent {
   id: string
   seq: number

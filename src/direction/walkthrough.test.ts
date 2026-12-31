@@ -54,6 +54,7 @@ describe('Friday 1 January 2027, 08:15 — a break through Monday', () => {
         { area: 'self', label: 'Self', color: '#D9433E', state: 'unknown', tall: 42, ariaLabel: 'Self, nothing recorded yet' },
       ],
       action: null,
+      earlierUndo: null,
     });
   });
 });
