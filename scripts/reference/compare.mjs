@@ -6,7 +6,11 @@
  *   npx vite --port 5201 &
  *   node scripts/reference/extract.mjs
  *   node scripts/reference/compare.mjs [--engine chromium,webkit] [--height 852,793]
- *                                      [--out docs/meridian-2027/review/compare] [--boxes]
+ *                                      [--out dir] [--publish dir] [--boxes]
+ *
+ * `--out` gets every picture at full size. `--publish` gets one small sheet for
+ * each comparison — reference, scene, the two laid over each other, and the
+ * pixels that differ — and the measurements as they were printed.
  *
  * The reference is always taken at 393 × 852. A shorter scene is compared with
  * the reference's lower edge aligned to its own, because that is what an
@@ -17,7 +21,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import * as playwright from '@playwright/test'
 
@@ -33,8 +37,16 @@ function option(name, fallback) {
 const engines = option('engine', 'chromium,webkit').split(',')
 const heights = option('height', '852,793').split(',').map(Number)
 const out = option('out', '/tmp/meridian-compare')
+const publish = option('publish', null)
 const printBoxes = process.argv.includes('--boxes')
 mkdirSync(out, { recursive: true })
+if (publish) mkdirSync(publish, { recursive: true })
+
+const said = []
+const say = (line) => {
+  said.push(line)
+  console.log(line)
+}
 
 /** The same thing in each page, by its own selector. */
 const PAIRS = [
@@ -177,6 +189,7 @@ for (const engine of engines) {
         // Geometry.
         const found = await boxes(scene, PAIRS.map((pair) => pair[2]))
         let worst = { off: 0, what: 'nothing' }
+        const narrowerOnPurpose = ['paper headline', 'paper caption']
         const lines = []
         PAIRS.forEach(([what], index) => {
           const a = taken[position].boxes[index]
@@ -187,9 +200,9 @@ for (const engine of engines) {
             return
           }
           const d = { x: b.x - a.x, y: b.y + cut - a.y, w: b.w - a.w, h: b.h - a.h }
-          const off = Math.max(...Object.values(d).map(Math.abs))
+          const off = Math.max(...Object.entries(d).map(([side, by]) => (side === 'w' && narrowerOnPurpose.includes(what) ? 0 : Math.abs(by))))
           if (off > worst.off) worst = { off, what }
-          if (printBoxes || off > 0.5)
+          if (printBoxes || off > 0.5 || Math.abs(d.w) > 0.5)
             lines.push(
               `   ${what.padEnd(20)} dx ${d.x.toFixed(2).padStart(7)}  dy ${d.y.toFixed(2).padStart(7)}  dw ${d.w.toFixed(2).padStart(7)}  dh ${d.h.toFixed(2).padStart(7)}`
             )
@@ -205,14 +218,32 @@ for (const engine of engines) {
         im(crop, file, '-define', 'compose:args=50,50', '-compose', 'blend', '-composite', path.join(out, `${name}-overlay.png`))
         execFileSync('convert', [crop, file, path.join(out, `${name}-overlay.png`), diff, '+append', '-resize', '50%', path.join(out, `${name}-sheet.png`)])
 
-        console.log(
+        // The two boxes that are meant to differ keep the check clear of the
+        // words; where the words start is the same, and that is what counts.
+        say(
           `${name}: worst box ${worst.off.toFixed(2)}px (${worst.what}); pixels differing >1% ${share('1%')}%, >4% ${share('4%')}%, >10% ${share('10%')}%; MAE ${meanError(crop, file)}`
         )
-        for (const line of lines) console.log(line)
+        for (const line of lines) say(line)
+        if (publish) {
+          execFileSync('convert', [path.join(out, `${name}-sheet.png`), '-quality', '86', path.join(publish, `${name}.jpg`)])
+        }
       }
       await scene.close()
     }
   } finally {
     await browser.close()
   }
+}
+if (publish) {
+  writeFileSync(
+    path.join(publish, 'measurements.txt'),
+    [
+      'scripts/reference/compare.mjs, DPR 2. Offsets are scene minus reference in CSS px, lower edges aligned.',
+      'Only boxes more than 0.5px apart are listed. The two paper widths differ on purpose: the scene keeps',
+      'the words clear of the check.',
+      '',
+      ...said,
+      '',
+    ].join('\n')
+  )
 }

@@ -2,7 +2,8 @@
 /**
  * Films the scene opening and closing, as the browser really presents it.
  *
- *   node scripts/reference/film.mjs [--url /dev/now-harness.html?scenario=reference] [--height 793] [--out dir]
+ *   node scripts/reference/film.mjs [--url /dev/now-harness.html?scenario=reference] [--height 793]
+ *                                   [--out dir] [--publish dir]
  *
  * Takes Chromium's own presented frames over one open and one close, writes
  * them as a contact sheet, and measures how much each frame differs from its
@@ -23,6 +24,7 @@ const option = (name, fallback) => {
 const url = option('url', '/dev/now-harness.html?scenario=reference')
 const height = Number(option('height', '793'))
 const out = option('out', '/tmp/meridian-film')
+const publish = option('publish', null)
 const work = path.join(out, 'frames')
 rmSync(work, { recursive: true, force: true })
 mkdirSync(work, { recursive: true })
@@ -75,6 +77,10 @@ try {
     const wanted = Math.min(files.length, 9)
     const chosen = Array.from({ length: wanted }, (_, i) => files[Math.round((i * (files.length - 1)) / Math.max(1, wanted - 1))])
     execFileSync('convert', [...chosen, '-bordercolor', '#fffaf0', '-border', '3', '+append', '-resize', '1800x', path.join(out, `${name}.png`)])
+    if (publish) {
+      mkdirSync(publish, { recursive: true })
+      execFileSync('convert', [path.join(out, `${name}.png`), '-quality', '86', path.join(publish, `motion-${name}.jpg`)])
+    }
   }
 } finally {
   await browser.close()

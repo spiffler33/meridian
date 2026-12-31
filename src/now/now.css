@@ -1253,15 +1253,17 @@
     padding-bottom: max(1 * var(--u), var(--inset-bottom) - 12px);
   }
 
-  /* Sheets come up beside the painting. The shared sheet takes its type from
-     the width around it, which on its side is the whole phone's; here it takes
-     it from its own. */
-  .now-frame > .lk-mask {
-    justify-content: flex-end;
+  /* Sheets come up beside the painting too, over the words. The shared sheet
+     measures its type against its own frame, so this is only that frame's
+     width. */
+  .now-frame > .lk-mask > .lk-frame {
+    width: calc(100cqw - min(100cqh, 46cqw));
+    margin-left: auto;
   }
 
-  .now-frame > .lk-mask > .lk-sheet {
-    container-type: inline-size;
-    padding: 22px max(24px, var(--inset-right)) calc(24px + var(--inset-bottom)) 24px;
+  .now-frame > .lk-mask .lk-sheet {
+    padding-top: 22px;
+    padding-right: max(24px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 }
