@@ -18,6 +18,7 @@ import type { NowCommands, NowModel, NowViewModel } from './viewModel';
 function commandSpies() {
   return {
     act: vi.fn(),
+    undo: vi.fn(),
     choose: vi.fn(),
     goDirection: vi.fn(),
     goRead: vi.fn(),
@@ -157,6 +158,27 @@ describe('the journal', () => {
 
     rerender(<NowView model={modelOf(FIXTURES.neutral, {}, commands)} />);
     expect(document.querySelector('.now-act')).toBeNull();
+  });
+
+  it('keeps the way back from the last thing done when the next has taken the sky', () => {
+    const commands = commandSpies();
+    const { rerender } = render(<NowView model={modelOf(FIXTURES.second, {}, commands)} />);
+    const back = screen.getByRole('button', { name: 'Undo Seed list', hidden: true });
+    // On the paper, never on the lake, and beside a check that is for something else.
+    expect(paper()).toContainElement(back);
+    expect(screen.getAllByText('Undo Seed list')).toHaveLength(1);
+    const check = within(paper()).getByRole('button', { name: 'Mark Harbour survey done', hidden: true });
+
+    fireEvent.click(back, { detail: 1 });
+    expect(commands.undo).toHaveBeenCalledTimes(1);
+    expect(commands.act).not.toHaveBeenCalled();
+    expect(check).not.toHaveFocus();
+    // By key, focus goes to the check: the line it was on is about to go.
+    fireEvent.click(back, { detail: 0 });
+    expect(check).toHaveFocus();
+
+    rerender(<NowView model={modelOf(FIXTURES.reference, {}, commands)} />);
+    expect(screen.queryByRole('button', { name: /Undo/, hidden: true })).toBeNull();
   });
 
   it('puts a conflict as one short choice', () => {
