@@ -86,9 +86,10 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
         cancelAnimationFrame(second);
       };
     }
+    if (!mounted) return;
     const timer = window.setTimeout(() => setMounted(false), prefersReducedMotion() ? 0 : LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, mounted]);
 
   // Focus in on open, and back to the opener once the sheet is gone.
   useEffect(() => {
