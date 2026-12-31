@@ -115,8 +115,7 @@ test.describe('2. Tuesday 12 January 2027, 14:15', () => {
     await expect(heading).toContainText('Project sign-off')
   })
 
-  test('in the last minute the event is still a minute away', async ({ page, wire }) => {
-    test.fail(true, 'Q14: under sixty seconds reads as now, so 15:59 calls a 16:00 event begun')
+  test('Q14: in the last minute the event is still a minute away', async ({ page, wire }) => {
     await seed(page, wire, walkthroughB())
     const { pill } = await sceneReady(page)
     await jumpTo(page, sgt('2027-01-12', '15:59') + 1_000)

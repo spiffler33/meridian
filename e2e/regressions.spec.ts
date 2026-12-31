@@ -118,6 +118,13 @@ test('Q9: an update waits for the owner to finish typing, and then happens', asy
   expect(loads).toBe(1)
 })
 
+test('Q11: Settings lists the keys for Now and Direction', async ({ page }) => {
+  await launch(page, '/#view=settings')
+  // The bar across the top has a "now" of its own, without the dash.
+  await expect(page.getByText(/^now — /)).toBeVisible()
+  await expect(page.getByText(/^direction — /)).toBeVisible()
+})
+
 test('Q12: one thing added to Tower is one row', async ({ page }) => {
   await launch(page, '/#view=tower')
   const box = page.getByPlaceholder('what needs doing?')
