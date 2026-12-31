@@ -188,7 +188,7 @@ describe('a heading', () => {
   });
 
   it('from a goal on an empty day leaves the calendar to its own note', () => {
-    const goals = [goal('Read something', 'self')];
+    const goals = [goal('Read something', 'self', { cadence: { count: 5, per: 'week' } })];
     expect(at({ profile: profile({ goals }), calendar: calendar() })).toMatchObject({
       reason: 'You named this for Self.',
       calendarNote: 'nothing on the calendar today',
@@ -225,6 +225,9 @@ describe('openness', () => {
     const { confidence, refs } = at({ profile: profile({ preferences: preferences({ workMorning }) }), evidence }, '2027-01-12 09:30');
     expect(confidence).toBe('reported');
     expect(refs.map(ref => ref.label)).toEqual(['Gym', 'Work morning covered']);
+    // By the afternoon the morning is over either way, and has nothing to do with it.
+    const later = at({ profile: profile({ preferences: preferences({ workMorning }) }), evidence }, '2027-01-12 15:00');
+    expect(later).toMatchObject({ confidence: 'verified', refs: [{ label: 'Gym' }] });
   });
 });
 
