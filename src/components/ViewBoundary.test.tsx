@@ -8,8 +8,9 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 
+import { useNavigation } from '../hooks/useNavigation';
 import { ViewBoundary } from './ViewBoundary';
 
 const SECRET = 'github_pat_11ABCDEFG_this_should_never_be_rendered';
@@ -46,6 +47,42 @@ describe('a view that throws while rendering', () => {
     expect(screen.getByText('the tower view stopped working')).toBeInTheDocument();
     expect(screen.getByText('the nav rail')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'reload' })).toBeInTheDocument();
+  });
+
+  it('offers a way out by itself, because Now has no rail around it', () => {
+    // Now and Direction draw their own frame. With nothing but "reload" here a
+    // crash on the view a plain launch opens would be a phone with no way out.
+    quietly(() => {
+      render(
+        <ViewBoundary view="now">
+          <Boom />
+        </ViewBoundary>
+      );
+    });
+
+    const ways = screen.getByRole('navigation', { name: 'other views' });
+    const links = Array.from(ways.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]);
+    expect(links).toEqual([
+      ['tower', '#view=tower'],
+      ['pulse', '#view=pulse'],
+      ['habits', '#view=habits'],
+      ['year', '#view=year'],
+      ['settings', '#view=settings'],
+    ]);
+  });
+
+  it('does not offer the view that just died, and home is the clean address', () => {
+    quietly(() => {
+      render(
+        <ViewBoundary view="tower">
+          <Boom />
+        </ViewBoundary>
+      );
+    });
+
+    const ways = screen.getByRole('navigation', { name: 'other views' });
+    expect(ways.querySelector('a[href="#view=tower"]')).toBeNull();
+    expect(ways.querySelector('a[href="#"]')?.textContent).toBe('now');
   });
 
   it('never puts the error on screen', () => {
@@ -98,5 +135,39 @@ describe('a view that throws while rendering', () => {
     );
 
     expect(screen.getByText('the year view')).toBeInTheDocument();
+  });
+});
+
+describe('the way out, through the real router', () => {
+  /** The shell in miniature: no rail, exactly as Layout leaves Now. */
+  function BareShell() {
+    const nav = useNavigation();
+    return (
+      <ViewBoundary key={nav.view} view={nav.view}>
+        {nav.view === 'now' ? <Boom /> : <p>the {nav.view} view, alive</p>}
+      </ViewBoundary>
+    );
+  }
+
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it('a link in the fallback leaves a dead Now for a living view', async () => {
+    window.location.hash = '';
+    quietly(() => {
+      render(<BareShell />);
+    });
+    expect(screen.getByText('the now view stopped working')).toBeInTheDocument();
+
+    // What a tap on the link does: the address changes, and the router hears it.
+    const link = screen.getByRole('link', { name: 'tower' });
+    await act(async () => {
+      window.location.hash = link.getAttribute('href') ?? '';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    await waitFor(() => expect(screen.getByText('the tower view, alive')).toBeInTheDocument());
+    expect(screen.queryByText('the now view stopped working')).toBeNull();
   });
 });
