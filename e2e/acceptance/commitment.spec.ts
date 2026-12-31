@@ -15,6 +15,8 @@ import type { Locator, Page } from '@playwright/test'
 
 import { fresh, walkthroughB } from '../fixtures/scenarios'
 import { CLEAN, audit } from '../support/audit'
+import { sgt, sgtIso } from '../support/instants'
+import { FakeDevice } from '../support/journal'
 import { sceneReady, settled } from '../support/scene'
 import type { AreaLabel } from '../support/scene'
 import { appReady, launch, queuedEvents, seed } from '../support/seed'
@@ -229,5 +231,43 @@ test.describe('the rest of the row is as it was', () => {
   test('[someday] puts it away', async ({ page }) => {
     await page.getByRole('button', { name: '[someday]' }).click()
     await expect.poll(async () => (await changes(page)).map(fields => fields?.status)).toEqual(['someday'])
+  })
+})
+
+test.describe('two due the same afternoon', () => {
+  test.use({ viewport: { width: 393, height: 793 } })
+
+  test('finishing the first keeps its undo when the second takes the check, and pushes nothing off', async ({ page, wire }) => {
+    const scenario = walkthroughB()
+    const second = new FakeDevice('fade0002')
+      .towerItem(sgt('2027-01-11', '18:30'), 'item-seed-list', { text: 'Seed list' })
+      .areaLink(sgt('2027-01-11', '18:31'), 'tower:item-seed-list', {
+        areas: ['family'],
+        dueAt: sgtIso('2027-01-12', '18:00'),
+        estimateMin: 10,
+      })
+    await seed(page, wire, { ...scenario, events: [...scenario.events, ...second.events] })
+    const { pill, heading, markDone, journal, rows, dock, now } = await sceneReady(page)
+    await pill.click()
+    await settled(page, 'open')
+    await markDone('Project sign-off').click()
+    await expect(heading).toHaveText('Seed list')
+    await expect(markDone('Seed list')).toBeVisible()
+    const earlier = journal.getByRole('button', { name: 'Undo Project sign-off' })
+    await expect(earlier).toBeVisible()
+    await expect(rows).toHaveCount(3)
+    const floor = (await dock('Now').boundingBox())!.y
+    for (let index = 0; index < 3; index += 1) {
+      const box = (await rows.nth(index).boundingBox())!
+      expect(box.y + box.height, `row ${index + 1} is above the dock`).toBeLessThanOrEqual(floor + 1)
+    }
+    expect(await audit(page, now)).toEqual(CLEAN)
+
+    await page.waitForTimeout(900)
+    await earlier.click()
+    await expect(heading).toHaveText('Project sign-off')
+    await expect(earlier).toHaveCount(0)
+    const changes = (await queuedEvents(page)).filter(event => event.entity === 'towerItem')
+    expect(changes.map(event => event.fields?.status)).toEqual(['done', 'active'])
   })
 })

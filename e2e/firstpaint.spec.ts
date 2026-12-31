@@ -18,7 +18,7 @@ import path from 'node:path'
 
 import { facesSettled, hashThroughPage, lockedAssets } from './support/assets'
 import { REPO_ROOT } from './support/origin'
-import { colorAt, lightOf, photograph } from './support/pixels'
+import { changedShare, colorAt, lightOf, photograph } from './support/pixels'
 import type { Picture } from './support/pixels'
 import { appReady, writeStores } from './support/seed'
 import { expect, test } from './support/test'
@@ -87,6 +87,47 @@ test('a plain launch is daylight before the painting, before the app, and after'
   expectDaylight(settled, 'the app')
   expectSky(settled, 'the app')
 })
+
+/** A band of a picture, given as fractions of its height. */
+function band(picture: Picture, from: number, to: number): Picture {
+  const [top, bottom] = [Math.round(picture.height * from), Math.round(picture.height * to)]
+  const row = picture.width * 4
+  return { width: picture.width, height: bottom - top, data: picture.data.slice(top * row, bottom * row) }
+}
+
+// The truck, the shore and the first of the water: painting with nothing of the
+// app's drawn over it. An installed phone's page is 59 px shorter.
+for (const [width, height, from, to] of [
+  [393, 852, 0.47, 0.58],
+  [393, 793, 0.43, 0.55],
+] as const) {
+  test(`the lake moves by half a pixel at most when the app takes over, ${width}x${height}`, async ({ page, origin }) => {
+    await page.setViewportSize({ width, height })
+    const releaseApp = origin.hold(appScript())
+    void page.goto(`${origin.url}/`, { waitUntil: 'commit' }).catch(() => undefined)
+    await page.waitForFunction(() => document.styleSheets.length > 0)
+    await expect.poll(async () => coloursDown(await photograph(page)), { message: 'the lake is drawn' }).toBeGreaterThan(8)
+    await page.waitForTimeout(500)
+    const before = await photograph(page)
+    expect(await page.evaluate(() => document.querySelector('#root')?.childElementCount)).toBe(0)
+
+    releaseApp()
+    await appReady(page)
+    await expect(page.getByRole('main', { name: 'Now' })).toBeVisible()
+    await facesSettled(page)
+    const after = await photograph(page)
+    // A page whose height is odd puts the painting on a quarter pixel, and the
+    // engines round that their own way: measured, half a CSS pixel at 393x793
+    // and nothing at 393x852. So one device pixel (half a CSS one) is allowed,
+    // and two are not: a real jump is far past the share asked for here.
+    const share = (devicePixels: number) => {
+      const by = devicePixels / after.height
+      return changedShare(band(before, from, to), band(after, from + by, to + by), 8)
+    }
+    expect(Math.min(share(-1), share(0), share(1))).toBeLessThan(0.2)
+    expect(Math.min(share(-3), share(3))).toBeGreaterThan(0.5)
+  })
+}
 
 test('the page asks for the painting itself, ahead of any script or stylesheet', async ({ page, origin }) => {
   const releaseRest = origin.hold('.css', '.js')
