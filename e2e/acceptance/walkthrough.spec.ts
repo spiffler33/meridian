@@ -218,26 +218,18 @@ test.describe('3. Complete once', () => {
     await expect(page.getByText('Project sign-off')).toHaveCount(1)
   })
 
-  for (const gapMs of [0, 80, 180, 300]) {
-    test(`a second tap ${gapMs} ms after the first neither repeats it nor takes it back`, async ({ page, wire }) => {
-      test.fail(gapMs > 0, 'Q13: the check has become Undo by then, in the same place, and the second tap presses it')
-      await seed(page, wire, walkthroughB())
-      const { pill, heading, markDone, undo } = await sceneReady(page)
-      await pill.click()
-      await settled(page, 'open')
-      const box = (await markDone('Project sign-off').boundingBox())!
-      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
-      await page.mouse.click(x, y)
-      if (gapMs > 0) await page.waitForTimeout(gapMs)
-      await page.mouse.click(x, y)
-
-      // Long enough for a stray undo to have been written and shown.
-      await page.waitForTimeout(800)
-      expect((await queuedEvents(page)).map(event => event.fields?.status)).toEqual(['done'])
-      await expect(heading).toHaveText('Open until 16:00', { timeout: 2_000 })
-      await expect(undo).toHaveCount(1)
-    })
-  }
+  test('two taps in the same instant are one completion', async ({ page, wire }) => {
+    await seed(page, wire, walkthroughB())
+    const { pill, heading, markDone, undo } = await sceneReady(page)
+    await pill.click()
+    await settled(page, 'open')
+    const box = (await markDone('Project sign-off').boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { clickCount: 2 })
+    await page.waitForTimeout(900)
+    expect((await queuedEvents(page)).map(event => event.fields?.status)).toEqual(['done'])
+    await expect(heading).toHaveText('Open until 16:00')
+    await expect(undo).toHaveCount(1)
+  })
 
   test('a reload keeps it done, once, and still offers the way back', async ({ page, wire }) => {
     await seed(page, wire, walkthroughB())

@@ -9,7 +9,7 @@
  * Chromium offers that. The same question on WebKit needs an iPhone.
  */
 
-import type { CDPSession, Page } from '@playwright/test'
+import type { CDPSession, Locator, Page } from '@playwright/test'
 
 export interface Point {
   x: number
@@ -39,6 +39,52 @@ export async function drag(page: Page, from: Point, to: Point, options: DragOpti
   for (const point of along(from, to, moves)) await page.mouse.move(point.x, point.y)
   if (holdMs > 0) await page.waitForTimeout(holdMs)
   await beforeRelease?.()
+  await page.mouse.up()
+}
+
+/**
+ * A flick: a short distance at a known speed.
+ *
+ * The press and the release are real. What is between them is dispatched
+ * inside the page, because a flick is judged on the last few hundredths of a
+ * second and a busy machine can take longer than that to deliver one event
+ * from out here.
+ */
+export async function flick(page: Page, surface: Locator, from: Point, to: Point, overMs: number): Promise<void> {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await surface.evaluate(
+    (node, [start, end, lasts]) =>
+      new Promise<void>(done => {
+        const began = performance.now()
+        const send = (type: string, part: number) =>
+          node.dispatchEvent(
+            new PointerEvent(type, {
+              // The mouse is always pointer 1, and it really is down.
+              pointerId: 1,
+              isPrimary: true,
+              pointerType: 'mouse',
+              bubbles: true,
+              cancelable: true,
+              buttons: type === 'pointerup' ? 0 : 1,
+              clientX: start.x + (end.x - start.x) * part,
+              clientY: start.y + (end.y - start.y) * part,
+            })
+          )
+        const step = () => {
+          const part = Math.min(1, (performance.now() - began) / lasts)
+          send('pointermove', part)
+          if (part < 1) {
+            setTimeout(step, 8)
+            return
+          }
+          send('pointerup', 1)
+          done()
+        }
+        setTimeout(step, 8)
+      }),
+    [from, to, overMs] as const
+  )
   await page.mouse.up()
 }
 
