@@ -192,6 +192,7 @@ export const VERDICT_WORDS: Readonly<Record<InboundVerdict, string>> = {
   echo: 'came from Meridian',
   cancelled: 'withdrawn',
   ambiguous: 'needs a choice',
+  unreadable: 'could not be read',
 };
 
 /** What happened to a summary. Never "sent": nothing here can know that. */

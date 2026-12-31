@@ -158,7 +158,7 @@ function HandoffFlow({ onDone }: { onDone: () => void }) {
 // ============================================================================
 
 /** These can never be ticked, whatever the gateway says about them. */
-const NEVER: readonly InboundItem['verdict'][] = ['duplicate', 'stale', 'expired', 'echo'];
+const NEVER: readonly InboundItem['verdict'][] = ['duplicate', 'stale', 'expired', 'echo', 'unreadable'];
 
 function canAccept(item: InboundItem): boolean {
   return item.acceptable && !NEVER.includes(item.verdict);
