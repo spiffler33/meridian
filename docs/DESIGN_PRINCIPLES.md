@@ -2,6 +2,15 @@
 
 This document is the source of truth for all aesthetic decisions. Read it before any frontend work.
 
+> **Meridian 2027.** Now, Direction and the capture sheet are *Lakeside* surfaces, and
+> [`meridian-2027/DESIGN.md`](meridian-2027/DESIGN.md) is their visual decision. It makes scoped
+> exceptions to what is written below — one approved painting, two bundled faces, soft elevation on
+> paper, round-ended controls, a continuous gesture, a small set of bundled icons — and only for
+> those surfaces (anything under a `.lk` root). The older views keep every rule here. What is **not**
+> excepted anywhere: restraint, honest numbers, the quiet voice, no gamification, and "zero is not a
+> fact". A third palette, `lakeside`, now exists and is the default; it fills the same tokens with the
+> Lakeside paper and ink, and on it `error` is rust, because red is the Self light and never failure.
+
 The tokens live in `src/index.css` and are exposed to Tailwind by `tailwind.config.js`. Those two
 files implement what is written here; if they disagree with this document, one of them is wrong.
 
