@@ -12,7 +12,7 @@
 import type { Area, Context, DayWindow, Goal, Provenance } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import type { InboundVerdict, ShareOutcome } from './gateway';
-import { MINUTES_IN_DAY, daysBetween, formatDay, timeOfMinutes, weekdayOf } from './days';
+import { MINUTES_IN_DAY, daysBetween, formatDay, isDay, timeOfMinutes, weekdayOf } from './days';
 
 // ============================================================================
 // Small joins
@@ -58,6 +58,7 @@ const HALF_A_YEAR = 183;
  * and never in the middle of one.
  */
 export function dateWords(day: string, today: string): string {
+  if (!isDay(day)) return day;
   const far = Math.abs(daysBetween(today, day)) > HALF_A_YEAR;
   const words = formatDay(day, { day: 'numeric', month: 'long', ...(far ? { year: 'numeric' } : {}) });
   return words.split(' ').join('\u00a0');

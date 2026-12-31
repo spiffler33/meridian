@@ -349,11 +349,11 @@ describe('saying how it is', () => {
     await tap(button(label));
     expect(report).toHaveBeenCalledWith({ areas: ['self'], stance });
     expect((await now()).lights.self.words).toBe(words);
-    expect(screen.getByRole('status')).toHaveTextContent(`Noted: ${label.toLowerCase()}.`);
+    expect(areas().getByRole('status')).toHaveTextContent(`Noted: ${label.toLowerCase()}.`);
 
     await tap(button(`Undo ${label.toLowerCase()}`));
     expect((await now()).lights.self).toEqual({ state: 'unknown', words: 'nothing recorded yet' });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(areas().getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('carries a note, and only when one was written', async () => {
@@ -392,5 +392,27 @@ describe('saying how it is', () => {
     await openArea('Self');
 
     expect(button('Undo enough for now')).toBeInTheDocument();
+  });
+
+  it('does not record the same thing twice, so that its undo really undoes it', async () => {
+    const { gateway, now } = await showDirection(SEEDS.empty);
+    await openArea('Self');
+    await tap(button('Enough for now'));
+    await tap(button('Enough for now'));
+    expect(gateway.fake.writes()).toEqual(['report']);
+
+    await tap(button('Undo enough for now'));
+    expect((await now()).lights.self.state).toBe('unknown');
+  });
+
+  it('takes back only the last thing said', async () => {
+    const { now } = await showDirection(SEEDS.empty);
+    await openArea('Self');
+    await tap(button('Enough for now'));
+    await tap(button('Needs attention'));
+    expect((await now()).lights.self.state).toBe('attention');
+
+    await tap(button('Undo needs attention'));
+    expect((await now()).lights.self.state).toBe('enough');
   });
 });

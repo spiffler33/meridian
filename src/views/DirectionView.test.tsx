@@ -14,11 +14,14 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { DirectionView } from './DirectionView';
 import { SEEDS } from './direction/dev/seeds';
 import { createFakeGateway } from './direction/fakeGateway';
-import { button, showDirection, tap, turn } from './direction/testing';
+import { button, forgetLayers, showDirection, tap, turn } from './direction/testing';
 
 vi.mock('../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetLayers();
+});
 
 /** Heading levels in document order. */
 function outline(): number[] {
@@ -144,6 +147,48 @@ describe('reading', () => {
 
     expect(screen.queryByRole('heading', { level: 1, name: 'Time together' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Back to training' })).toBeInTheDocument();
+  });
+});
+
+describe('the place on the page', () => {
+  function scrolledTo(y: number): void {
+    vi.spyOn(window, 'scrollY', 'get').mockReturnValue(y);
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is left in the entry that Back returns to, and the next view starts at its own top', async () => {
+    window.history.replaceState({ layers: [], other: 'kept' }, '', '/');
+    const { onViewChange } = await showDirection(SEEDS.empty);
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    onViewChange.mockImplementation(() => {
+      // By the time the view changes, both are already done.
+      expect(window.history.state).toEqual({ layers: [], other: 'kept', directionY: 1240 });
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+    scrolledTo(1240);
+
+    await tap(button('Year'));
+
+    expect(onViewChange).toHaveBeenCalledWith('year');
+  });
+
+  it('is returned to once the page is drawn, and used up', async () => {
+    window.history.replaceState({ directionY: 1240, other: 'kept' }, '', '/');
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+
+    await showDirection(SEEDS.empty);
+
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith(0, 1240);
+    expect(window.history.state).toEqual({ other: 'kept' });
+  });
+
+  it('is the top for anyone arriving any other way', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    await showDirection(SEEDS.empty);
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 

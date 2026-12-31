@@ -256,8 +256,13 @@
   font-weight: 700;
 }
 
-.lkd-outcome {
+.lkd-outcome:not(:empty) {
   margin: 4px 0;
+}
+
+/* Nothing said yet takes no room, and stays in the page to be heard from. */
+.lkd-outcome:empty {
+  height: 0;
 }
 
 .lkd-unread {

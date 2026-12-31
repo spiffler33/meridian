@@ -11,7 +11,7 @@
  * (`direction/gateway.ts`), read whole and re-read after every write.
  */
 
-import { useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 
 import { BackupStatus } from '../components/BackupStatus';
 import { Icon } from '../components/lake/icons';
@@ -24,6 +24,7 @@ import './direction/direction.css';
 import type { DirectionGateway } from './direction/gateway';
 import { More } from './direction/More';
 import { Problem } from './direction/parts';
+import { rememberPlace, returnToPlace } from './direction/place';
 import { SettingsFile } from './direction/SettingsFile';
 import { ThisWeek } from './direction/ThisWeek';
 import { ThisYear } from './direction/ThisYear';
@@ -50,6 +51,20 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
   // against the whole window. See `.lkd-sheets`.
   const [sheets, setSheets] = useState<HTMLElement | null>(null);
 
+  const leaveFor = useCallback(
+    (view: ViewType) => {
+      rememberPlace();
+      onViewChange(view);
+    },
+    [onViewChange]
+  );
+  // The page is one line tall until it has been read, so there is no place to
+  // return to before then. Before paint, so nobody sees it move.
+  const drawn = snapshot !== null;
+  useLayoutEffect(() => {
+    if (drawn) returnToPlace();
+  }, [drawn]);
+
   const screen = useMemo(
     () => (gateway && snapshot ? { gateway, snapshot, refresh } : null),
     [gateway, snapshot, refresh]
@@ -64,7 +79,7 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
               type="button"
               className="lk-link lkd-back"
               aria-label="Back to Lakeside"
-              onClick={() => onViewChange('now')}
+              onClick={() => leaveFor('now')}
             >
               <Icon name="chevron-left" />
               Lakeside
@@ -92,18 +107,22 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
                 <Areas />
                 <Contexts />
                 <WorkMorning />
-                <ThisYear onViewChange={onViewChange} />
+                <ThisYear onViewChange={leaveFor} />
                 <Assistant />
                 <SettingsFile />
               </DirectionContext.Provider>
             ) : null}
 
-            {/* The way to everything older does not wait for any of the above. */}
-            {screen || failed || !gateway ? <More onViewChange={onViewChange} /> : null}
-
-            <div className="lkd-foot">
-              <BackupStatus />
-            </div>
+            {/* These stand whether or not the page could be read. They wait only for
+                the answer, so as not to be drawn at the top and pushed down by it. */}
+            {screen || failed || !gateway ? (
+              <>
+                <More onViewChange={leaveFor} />
+                <div className="lkd-foot">
+                  <BackupStatus />
+                </div>
+              </>
+            ) : null}
           </div>
         </main>
         <div ref={setSheets} className="lkd-sheets" />

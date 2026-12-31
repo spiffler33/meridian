@@ -290,6 +290,6 @@ describe('bringing something in', () => {
     await sheetGone();
 
     expect(gateway.fake.writes()).toEqual([]);
-    expect(section().queryByRole('status')).toBeNull();
+    expect(section().getByRole('status')).toBeEmptyDOMElement();
   });
 });

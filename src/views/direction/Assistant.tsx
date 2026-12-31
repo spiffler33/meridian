@@ -136,9 +136,9 @@ function HandoffFlow({ onDone }: { onDone: () => void }) {
               )}
             </Field>
           ) : null}
-          {outcome === 'shared' || outcome === 'copied' || outcome === 'cancelled' ? (
-            <Outcome>{SHARE_WORDS[outcome]}</Outcome>
-          ) : null}
+          <Outcome>
+            {outcome === 'shared' || outcome === 'copied' || outcome === 'cancelled' ? SHARE_WORDS[outcome] : null}
+          </Outcome>
           <div className="lkd-buttons">
             <button type="button" className="lk-option lk-primary" onClick={share}>
               Share
@@ -321,9 +321,9 @@ function Exchange() {
           Bring something in
         </button>
       </div>
-      {accepted === null ? null : (
-        <Outcome>{accepted === 1 ? 'One item accepted.' : `${accepted} items accepted.`}</Outcome>
-      )}
+      <Outcome>
+        {accepted === null ? null : accepted === 1 ? 'One item accepted.' : `${accepted} items accepted.`}
+      </Outcome>
 
       <Sheet
         open={handoff.open}

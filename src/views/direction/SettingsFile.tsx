@@ -272,7 +272,7 @@ export function SettingsFile() {
           </button>
         ) : null}
       </div>
-      {said === null ? null : <Outcome>{said}</Outcome>}
+      <Outcome>{said}</Outcome>
       {problem === null ? null : <Problem>{problem}</Problem>}
       {failed ? <Problem>It was not undone. Nothing has changed; try again.</Problem> : null}
 

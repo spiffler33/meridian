@@ -273,7 +273,8 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
       if (context.endedAtMs !== undefined) return false;
       if (nowMs < context.startMs || (context.endMs !== undefined && nowMs >= context.endMs)) return false;
       const fades = context.endDay === undefined && context.strength === 'soft';
-      const quietFor = daysBetween(dayKey(context.affirmedAtMs, timeZone), today());
+      // Counted from when it began, if it was written down before then.
+      const quietFor = daysBetween(dayKey(Math.max(context.affirmedAtMs, context.startMs), timeZone), today());
       if (fades && quietFor >= profile.preferences.openContextFadeDays) return false;
       return inWindow(context.window);
     });

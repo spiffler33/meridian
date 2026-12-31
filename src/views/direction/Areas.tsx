@@ -14,7 +14,7 @@ import type { Area, Goal } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import { GoalEditor } from './GoalEditor';
 import { Keeping } from './Keeping';
-import { Dot, Editor, Field, Problem, Remove, Section } from './parts';
+import { Dot, Editor, Field, Outcome, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
 import { KIND_WORDS, areaLabel, countWords, sentence, windowWords } from './words';
 
@@ -145,11 +145,9 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
         ))}
       </div>
       {failed ? <Problem>That did not go through. Nothing was recorded; try again.</Problem> : null}
-      {said ? (
-        <div className="lkd-said">
-          <span className="lk-small" role="status">
-            Noted: {said.label.toLowerCase()}.
-          </span>
+      <div className="lkd-said">
+        <Outcome>{said ? `Noted: ${said.label.toLowerCase()}.` : null}</Outcome>
+        {said ? (
           <button
             type="button"
             className="lk-link"
@@ -163,8 +161,8 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
           >
             Undo
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {note === null ? (
         <button type="button" className="lk-link lkd-add" onClick={() => setNote('')}>
           With a note
