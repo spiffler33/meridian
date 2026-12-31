@@ -8,7 +8,7 @@
  */
 
 import { dueLabel, fitOf, isDue, isPast, needMs, timeWords } from './commitments';
-import { contextRef, openContextLastDay, throughDay } from './contexts';
+import { contextRef, nameOf, openContextLastDay, throughDay } from './contexts';
 import { goalRef } from './goals';
 import { calendarNote, roomMs } from './horizon';
 import { morningCoverage } from './lights';
@@ -41,7 +41,7 @@ function influenceOf(context: Context): Explanation['influences'][number] {
   const through = throughDay(context);
   return {
     contextId: context.id,
-    label: context.label.trim(),
+    label: nameOf(context),
     ...(through === null ? {} : { through: dayLabel(through) }),
     source: context.provenance.source,
   };
@@ -81,7 +81,7 @@ function intentionGround(moment: Moment, direction: Direction): Ground {
   if (context !== undefined) return { reason: contextReason(moment, context), confidence: 'broad', restsOnCalendar: false };
 
   const goal = moment.profile.goals.find(item => goalRef(item.id) === ref);
-  if (goal !== undefined) return { reason: goalReason(moment, goal), confidence: 'broad', restsOnCalendar: true };
+  if (goal !== undefined) return { reason: goalReason(moment, goal, direction.reasonRefs), confidence: 'broad', restsOnCalendar: true };
 
   const anchor = moment.horizon.later.find(item => item.ref === ref);
   if (anchor !== undefined) {
@@ -173,9 +173,17 @@ function contextReason(moment: Moment, context: Context): string {
   return last === null ? `${asked}, until you end it.` : `${asked}, with no end date; it fades after ${dayLabel(last)}.`;
 }
 
-function goalReason(moment: Moment, goal: Goal): string {
+/** Whose words these are, and what else they said that points at them now. */
+function goalReason(moment: Moment, goal: Goal, refs: readonly string[]): string {
+  const area = labelOf(moment.preferences, goal.area);
+  if (moment.reports.some(report => refs.includes(report.ref))) return `You asked for attention to ${area}, and named this for it.`;
+  const leaning = moment.contexts.find(active => refs.includes(active.ref));
+  if (leaning !== undefined) return `${nameOf(leaning.context)} leans toward ${area}, and you named this for it.`;
+
+  const { window } = goal;
+  if (window !== undefined) return `You named this for ${area}, from ${minuteLabel(window.startMin)} to ${minuteLabel(window.endMin)}.`;
   const room = roomClause(moment);
-  return `You named this for ${labelOf(moment.preferences, goal.area)}${room === undefined ? '' : `, and ${room}`}.`;
+  return `You named this for ${area}${room === undefined ? '' : `, and ${room}`}.`;
 }
 
 function morningGround(moment: Moment): Ground {

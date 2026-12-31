@@ -188,7 +188,7 @@ describe('a heading', () => {
   });
 
   it('from a goal on an empty day leaves the calendar to its own note', () => {
-    const goals = [goal('Read something', 'self')];
+    const goals = [goal('Read something', 'self', { cadence: { count: 5, per: 'week' } })];
     expect(at({ profile: profile({ goals }), calendar: calendar() })).toMatchObject({
       reason: 'You named this for Self.',
       calendarNote: 'nothing on the calendar today',

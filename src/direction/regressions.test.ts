@@ -334,6 +334,35 @@ describe('Context', () => {
     expect(at('2027-01-05 20:30').sky).toBe('Evening study');
   });
 
+  it('holds a weekday morning against the work lens, and takes it back after a real commitment', () => {
+    // Monday 4 January, 09:00: inside the lens's window on one of its days, and nothing covered.
+    const both = context('Winter break', '2026-12-31', '2027-01-04', { heading: 'Time together', areas: ['family', 'self'] });
+    const due = commitment('Budget note', { areas: ['work'], dueMs: sgt('2027-01-04 12:00'), estimateMin: 15 });
+    const seen = (now: string, extra: Partial<ProjectionInput> = {}, contexts: Context[] = [both]) => at(now, contexts, extra);
+
+    // Without the break this is exactly when the lens speaks.
+    expect(seen('2027-01-04 09:00', {}, []).sky).toBe('Work | Replies · Team direction · One piece of work');
+    for (const time of ['08:00', '09:00', '13:59', '14:00']) {
+      expect(seen(`2027-01-04 ${time}`).view.headline).toBe('Time together');
+    }
+    expect(seen('2027-01-04 09:00').projection.influences).toEqual(['winter-break']);
+
+    expect(seen('2027-01-04 09:00', { commitments: [due] }).sky).toBe('Budget note | 15 min · Due by 12:00');
+    const { item, command } = completed(due, '2027-01-04 09:20');
+    const after = seen('2027-01-04 09:20', { commitments: [item], lastCommand: command });
+    expect(after.sky).toBe('Time together | Budget note done · Winter break');
+    expect(after.view.action).toEqual({ kind: 'undo', ariaLabel: 'Undo Budget note' });
+    // Still the heading once undo is gone, for the rest of that morning, and with nothing asked of work.
+    expect(seen('2027-01-04 11:00', { commitments: [item] }).sky).toBe('Time together | Winter break');
+    expect(after.states.work).toBe('some');
+
+    // And it is this one's scope, not its name: the lens returns the first morning it no longer covers.
+    expect(seen('2027-01-05 09:00').sky).toBe('Work | Replies · Team direction · One piece of work');
+    const untilTen = { ...both, window: { startMin: 0, endMin: 10 * 60 } };
+    expect(seen('2027-01-04 09:59', {}, [untilTen]).view.headline).toBe('Time together');
+    expect(seen('2027-01-04 10:00', {}, [untilTen]).view.headline).toBe('Work');
+  });
+
   it('says once, beneath the heading, what protected time is holding back', () => {
     const list = commitment('Seed list', { areas: ['build'], dueDay: '2027-01-02' });
     expect(at('2027-01-02 09:00', undefined, { commitments: [list] }).sky).toBe('Time together | Due today · Seed list');
@@ -596,7 +625,7 @@ describe('Evidence', () => {
 describe('Consent', () => {
   const NOW = '2027-01-12 19:00';
   const goals = [
-    goal('Unhurried walk', 'health'),
+    goal('Unhurried walk', 'health', { cadence: { count: 1, per: 'week' } }),
     goal('Two deep sessions', 'work', { cadence: { count: 2, per: 'week' } }),
     goal('Dinner together', 'family', { cadence: { count: 3, per: 'week' } }),
   ];
@@ -650,6 +679,50 @@ describe('Consent', () => {
     }
   });
 
+  it('counts nothing toward a limit or a goal that is only a sentence, however full the area', () => {
+    const only = {
+      limit: goal('No calls after nine', 'work', { kind: 'limit', limit: { max: 1, per: 'week' } }),
+      odd: goal('No calls after nine', 'work', { kind: 'limit', cadence: { count: 1, per: 'week' } }),
+      wish: goal('Work that leaves the evening alone', 'work'),
+      commitment: goal('Work that leaves the evening alone', 'work', { kind: 'commitment', counts: { activities: ['call'] } }),
+    };
+    const week = Array.from({ length: 7 }, (_, index) =>
+      fact(`w${index}`, `2027-01-${String(index + 6).padStart(2, '0')} 09:00`, ['work'], { kind: 'confirmed', tags: { activity: 'call' } })
+    );
+    for (const sentence of Object.values(only)) {
+      const now = (evidence: Evidence[]) => input(NOW, { profile: profile({ goals: [sentence] }), evidence, calendar: calendar() });
+      // Neither "enough" from a full area nor anything at all from an empty one, and the sky does not notice either way.
+      expect(see(now(week)).states.work).toBe('some');
+      expect(see(now([])).states).toEqual(QUIET);
+      expect(see(now(week)).sky).toBe('Open');
+      expect(see(now([])).sky).toBe('Open');
+      expect(lightDetail(now(week), 'work').direction?.text).toBe(sentence.text);
+      expect(lightDetail(now(week), 'work').account).toBe('Noted on 7 days this week.');
+    }
+  });
+
+  it('lets a bare sentence speak only when something else they said points at it', () => {
+    const sentence = goal('Dinner together', 'family');
+    const said = (overrides: Partial<ProjectionInput>, list = [sentence]) => {
+      const now = input(NOW, { calendar: calendar(), ...overrides, profile: profile({ goals: list, ...overrides.profile }) });
+      const projection = project(now);
+      return `${projection.direction.title}: ${explain(now, projection).reason}`;
+    };
+    expect(said({})).toBe('Open: Nothing is due.');
+
+    const hours = goal('Dinner together', 'family', { window: { startMin: 18 * 60, endMin: 21 * 60 } });
+    expect(said({}, [hours])).toBe('Dinner together: You named this for Family, from 18:00 to 21:00.');
+    expect(said({}, [{ ...hours, window: { startMin: 600, endMin: 660 } }])).toBe('Open: Nothing is due.');
+
+    const asked = report('a', '2027-01-10 10:00', ['family'], { stance: 'attention' });
+    expect(said({ evidence: [asked] })).toBe('Dinner together: You asked for attention to Family, and named this for it.');
+
+    const lean = context('Guest week', '2027-01-10', '2027-01-16', { effect: 'emphasise', areas: ['family'] });
+    expect(said({ profile: profile({ goals: [sentence], contexts: [lean] }) })).toBe(
+      'Dinner together: Guest week leans toward Family, and you named this for it.'
+    );
+  });
+
   it('never lets the count of an area decide what is suggested', () => {
     // Health is full of notes and Family has none. The order is the owner's, not the tally's.
     const busy = Array.from({ length: 6 }, (_, index) => fact(`h${index}`, `2027-01-0${index + 6} 09:00`, ['self']));
@@ -664,7 +737,7 @@ describe('Consent', () => {
   });
 
   it('stays quiet when the day has already made room for it, or has no room to speak of', () => {
-    const walk = [goal('Unhurried walk', 'health')];
+    const walk = [goal('Unhurried walk', 'health', { cadence: { count: 1, per: 'week' } })];
     const seen = (events: CalendarInput['events']) =>
       see(input(NOW, { profile: profile({ goals: walk }), calendar: calendar(events) })).sky;
     const swim = event('Swim', '2027-01-12 21:00', '2027-01-12 22:00', ['health']);
@@ -687,8 +760,9 @@ describe('Consent', () => {
 
   it('chooses between two goals by what the owner said, in a fixed order', () => {
     // Affirmed last, so it would come first if nothing else spoke.
-    const recent = goal('Read something', 'self', { provenance: { source: 'direction', atMs: sgt('2027-01-11 09:00') } });
-    const older = (overrides: Partial<typeof recent> = {}) => goal('Dinner together', 'family', overrides);
+    const cadence = { count: 1, per: 'week' as const };
+    const recent = goal('Read something', 'self', { cadence, provenance: { source: 'direction', atMs: sgt('2027-01-11 09:00') } });
+    const older = (overrides: Partial<typeof recent> = {}) => goal('Dinner together', 'family', { cadence, ...overrides });
     const lean = context('Field season', '2027-01-01', '2027-01-31', { effect: 'emphasise', areas: ['family'] });
     const asked = report('a', '2027-01-10 10:00', ['family'], { stance: 'attention' });
     const sky = (list: typeof goals, contexts: Context[] = [], evidence: Evidence[] = []) =>
@@ -852,7 +926,7 @@ describe('Undo', () => {
   });
 
   it('leaves the room it made as room', () => {
-    const goals = [goal('Unhurried walk', 'health')];
+    const goals = [goal('Unhurried walk', 'health', { cadence: { count: 1, per: 'week' } })];
     const seen = (lastCommand: ProjectionInput['lastCommand']) =>
       see(input('2027-01-12 14:15', { profile: profile({ goals }), commitments: [done], lastCommand, calendar: calendar() })).sky;
     expect(seen(null)).toBe('Unhurried walk');
@@ -884,7 +958,10 @@ describe('A record that cannot be read', () => {
     expect(states).toEqual(QUIET);
     expect(projection.influences).toEqual(['no-word-when', '']);
     expect(Number.isFinite(projection.reevaluateAtMs)).toBe(true);
-    expect(explain(now, projection).refs).toEqual([{ ref: 'goal:read-something', label: 'Read something', day: '2027-01-12', kind: 'goal' }]);
+    expect(explain(now, projection).refs).toEqual([
+      { ref: 'goal:read-something', label: 'Read something', day: '2027-01-12', kind: 'goal' },
+      { ref: 'context:', label: 'Untitled', day: '2027-01-10', kind: 'context' },
+    ]);
     for (const area of AREAS) expect(lightDetail(now, area).week).toHaveLength(7);
   });
 });

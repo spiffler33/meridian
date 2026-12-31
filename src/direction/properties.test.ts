@@ -220,6 +220,20 @@ describe('any moment', () => {
     expect(seen).toBeGreaterThan(20);
   });
 
+  it('takes nothing from a limit or a bare sentence: no light moves when they are taken away', () => {
+    let limits = 0;
+    for (const [index, moment] of moments.entries()) {
+      const { goals } = moment.profile;
+      const counted = goals.filter(item => item.kind !== 'limit' && item.cadence !== undefined);
+      limits += goals.length - counted.length;
+      const without = project({ ...moment, profile: { ...moment.profile, goals: counted } });
+      expect(without.lights).toEqual(answers[index].projection.lights);
+      const [ref] = answers[index].projection.direction.reasonRefs;
+      expect(goals.find(item => `goal:${item.id}` === ref)?.kind).not.toBe('limit');
+    }
+    expect(limits).toBeGreaterThan(100);
+  });
+
   it('traces every direction to records it was given, and offers to finish only what is open', () => {
     const kinds = new Set<string>();
     for (const [index, moment] of moments.entries()) {

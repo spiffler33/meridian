@@ -3,7 +3,7 @@
  * how it is known. Every one is a route back to the record it came from.
  */
 
-import { contextRef } from './contexts';
+import { contextRef, nameOf } from './contexts';
 import { goalRef } from './goals';
 import type { DatedFact, DatedReport, Moment } from './moment';
 import { titleOf } from './text';
@@ -71,7 +71,7 @@ function fromAnchor(moment: Moment, anchor: Anchor): ExplainedRef {
 }
 
 function fromContext(context: Context): ExplainedRef {
-  return { ref: contextRef(context.id), label: context.label.trim(), day: context.startDay, kind: 'context' };
+  return { ref: contextRef(context.id), label: nameOf(context), day: context.startDay, kind: 'context' };
 }
 
 function fromGoal(moment: Moment, goal: Goal): ExplainedRef {
