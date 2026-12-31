@@ -64,6 +64,7 @@ import {
 } from '../services/data';
 import type { TowerItemInput, PackInput, PackSessionInput, Profile } from '../services/data';
 import { requestPersistence } from '../lib/db';
+import { subscribeSession } from '../lib/entities';
 import { installSyncTriggers, scheduleFlush, syncDown } from '../lib/sync';
 
 /**
@@ -543,6 +544,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
     });
   }, [loadLocalData]);
+
+  /**
+   * Tower's list, kept true when something outside this provider changes it.
+   *
+   * Until Meridian 2027 every Tower write went through the methods below, each
+   * of which dispatches its own result. Now completes — and un-completes — an
+   * item from the lake, through the direction service, and a pull can land the
+   * same change from the other device. Either way the list held here would go
+   * on showing the item as it was until the next full reload.
+   *
+   * Only Tower is re-read: it is the one slice of this state that another
+   * surface writes. The session announces every fold, so a burst (a commit,
+   * then the fold after a pull) is coalesced into one read on the next task.
+   */
+  useEffect(() => {
+    let live = true;
+    let queued = false;
+    const reread = () => {
+      queued = false;
+      if (!live) return;
+      void getTowerItems().then(
+        items => {
+          if (live) dispatch({ type: 'SET_TOWER_ITEMS', payload: items });
+        },
+        () => undefined
+      );
+    };
+    const unsubscribe = subscribeSession(() => {
+      if (queued) return;
+      queued = true;
+      window.setTimeout(reread, 0);
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, []);
 
   // Any change to rendered state or to the profile may have queued events —
   // including writes made outside this provider. The debounce inside
