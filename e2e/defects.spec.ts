@@ -6,16 +6,15 @@
  * "Expected to fail, but passed". That red is good news: delete the
  * `test.fail()` line and the test becomes the regression check.
  *
- * The numbers are the entries in docs/meridian-2027/review/qa/README.md, where
- * severity and origin are recorded. A gap in them is a finding that has been
+ * The numbers are the entries in docs/meridian-2027/review/QA.md, where the
+ * open ones are listed. A gap in them is a finding that has been
  * fixed, that lives beside the feature it is about, or that cannot be
  * reproduced on every run.
  */
 
-import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
-import { appReady, launch, readStore, seed } from './support/seed'
+import { launch, readStore, seed } from './support/seed'
 import { expect, test } from './support/test'
 
 const AFTERNOON = sgt('2027-01-12', '14:15')
@@ -51,23 +50,4 @@ test('Q6: two open tabs back an edit up once', async ({ context, page, wire }) =
   // Nothing is lost and the fold drops the repeat, so the owner sees one item.
   // The journal is never compacted, so the second line is there for good.
   expect(wire.github.repeatedEventIds()).toEqual([])
-})
-
-test('Q8: typing in a drop-down chooses an option and does not change view', async ({ page }) => {
-  test.fail(true, 'the shortcut handler exempts inputs and text areas, not selects')
-  await launch(page, '/#view=settings')
-  await page.getByText('Smoke-free').hover()
-  await page.getByRole('button', { name: 'edit' }).first().click({ force: true })
-  await page.getByRole('combobox').first().focus()
-  await page.keyboard.press('w')
-  await expect(page.getByRole('heading', { name: 'settings' })).toBeVisible({ timeout: 2_000 })
-})
-
-test('Q10: a licence can be read at its address once the app is installed', async ({ page, origin }) => {
-  test.fail(true, 'the worker answers every navigation it does not know with the app')
-  await page.goto(`${origin.url}/`)
-  await appReady(page)
-  await workerInControl(page)
-  await page.goto(`${origin.url}/licenses/DMSans-OFL.txt`)
-  await expect(page.getByText('SIL OPEN FONT LICENSE').first()).toBeVisible({ timeout: 2_000 })
 })

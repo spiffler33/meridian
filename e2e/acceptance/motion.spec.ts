@@ -215,9 +215,11 @@ test('Escape part way up turns it round from where it is', async ({ page, wire }
   const tops = timing.frames.map(frame => frame.top)
   const highest = Math.min(...tops)
   expect(highest).toBeLessThan(height * 0.95)
-  const steps = tops.slice(1).map((top, at) => Math.abs(top - tops[at]))
-  const travelled = Math.max(...tops) - highest
-  expect(Math.max(...steps), 'no single frame covers the whole way').toBeLessThan(Math.max(travelled * 0.8, 40))
+  // However few frames this machine draws: it was never up, and once it had
+  // turned it only went down.
+  expect(highest, 'it had not arrived').toBeGreaterThan(height * 0.523 + 20)
+  const after = tops.slice(tops.indexOf(highest))
+  expect(after.every((top, at) => at === 0 || top >= after[at - 1] - 0.5), 'and did not turn again').toBe(true)
 })
 
 test('a pointer that is taken away puts things back', async ({ page, wire }) => {

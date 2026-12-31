@@ -2,7 +2,7 @@
  * Defects that were found from outside, fixed, and have to stay fixed.
  *
  * Each was reproduced here first and watched to fail. The numbers are the
- * entries in docs/meridian-2027/review/qa/README.md.
+ * entries in docs/meridian-2027/review/QA.md.
  */
 
 import type { Page } from '@playwright/test'
@@ -228,4 +228,21 @@ test('Q17: Forward does not open the microphone', async ({ page, wire }) => {
   await expect(sheet).toBeVisible()
   await page.waitForTimeout(400)
   expect(await page.evaluate(() => (window as unknown as { e2eAsked: number }).e2eAsked)).toBe(1)
+})
+
+test('Q8: typing in a drop-down chooses an option and does not change view', async ({ page }) => {
+  await launch(page, '/#view=settings')
+  await page.getByText('Smoke-free').hover()
+  await page.getByRole('button', { name: 'edit' }).first().click({ force: true })
+  await page.getByRole('combobox').first().focus()
+  await page.keyboard.press('w')
+  await expect(page.getByRole('heading', { name: 'settings' })).toBeVisible({ timeout: 2_000 })
+})
+
+test('Q10: a licence can be read at its address once the app is installed', async ({ page, origin }) => {
+  await page.goto(`${origin.url}/`)
+  await appReady(page)
+  await workerInControl(page)
+  await page.goto(`${origin.url}/licenses/DMSans-OFL.txt`)
+  await expect(page.getByText('SIL OPEN FONT LICENSE').first()).toBeVisible({ timeout: 2_000 })
 })
