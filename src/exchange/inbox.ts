@@ -95,7 +95,7 @@ export type InboxItem = {
 
 const ACCEPT_OR_NOT: InboxChoice[] = [
   { id: 'accept', label: 'Accept' },
-  { id: 'dismiss', label: 'Not now' },
+  { id: 'dismiss', label: 'Set aside' },
 ];
 
 type Judgement = Pick<InboxItem, 'verdict' | 'reason' | 'choices'>;

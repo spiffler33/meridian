@@ -65,7 +65,7 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
 
   return (
     <SheetBoundaryContext.Provider value={sheets}>
-      <div className="lkd-page">
+      <div className="lkd-page lkd-kit">
         <main className="lk lkd" aria-label="Direction">
           <header className="lkd-bar">
             <button

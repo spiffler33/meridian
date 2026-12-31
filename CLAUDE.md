@@ -98,18 +98,22 @@ A **fine-grained PAT**: single repo `meridian-data`, **Contents: read and write*
 
 ## Local layer
 
-IndexedDB `meridian` v1, four stores:
+IndexedDB `meridian` v4, six stores (v2 added `contentCache`, v3 namespaced its keys by repo, v4 added `pendingAudio`; every upgrade only adds):
 
 | store | holds |
 |---|---|
 | `state` | folded state under key `current` — a read shortcut, not the record |
 | `journalCache` | fetched journal files by path (`text`, `sha`, `fetchedAt`) |
 | `outbox` | unpushed events, keyed by `id`, indexed `bySeq` |
-| `meta` | deviceId · seq · token · claudeApiKey · lastBackupAt · lastBackupError(+Kind) · lastStateError · theme · skippedContextPrompt · persistGranted |
+| `meta` | deviceId · seq · token · claudeApiKey · newslettersToken · lastBackupAt · lastBackupError(+Kind) · lastStateError · theme · skippedContextPrompt · codedAtRev · `gitread:<repo>:*` · `direction:profile` · `direction:lastCommand` · `direction:lastImport` · `pulse:*` |
+| `contentCache` | files of the read-only mirrors (newsletters, calendar), keyed `<repo>:<path>` |
+| `pendingAudio` | a capture that is not a pulse yet: its record under `['capture', id]`, its sound in pieces under `['audio', id, n]`. Never journalled, pushed or precached |
 
 `nextSeq()` commits the incremented counter in one strict transaction before returning it — two events sharing a seq corrupt the fold order. `getDeviceId()` reads and creates in one transaction for the same reason.
 
 First paint reads IndexedDB and never awaits the network. `navigator.storage.persist()` runs at startup; its answer shows in Settings.
+
+**Every durable write goes through a `queued()` queue** (`src/lib/async.ts`): the journal commit, the device-tier profile, the pulse write, pending audio. `queuedWork()` counts turns waiting or running across all of them, and `whenQueuesIdle()` resolves when that is zero. A new write path that bypasses the queues is invisible to the reload guard below.
 
 ## Known limitations — deliberately unfixed
 
@@ -137,6 +141,14 @@ First paint reads IndexedDB and never awaits the network. `navigator.storage.per
 **The artwork is locked.** `src/assets/lakeside/lake.webp` and the three WOFF files are pinned by `docs/meridian-2027/ASSETS.sha256`. Import them from those paths; never re-encode, optimise, recolour, crop or replace; never edit the manifest to make a check pass. `npm run assets:check` (after a build) proves the emitted bytes are the locked ones, referenced and precached.
 
 **Scoped exceptions to DESIGN_PRINCIPLES.md**, for Lakeside surfaces only (`.lk`): the painting, DM Sans + Fraunces, soft elevation on paper, round-ended controls, the specified continuous gesture, and 39 vendored Lucide glyphs (`src/components/lake/icons.tsx`, ISC — still no icon *dependency*). Restraint, honest numbers and the quiet voice are not excepted. On this palette **red is the Self light and never means failure**; `error` is rust.
+
+**The reload waits for quiet.** A new service worker means the page reloads onto its build, and a reload destroys whatever is not yet durable. `src/lib/quietReload.ts`: a calm second since the last key, tap, blur, layer change or visibility change; `queuedWork() === 0`; nothing in hand on the page (a focused field, any text field holding words, any DISABLED text field — a box that disables itself while it saves — a `pulse` or `sheet:*` layer, any `role="dialog"`); and after waiting for writes, a fresh calm second with all of it asked again. Hidden is not an exception. Review found a sentence lost exactly there: Tower's box disabled itself to save, lost focus, and the page reloaded on that `focusout` before the commit reached the outbox. Never "simplify" this back to "no field is focused".
+
+**A commitment is recorded, never inferred.** Tower's `when?` (`src/views/tower/`) is the one place the owner gives an item a due time, minutes and areas; it writes the item's `areaLink` and nothing else. Tower's `expects_by` is a day somebody hoped for: it reaches the projection as `dueDay` only while that day is today or ahead, and becomes nothing once it has gone by — otherwise ten days away would come back as a list of things that "were due". A due time on the link is untouched however old it is.
+
+**Undo outlives the next priority.** `view.action` is the check beside the headline; `view.earlierUndo` (with `commands.undo`) is the last completion while the check belongs to something newer. Choosing between two things unpins the other first and then pins the chosen one, so a lost second write leaves the question standing rather than answered the wrong way round.
+
+**The assistant exchange is manual.** `src/exchange/` is the contract; `src/services/exchangeBridge.ts` is the whole translation to the Direction screen. The owner pastes in and shares or copies out. Nothing inbound applies itself; acceptance is checked twice and is all-or-nothing before any write. `CloudflareAdapter` and `worker/` are a disabled proof: nothing in the app imports them (a test holds that), nothing is deployed, and no assistant has ever been spoken to.
 
 **The coder is untouched.** `CODER_REV`, the model, the prompt, `SWEEP_MIN_INTERVAL_MS` and the backfill are exactly as before. Capture offers structured chips derived from *state*; it never derives an action from a note's words.
 

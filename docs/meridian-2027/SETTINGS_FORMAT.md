@@ -78,7 +78,7 @@ suggestions stop there. Up to 12 `parts`, with distinct ids. None of them is a c
 
 | Field | Required | Value |
 |---|---|---|
-| `id` | yes | Yours to choose, up to 120 characters. Keep it stable. |
+| `id` | yes | Yours to choose, up to 200 characters. Keep it stable. |
 | `area` | yes | One of the five. |
 | `kind` | yes | `commitment` (protected), `wish` (optional) or `limit` (a ceiling, never shown as a target). |
 | `text` | yes | Plain language, up to 500 characters. Shown, never parsed. |
@@ -86,7 +86,7 @@ suggestions stop there. Up to 12 `parts`, with distinct ids. None of them is a c
 | `limit` | | `{ "max": 2, "per": "week" }`, at most. Only on a `limit`. |
 | `window` | | As above. |
 | `counts` | | Which evidence counts: exact `activities`, `habits` or `domains`. None means anything in the area. |
-| `intentionYear` | | The year this is the area's yearly intention for. |
+| `intentionYear` | | The year this is the area's yearly intention for, 1900–2200. |
 | `active` | | `false` pauses it. |
 
 ### `contexts[]`
@@ -123,6 +123,7 @@ the owner ended.
 
 `exportSettings()` returns the current profile in this format, both tiers together. It is built field by
 field from the tables above, so it cannot carry a token, an API key, a note or a calendar entry. Defaults
-are left out, and so are contexts that have been ended.
+are left out, and so are contexts that are over. Whatever the app lets the owner save, an export can hold and
+an import can read back: the limits are one list, in `src/lib/directionRows.ts`.
 
 It *does* hold whatever private wording the owner put in. Treat the file accordingly.

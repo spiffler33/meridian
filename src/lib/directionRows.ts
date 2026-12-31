@@ -175,11 +175,25 @@ export type { Fields };
 const MINUTES_PER_DAY = 1440;
 const DAYS_PER_WEEK = 7;
 
-/** The longest a soft context may be asked to linger. A year is already "never fades". */
-const MAX_FADE_DAYS = 366;
+/*
+ * What the services accept, what a settings file may hold, and what an export
+ * therefore writes. One list, because they are one promise: anything the owner
+ * can save here can be exported and read back.
+ */
 
+/** The longest a soft context may be asked to linger. A year is already "never fades". */
+export const MAX_FADE_DAYS = 366;
 /** No cadence or limit a person means is larger than this per day or week. */
-const MAX_RATE = 1000;
+export const MAX_RATE = 1000;
+export const MIN_YEAR = 1900;
+export const MAX_YEAR = 2200;
+/** An area's name, a context's label or heading, a part of a morning. */
+export const MAX_NAME = 60;
+/** A goal, in the owner's words. */
+export const MAX_WORDS = 500;
+/** Room for `exchange:<origin>:<originId>` at its longest, which is the id an accepted constraint is kept under. */
+export const MAX_RECORD_ID = 200;
+export const MAX_MORNING_PARTS = 12;
 
 function isWhole(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
@@ -236,6 +250,12 @@ function text(fields: Fields, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** Text that says something. A blank name is no name: nobody could see it, or tell it from its neighbour. */
+function words(fields: Fields, key: string): string | null {
+  const value = text(fields, key);
+  return value === null || value.trim().length === 0 ? null : value;
+}
+
 /** An ISO instant that parses, or null. */
 function instant(fields: Fields, key: string): string | null {
   const value = fields[key];
@@ -282,9 +302,9 @@ function workMorningOf(value: unknown): DirectionPrefsRow['workMorning'] {
   const parts: { id: string; label: string }[] = [];
   for (const part of Array.isArray(value.parts) ? value.parts : []) {
     if (!isFields(part)) continue;
-    const { id, label } = part;
-    if (typeof id !== 'string' || id.length === 0 || typeof label !== 'string') continue;
-    if (parts.some((known) => known.id === id)) continue;
+    const id = words(part, 'id');
+    const label = words(part, 'label');
+    if (id === null || label === null || parts.some((known) => known.id === id)) continue;
     parts.push({ id, label });
   }
   return { enabled: value.enabled === true, window, parts };
@@ -381,22 +401,26 @@ export function toDirectionPrefsRow(id: string, record: Fields): DirectionPrefsR
  * was lost and read as a wish would be shown as something to do more of, which
  * is the one mistake a limit must never make. It is also what an edit landing
  * after a delete leaves behind — a record holding one field and no goal.
+ *
+ * A limit carries no cadence and nothing else carries a limit, whatever the
+ * record holds. Each field is merged on its own, so one device turning a wish
+ * into a limit while another edits its target leaves both behind.
  */
 export function toGoalRow(id: string, record: Fields): GoalRow | null {
   const area = record.area;
   const kind = oneOf(record.kind, GOAL_KINDS);
-  const words = text(record, 'text');
-  if (!isArea(area) || kind === undefined || words === null) return null;
+  const said = words(record, 'text');
+  if (!isArea(area) || kind === undefined || said === null) return null;
   return {
     id,
     area,
     kind,
-    text: words,
-    cadence: toCadence(record.cadence),
-    limit: toLimit(record.limit),
+    text: said,
+    cadence: kind === 'limit' ? null : toCadence(record.cadence),
+    limit: kind === 'limit' ? toLimit(record.limit) : null,
     window: toDayWindow(record.window),
     counts: toCounts(record.counts),
-    intentionYear: isWhole(record.intentionYear, 1, 9999) ? record.intentionYear : null,
+    intentionYear: isWhole(record.intentionYear, MIN_YEAR, MAX_YEAR) ? record.intentionYear : null,
     active: record.active !== false,
     source: oneOf(record.source, SOURCES) ?? 'direction',
     sourceRef: text(record, 'sourceRef'),
@@ -416,7 +440,7 @@ export function toGoalRow(id: string, record: Fields): GoalRow | null {
  * fixed commitment that can conflict with a real one.
  */
 export function toContextRow(id: string, record: Fields): ContextRow | null {
-  const label = text(record, 'label');
+  const label = words(record, 'label');
   const startAt = instant(record, 'startAt');
   const effect = oneOf(record.effect, EFFECTS);
   if (label === null || startAt === null || effect === undefined) return null;
@@ -427,7 +451,7 @@ export function toContextRow(id: string, record: Fields): ContextRow | null {
   return {
     id,
     label,
-    heading: text(record, 'heading'),
+    heading: words(record, 'heading'),
     startAt,
     endAt,
     zone,

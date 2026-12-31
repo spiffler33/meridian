@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/sync', () => ({ scheduleFlush: vi.fn() }));
 
+import { project } from '../direction';
 import type { AreaMappings, Evidence } from '../direction/types';
 import { parseCalendar } from '../lib/calendar';
 import type { CalendarEvent, CalendarMirror } from '../lib/calendar';
@@ -364,6 +365,19 @@ describe('food', () => {
     expect(kcalOn(evidence, '2027-01-11')).toBe(ledger.kcal);
   });
 
+  it('does not count a supper that has not been eaten yet', async () => {
+    prefs({ mapActivities: HEALTH_FOOD });
+    pulse('p-tonight', 'note', '2027-01-12T11:00:00.000Z', {
+      activity: 'eating',
+      at: '2027-01-12T05:00:00.000Z',
+      nutrition: { kcal: 700, kcalSource: 'estimated' },
+    });
+    await pull();
+    const [fact] = (await build()).evidence;
+    expect(fact).toMatchObject({ ref: 'pulse:p-tonight', kind: 'planned' });
+    expect(fact).not.toHaveProperty('measure');
+  });
+
   it('is Health\'s business only where the owner mapped it to Health', async () => {
     prefs({ mapDomains: { kin: ['family'] } });
     pulse('p-dinner', 'event', '2027-01-11T11:00:00.000Z', {
@@ -598,6 +612,51 @@ describe('reports', () => {
   });
 });
 
+describe('a day somebody hoped for', () => {
+  const at = { last_touched: '2027-01-01T00:00:00.000Z', created_at: '2027-01-01T00:00:00.000Z' };
+
+  it('is carried while it is today or ahead, and is nothing once it has gone by', async () => {
+    // NOW is Tuesday 12 January in Singapore.
+    line(ENTITY.towerItem, 't-ahead', { text: 'Collect the banner', status: 'active', expects_by: '2027-01-15', ...at });
+    line(ENTITY.towerItem, 't-today', { text: 'Ring the caterer', status: 'active', expects_by: '2027-01-12', ...at });
+    line(ENTITY.towerItem, 't-gone', { text: 'Hear back about the venue', status: 'active', expects_by: '2027-01-05', ...at });
+    // Linked to an area by the owner, and still not a commitment that was due.
+    line(ENTITY.areaLink, 'tower:t-gone', { areas: ['family'] });
+    await pull();
+
+    const { commitments } = await build();
+    const dueDays = new Map(commitments.map((item) => [item.ref, item.dueDay]));
+    expect(dueDays.get('tower:t-ahead')).toBe('2027-01-15');
+    expect(dueDays.get('tower:t-today')).toBe('2027-01-12');
+    expect(dueDays.get('tower:t-gone')).toBeUndefined();
+    // It is still an open item of the owner's; only the date has no say.
+    expect(commitments.find((item) => item.ref === 'tower:t-gone')).toMatchObject({ status: 'open', areas: ['family'] });
+  });
+
+  it('does not raise a light after ten days away', async () => {
+    line(ENTITY.towerItem, 't-gone', { text: 'Hear back about the venue', status: 'active', expects_by: '2027-01-02', ...at });
+    line(ENTITY.areaLink, 'tower:t-gone', { areas: ['family'] });
+    await pull();
+
+    const projection = project(await build());
+    expect(projection.lights.family.state).toBe('unknown');
+    expect(projection.direction.kind).not.toBe('commitment');
+  });
+
+  it('leaves a due time the owner recorded exactly as it was, however long ago', async () => {
+    line(ENTITY.towerItem, 't-owed', { text: 'Send the invoice', status: 'active', ...at });
+    line(ENTITY.areaLink, 'tower:t-owed', { areas: ['work'], dueAt: '2027-01-04T09:00:00.000Z', estimateMin: 15 });
+    await pull();
+
+    const input = await build();
+    expect(input.commitments.find((item) => item.ref === 'tower:t-owed')?.dueMs).toBe(Date.parse('2027-01-04T09:00:00.000Z'));
+    // That one is real, and one calm line says so.
+    const projection = project(input);
+    expect(projection.direction).toMatchObject({ kind: 'commitment', title: 'Send the invoice' });
+    expect(projection.lights.work.state).toBe('attention');
+  });
+});
+
 describe('the calendar', () => {
   const NO_MAPS: AreaMappings = { domains: {}, activities: {}, calendars: {}, habits: {} };
   const read = (snapshot: CalendarSnapshot, nowMs = NOW) =>
@@ -625,6 +684,8 @@ describe('the calendar', () => {
       allDay: [],
       coversFromDay: '2026-12-01',
       coversToDay: '2027-03-01',
+      // The mirror's own word for when it was written.
+      syncedAtMs: NOW,
     });
     expect(read(calendar([], { stale: true })).status).toBe('stale');
     // Its window ran out. "No events" is then no news about today at all.

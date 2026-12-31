@@ -13,8 +13,9 @@
  *   - **Words are carried, never read.** A label comes along so an explanation
  *     can show it. Areas come from the owner's own links, or from exact lookups
  *     of labels a machine already produced — never from what a note says.
- *   - **One occurrence, one fact.** A pulse yields at most one `Evidence`, and a
- *     pulse that claimed a calendar event says which one it is the same as.
+ *   - **One occurrence, one fact.** A pulse yields at most one fact about itself,
+ *     and one that claimed a calendar event says which it is the same as. What a
+ *     pulse says about a whole day's food is a second fact, about the day.
  *
  * The ledger's arithmetic is reused, not restated: when a span ends, what a day
  * of food came to, and which meals a correction swallowed are all asked of
@@ -424,7 +425,8 @@ export function pulseEvidence(
       case undefined:
         if (!linked && !isMeal) continue;
         observedAt = isMeal ? happenedAt(pulse) : Date.parse(pulse.at);
-        kind = 'reported';
+        // A supper placed later today is still ahead, however it was coded.
+        kind = observedAt > nowMs ? 'planned' : 'reported';
         break;
     }
     if (!covers(window, kind, observedAt)) continue;
@@ -514,10 +516,16 @@ export function towerEvidence(rows: readonly TowerItemRow[], links: Links, windo
  * Tower's items as commitments.
  *
  * A hard due time, minutes, a pin and areas come from the item's link and from
- * nowhere else. `expects_by` is a day somebody hoped for and becomes `dueDay`;
- * `effort` is a category and becomes nothing.
+ * nowhere else. `effort` is a category and becomes nothing.
+ *
+ * `expects_by` is a day somebody hoped for, often one the capture parser
+ * guessed. It becomes `dueDay` only while that day is today or still ahead.
+ * Once it has gone by it becomes nothing at all here: an item the owner never
+ * gave a due time must not come back after ten days away as something that
+ * "was due" and raise a light over it. That would be a backlog made out of
+ * hopes. It is still in Tower, under follow up, exactly as before.
  */
-export function towerCommitments(rows: readonly TowerItemRow[], links: Links): Commitment[] {
+export function towerCommitments(rows: readonly TowerItemRow[], links: Links, today: string): Commitment[] {
   return rows
     .map((row): Commitment => {
       const link = links.get(towerRef(row.id));
@@ -532,7 +540,7 @@ export function towerCommitments(rows: readonly TowerItemRow[], links: Links): C
       };
       if (link !== undefined && link.dueAt !== null) commitment.dueMs = Date.parse(link.dueAt);
       if (link !== undefined && link.estimateMin !== null) commitment.estimateMin = link.estimateMin;
-      if (isLocalDay(row.expects_by)) commitment.dueDay = row.expects_by;
+      if (isLocalDay(row.expects_by) && row.expects_by >= today) commitment.dueDay = row.expects_by;
       const doneAt = Date.parse(row.done_at ?? '');
       if (row.status === 'done' && Number.isFinite(doneAt)) commitment.doneAtMs = doneAt;
       return commitment;
@@ -645,6 +653,9 @@ export function calendarInput(
     (input.coversFromDay === undefined || input.coversFromDay <= today) &&
     (input.coversToDay === undefined || input.coversToDay >= today);
   if (calendar.stale || !covered) input.status = 'stale';
+  // How old the mirror says it is, so a stale one can say "last synced three
+  // hours ago" instead of only that it may be out of date.
+  if (Number.isFinite(mirror.generatedAt)) input.syncedAtMs = mirror.generatedAt;
 
   const near = mirror.events.filter((event) => {
     const days = daysTouched(event, timeZone);
@@ -840,7 +851,7 @@ export async function buildProjectionInput(args: {
       ...reportEvidence(readAreaReportRows(), window),
       ...exchangeEvidence(accepted, links, window),
     ].sort(byInstant),
-    commitments: [...exchangeCommitments(accepted, links), ...towerCommitments(tower, links)],
+    commitments: [...exchangeCommitments(accepted, links), ...towerCommitments(tower, links, window.today)],
     // A time the owner accepted is known whether or not the calendar can be
     // read, so it is here either way. It says nothing about the calendar: an
     // unavailable one stays unavailable.
