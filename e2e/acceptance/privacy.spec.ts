@@ -91,7 +91,7 @@ test.describe('with no token', () => {
     await health.getByRole('textbox', { name: 'Name', exact: true }).fill('Body')
     await health.getByRole('button', { name: 'Save' }).click()
     await expect(area('Body')).toBeVisible()
-    await health.getByRole('button', { name: 'Add to Health' }).click()
+    await health.getByRole('button', { name: 'Add to Body' }).click()
     await health.getByLabel('In your own words').fill('Swim when the lido is open')
     await health.getByRole('button', { name: 'Save' }).click()
     await expect(health.getByRole('paragraph').filter({ hasText: 'Swim when the lido is open' })).toBeVisible()

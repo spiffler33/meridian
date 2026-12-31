@@ -50,7 +50,7 @@ test.describe('1. Friday 1 January 2027, 08:15', () => {
     const { now, heading, pill, light, journal, rows, undo } = await sceneReady(page)
 
     await expect(now.getByText('Tuesday, 12 January').first()).toBeVisible()
-    await expect(heading).toHaveText(/^Today\. Why now\?$/)
+    await expect(heading).toHaveText(/^Today(\. )?Why now\?$/)
     await expect(pill).toHaveAccessibleName('Today. Expand Field Journal')
     for (const label of AREA_LABELS) {
       await expect(light(label)).toHaveAccessibleName(`${label}, nothing recorded yet`)

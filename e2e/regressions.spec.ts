@@ -10,9 +10,10 @@ import type { Page } from '@playwright/test'
 import { fresh, walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
+import { FakeDevice } from './support/journal'
 import { deployBehind } from './support/origin'
 import { sceneReady, settled } from './support/scene'
-import { appReady, jumpTo, launch, queuedEvents, seed, startClock } from './support/seed'
+import { appReady, jumpTo, launch, queuedEvents, seed, startClock, startWallClock } from './support/seed'
 import { expect, test } from './support/test'
 
 const AFTERNOON = sgt('2027-01-12', '14:15')
@@ -166,7 +167,7 @@ test.describe('Q13: a double tap', () => {
   }
 })
 
-test('Q16: on a phone held sideways a sheet is a phone wide, and so is its type', async ({ page, wire }) => {
+test('Q16: on a phone held sideways a sheet is a phone wide beside the painting, and so is its type', async ({ page, wire }) => {
   await page.setViewportSize({ width: 852, height: 393 })
   await seed(page, wire, walkthroughB())
   const { light, pulse, sheet } = await sceneReady(page)
@@ -193,4 +194,38 @@ test('Q18: a note given an area moves its light at once', async ({ page, wire })
   await expect(sheet.getByRole('button', { name: 'Undo Self' })).toBeVisible()
   await sheet.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(light('Self')).toHaveAccessibleName('Self, some evidence this week', { timeout: 3_000 })
+})
+
+test('Q4: something expected today is due today at seven in the morning', async ({ page, wire }) => {
+  const device = new FakeDevice().towerItem(sgt('2027-01-10', '09:00'), 'item-permit', {
+    text: 'Kite permit form',
+    expects_by: '2027-01-12',
+  })
+  await seed(page, wire, { name: 'due-today', at: sgt('2027-01-12', '07:00'), events: device.events }, '/#view=tower')
+  await expect(page.getByText('Kite permit form')).toBeVisible()
+  await expect(page.getByText(/today · added/)).toBeVisible({ timeout: 2_000 })
+})
+
+test('Q17: Forward does not open the microphone', async ({ page, wire }) => {
+  // Counted, not granted, so that both engines can be asked.
+  await page.addInitScript(() => {
+    const scope = window as unknown as Record<string, unknown> & { e2eAsked: number }
+    scope.e2eAsked = 0
+    const refuse = () => {
+      scope.e2eAsked += 1
+      return Promise.reject(new DOMException('no', 'NotAllowedError'))
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: refuse } })
+    scope.MediaRecorder ??= Object.assign(class {}, { isTypeSupported: () => true })
+  })
+  await seed(page, wire, walkthroughB(), '/', startWallClock)
+  const { pulse, sheet } = await sceneReady(page)
+  await pulse.click()
+  await expect(sheet).toBeVisible()
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await page.goForward()
+  await expect(sheet).toBeVisible()
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => (window as unknown as { e2eAsked: number }).e2eAsked)).toBe(1)
 })

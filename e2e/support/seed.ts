@@ -127,12 +127,25 @@ function writesFor(scenario: Scenario): StoreWrite[] {
   return writes
 }
 
+/**
+ * Which database a store is in. A capture that is not a note yet has one to
+ * itself, so that the previous build can still open the other.
+ */
+function databaseOf(store: string): string {
+  return store === 'pendingAudio' ? 'meridian-capture' : 'meridian'
+}
+
 /** Write rows into the app's own database, in stores the app has already created. */
 export async function writeStores(page: Page, writes: StoreWrite[]): Promise<void> {
   if (writes.length === 0) return
-  await page.evaluate(async rows => {
+  const names = new Set(writes.map(write => databaseOf(write.store)))
+  if (names.size > 1) {
+    for (const name of names) await writeStores(page, writes.filter(write => databaseOf(write.store) === name))
+    return
+  }
+  await page.evaluate(async ([rows, database]) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('meridian')
+      const request = indexedDB.open(database)
       // Firing at all means the app never made this database.
       request.onupgradeneeded = () => {
         request.transaction?.abort()
@@ -156,17 +169,28 @@ export async function writeStores(page: Page, writes: StoreWrite[]): Promise<voi
     } finally {
       db.close()
     }
-  }, writes)
+  }, [writes, [...names][0]] as const)
 }
 
 /** Every record of one store, for asking what is durable rather than what is on screen. */
 export async function readStore<T = unknown>(page: Page, store: string): Promise<{ key: string; value: T }[]> {
-  return page.evaluate(async name => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('meridian')
+  return page.evaluate(async ([name, database]) => {
+    // Never the one to create it: the app would then find it without its store.
+    const db = await new Promise<IDBDatabase | null>((resolve, reject) => {
+      let missing = false
+      const request = indexedDB.open(database)
+      request.onupgradeneeded = () => {
+        missing = true
+        request.transaction?.abort()
+      }
       request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
+      request.onerror = event => {
+        event.preventDefault()
+        if (missing) resolve(null)
+        else reject(request.error)
+      }
     })
+    if (db === null) return []
     try {
       return await new Promise<{ key: string; value: T }[]>((resolve, reject) => {
         const rows: { key: string; value: T }[] = []
@@ -185,7 +209,7 @@ export async function readStore<T = unknown>(page: Page, store: string): Promise
     } finally {
       db.close()
     }
-  }, store)
+  }, [store, databaseOf(store)] as const)
 }
 
 /**
@@ -196,9 +220,10 @@ export async function readStore<T = unknown>(page: Page, store: string): Promise
  */
 export async function holdStore(page: Page, store: string, forMs: number): Promise<void> {
   await page.evaluate(
-    ([name, lasts]) =>
+    ([name, lasts, database]) =>
       new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('meridian')
+        const request = indexedDB.open(database as string)
+        request.onupgradeneeded = () => request.transaction?.abort()
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
           const until = performance.now() + (lasts as number)
@@ -213,7 +238,7 @@ export async function holdStore(page: Page, store: string, forMs: number): Promi
           }
         }
       }),
-    [store, forMs] as const
+    [store, forMs, databaseOf(store)] as const
   )
 }
 
