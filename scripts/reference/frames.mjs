@@ -2,7 +2,7 @@
 /**
  * The way between the two positions, held still.
  *
- *   node scripts/reference/frames.mjs [--engine chromium] [--height 852] [--out dir]
+ *   node scripts/reference/frames.mjs [--engine chromium] [--height 852] [--out dir] [--publish dir]
  *
  * Sets the same `--travel` on the reference and on the scene and photographs
  * both, so that every point of the motion can be compared the way its ends
@@ -23,6 +23,7 @@ const option = (name, fallback) => {
 const engine = option('engine', 'chromium')
 const height = Number(option('height', '852'))
 const out = option('out', '/tmp/meridian-compare')
+const publish = option('publish', null)
 const POINTS = [0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9]
 mkdirSync(out, { recursive: true })
 
@@ -38,6 +39,7 @@ try {
 
   const cut = 852 - height
   const sheet = []
+  const above = []
   for (const p of POINTS) {
     await reference.evaluate((v) => document.querySelector('.m-face').style.setProperty('--travel', String(v)), p)
     await scene.evaluate((v) => document.querySelector('.now-frame').style.setProperty('--travel', String(v)), p)
@@ -61,8 +63,19 @@ try {
       `p=${String(p).padEnd(4)}  differing >1% ${ae('1%')}%  >4% ${ae('4%')}%   painting ends ${edges.paintingEnds.toFixed(1)}, paper starts ${edges.paperStarts.toFixed(1)}, own water shows for ${gap.toFixed(1)}px`
     )
     sheet.push(b)
+    above.push(a)
   }
   execFileSync('convert', [...sheet, '+append', '-resize', '1900x', path.join(out, `frames-${engine}-${height}.png`)])
+  if (publish) {
+    // The specimen above, the scene below, at the same points of the motion.
+    mkdirSync(publish, { recursive: true })
+    execFileSync('convert', [
+      '(', ...above.slice(2), '+append', ')',
+      '(', ...sheet.slice(2), '+append', ')',
+      '-append', '-resize', '1800x', '-quality', '86',
+      path.join(publish, `in-between-${engine}-393x${height}.jpg`),
+    ])
+  }
 } finally {
   await browser.close()
 }
