@@ -400,7 +400,7 @@ describe('changing one', () => {
     const { now } = await showDirection(SEEDS.break);
     expect(row('Evening study')).toHaveTextContent('Only on this device.');
 
-    await tap(within(row('Evening study')).getByRole('button', { name: 'Keep on all my devices' }));
+    await tap(within(row('Evening study')).getByRole('button', { name: 'Keep on all my devices: Evening study' }));
 
     expect((await now()).profile.contexts.find(context => context.id === 'c-study')?.scope).toBe('journal');
     expect(row('Evening study')).not.toHaveTextContent('Only on this device.');

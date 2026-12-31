@@ -155,7 +155,7 @@ export function GoalEditor({ area, goal, onDone }: GoalEditorProps) {
         )}
       </div>
 
-      {goal ? <Keeping kind="goal" id={goal.id} scope={goal.scope} always /> : null}
+      {goal ? <Keeping kind="goal" record={goal} name={goal.text} always /> : null}
     </Editor>
   );
 }

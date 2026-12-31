@@ -96,7 +96,7 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
         {context.window ? ` ${windowWords(context.window)}` : null}
       </p>
       {facts.length > 0 ? <p className="lk-small">{sentence(facts.join(' · '))}</p> : null}
-      <Keeping kind="context" id={context.id} scope={context.scope} />
+      <Keeping kind="context" record={context} name={context.label} />
 
       <div className="lkd-actions">
         {horizon !== null ? (

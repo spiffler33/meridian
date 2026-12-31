@@ -48,7 +48,7 @@ function GoalRow({ goal }: { goal: Goal }) {
     <li>
       <p className="lk-text lkd-own">{goal.text}</p>
       <p className="lk-small">{sentence(facts.join(' · '))}</p>
-      <Keeping kind="goal" id={goal.id} scope={goal.scope} />
+      <Keeping kind="goal" record={goal} name={goal.text} />
       <div className="lkd-actions">
         <button
           ref={opener}
@@ -69,6 +69,7 @@ function GoalRow({ goal }: { goal: Goal }) {
 function Enough({ area }: { area: Area }) {
   const { snapshot } = useDirection();
   const { open, show, hide, opener } = useInlineEditor();
+  const { labels } = snapshot.profile.preferences;
   const goals = snapshot.profile.goals.filter(goal => goal.area === area);
 
   return (
@@ -85,7 +86,13 @@ function Enough({ area }: { area: Area }) {
       {open ? (
         <GoalEditor area={area} onDone={hide} />
       ) : (
-        <button ref={opener} type="button" className="lk-link lkd-add" onClick={show}>
+        <button
+          ref={opener}
+          type="button"
+          className="lk-link lkd-add"
+          aria-label={`Add to ${areaLabel(labels, area)}`}
+          onClick={show}
+        >
           <Icon name="plus" />
           Add
         </button>
@@ -116,6 +123,7 @@ interface Said {
 function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid: (said: Said | null) => void }) {
   const { gateway } = useDirection();
   const { failed, run } = useWrite();
+  const heading = useId();
   const [note, setNote] = useState<string | null>(null);
 
   const say = (stance: Saying, label: string) => {
@@ -132,14 +140,15 @@ function HowItIs({ area, said, onSaid }: { area: Area; said: Said | null; onSaid
 
   return (
     <>
-      <h4 className="lk-kicker lkd-sub">How it is</h4>
-      <div className="lkd-pills">
+      <h4 id={heading} className="lk-kicker lkd-sub">
+        How it is
+      </h4>
+      <div className="lkd-pills" role="group" aria-labelledby={heading}>
         {SAYINGS.map(({ stance, label }) => (
           <button
             key={stance}
             type="button"
             className="lkd-say"
-            aria-pressed={said?.stance === stance}
             onClick={() => say(stance, label)}
           >
             {label}
@@ -264,7 +273,10 @@ function AreaRow({ area }: { area: Area }) {
         >
           <Dot area={area} />
           <span className="lkd-row-words">
-            <span className="lkd-name">{areaLabel(snapshot.profile.preferences.labels, area)}</span>
+            <span className="lkd-name">
+              {areaLabel(snapshot.profile.preferences.labels, area)}
+              <span className="lkd-aside">, </span>
+            </span>
             <span className="lk-small">{snapshot.lights[area].words}</span>
           </span>
           <Icon name={open ? 'chevron-up' : 'chevron-down'} />

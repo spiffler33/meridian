@@ -38,11 +38,11 @@ describe('the five rows', () => {
       .getAllByRole('heading', { level: 3 })
       .map(row => row.textContent);
     expect(rows).toEqual([
-      'Healthsome evidence this week',
-      'Workenough for now',
-      'Familysome evidence this week',
-      'Makingneeds attention',
-      'Selfnothing recorded yet',
+      'Health, some evidence this week',
+      'Work, enough for now',
+      'Family, some evidence this week',
+      'Making, needs attention',
+      'Self, nothing recorded yet',
     ]);
   });
 
@@ -122,7 +122,7 @@ describe('what enough means', () => {
   it('adds something protected, with a floor', async () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Health');
-    await tap(button('Add'));
+    await tap(button('Add to Health'));
 
     fill(screen.getByLabelText('In your own words'), '  Walk somewhere without a reason ');
     await tap(screen.getByLabelText('Protected'));
@@ -141,13 +141,13 @@ describe('what enough means', () => {
       },
     ]);
     expect(goalRow('Walk somewhere without a reason')).toHaveTextContent('Protected · at least 3 times a week');
-    expect(button('Add')).toHaveFocus();
+    expect(button('Add to Health')).toHaveFocus();
   });
 
   it('adds a wish with no number at all, and starts from a wish', async () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Self');
-    await tap(button('Add'));
+    await tap(button('Add to Self'));
 
     expect(screen.getByLabelText('A wish')).toBeChecked();
     fill(screen.getByLabelText('In your own words'), 'An hour with a book');
@@ -163,7 +163,7 @@ describe('what enough means', () => {
   it('adds a limit as a ceiling and nothing else', async () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Health');
-    await tap(button('Add'));
+    await tap(button('Add to Health'));
 
     fill(screen.getByLabelText('In your own words'), 'Late coffees');
     await tap(screen.getByLabelText('A limit'));
@@ -195,7 +195,7 @@ describe('what enough means', () => {
   it('accepts a ceiling of none, and words it as a sentence', async () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Work');
-    await tap(button('Add'));
+    await tap(button('Add to Work'));
     fill(screen.getByLabelText('In your own words'), 'Calls on a Sunday');
     await tap(screen.getByLabelText('A limit'));
     await tap(screen.getByLabelText('Put a number on it'));
@@ -209,7 +209,7 @@ describe('what enough means', () => {
   it('says what is missing, on the field it is missing from, and writes nothing', async () => {
     const { gateway } = await showDirection(SEEDS.empty);
     await openArea('Health');
-    await tap(button('Add'));
+    await tap(button('Add to Health'));
     expect(screen.queryByRole('alert')).toBeNull();
 
     await tap(button('Save'));
@@ -317,7 +317,7 @@ describe('where a goal lives', () => {
     // The ordinary case is not worth a line.
     expect(goalRow('Move enough to sleep well')).not.toHaveTextContent('journal');
 
-    await tap(row().getByRole('button', { name: 'Keep on all my devices' }));
+    await tap(row().getByRole('button', { name: 'Keep on all my devices: Coffee, and only before lunch' }));
 
     expect((await now()).profile.goals.find(goal => goal.id === 'g-coffee')?.scope).toBe('journal');
     expect(row().queryByText('Only on this device.')).toBeNull();
@@ -329,7 +329,7 @@ describe('where a goal lives', () => {
     await tap(button('Edit Move enough to sleep well'));
 
     expect(screen.getByText('In your journal, on all your devices.')).toBeInTheDocument();
-    await tap(button('Keep on this device only'));
+    await tap(button('Keep on this device only: Move enough to sleep well'));
     await tap(button('Save'));
 
     expect((await now()).profile.goals.find(goal => goal.id === 'g-move')?.scope).toBe('device');
@@ -339,7 +339,7 @@ describe('where a goal lives', () => {
   it('can start a new one on this device only', async () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Self');
-    await tap(button('Add'));
+    await tap(button('Add to Self'));
     fill(screen.getByLabelText('In your own words'), 'Nothing in particular');
     await tap(screen.getByLabelText('Keep on this device only'));
     await tap(button('Save'));

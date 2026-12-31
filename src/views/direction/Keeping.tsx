@@ -12,18 +12,21 @@ import { useDirection, useWrite } from './useDirection';
 
 interface KeepingProps {
   kind: 'goal' | 'context';
-  id: string;
-  scope: Scope;
+  record: { id: string; scope: Scope };
+  /** What it is called, so that one of these can be told from the next by ear. */
+  name: string;
   /** Say it even when it is the ordinary case. */
   always?: boolean;
 }
 
-export function Keeping({ kind, id, scope, always = false }: KeepingProps) {
+export function Keeping({ kind, record, name, always = false }: KeepingProps) {
   const { gateway } = useDirection();
   const { failed, run } = useWrite();
+  const { id, scope } = record;
   if (scope === 'journal' && !always) return null;
 
   const target: Scope = scope === 'device' ? 'journal' : 'device';
+  const move = scope === 'device' ? 'Keep on all my devices' : 'Keep on this device only';
   return (
     <div className="lkd-keeping">
       <span className="lk-small">
@@ -32,9 +35,10 @@ export function Keeping({ kind, id, scope, always = false }: KeepingProps) {
       <button
         type="button"
         className="lk-link"
+        aria-label={`${move}: ${name}`}
         onClick={() => void run(() => gateway.keep(kind, id, target))}
       >
-        {scope === 'device' ? 'Keep on all my devices' : 'Keep on this device only'}
+        {move}
       </button>
       {failed ? <Problem>It was not moved. It is still where it was; try again.</Problem> : null}
     </div>

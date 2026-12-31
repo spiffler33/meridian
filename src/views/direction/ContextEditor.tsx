@@ -248,7 +248,7 @@ export function ContextEditor({ context, onDone }: ContextEditorProps) {
         </button>
       )}
 
-      {context ? <Keeping kind="context" id={context.id} scope={context.scope} always /> : null}
+      {context ? <Keeping kind="context" record={context} name={context.label} always /> : null}
     </Editor>
   );
 }
