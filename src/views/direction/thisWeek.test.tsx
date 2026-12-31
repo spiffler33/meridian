@@ -1,8 +1,9 @@
 /**
  * This week, and "Why now?".
  *
- * What is pinned is that an influence can be ended without a prompt because the
- * way back is left exactly where the ending happened, and that a refusal is
+ * What is pinned is that the question gets one answer and nothing beside it
+ * that denies it; that an influence can be ended without a prompt, because the
+ * way back is left exactly where the ending happened; and that a refusal is
  * said out loud rather than drawn as if it had worked.
  */
 
@@ -10,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 
 import { SEEDS } from './dev/seeds';
-import { fill, showDirection, tap, turn } from './testing';
+import { fill, showDirection, tap, turn, wordsOf } from './testing';
 
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
@@ -21,33 +22,68 @@ function whyNow() {
   return within(screen.getByRole('region', { name: 'This week' }));
 }
 
+/** Everything under the question, as it reads. */
+function answer(): string {
+  return wordsOf(screen.getByRole('region', { name: 'This week' })).split('Why now?')[1];
+}
+
 describe('the headline', () => {
-  it('is the direction in the sky, with its detail and its reason', async () => {
+  it('is the direction in the sky, with its detail', async () => {
     await showDirection(SEEDS.populated);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Project sign-off' })).toBeInTheDocument();
     expect(screen.getByText('20 min · Due by 17:00')).toBeInTheDocument();
-    expect(screen.getByText('You recorded it on Monday, with a due time and an estimate.')).toBeInTheDocument();
   });
 });
 
-describe('why now?', () => {
-  it('names every influence, how far it runs and where it came from', async () => {
+describe('the answer to why now?', () => {
+  it('is the reason, and nothing that denies it, when no context is in force', async () => {
+    await showDirection({ ...SEEDS.populated, contexts: [] });
+
+    // "No context is in force" under a reason reads as "there is no reason".
+    expect(answer()).toBe('It is due by 17:00.');
+    expect(whyNow().queryByRole('list')).toBeNull();
+  });
+
+  it('is the reason first, and then the contexts', async () => {
     await showDirection(SEEDS.break);
 
-    expect(whyNow().getByText('Break with guests')).toBeInTheDocument();
-    expect(whyNow().getByText('Through Monday · set here')).toBeInTheDocument();
-    expect(whyNow().getByText('Lantern release')).toBeInTheDocument();
-    expect(whyNow().getByText('Through 8 January · from a pulse')).toBeInTheDocument();
+    expect(answer()).toMatch(/^You set this time aside through Monday, 4 January\.Break with guests/);
+    expect(whyNow().getAllByRole('listitem')).toHaveLength(2);
   });
 
-  it('says one plain sentence when there are none', async () => {
+  it('is one sentence on a page nobody has touched', async () => {
     await showDirection(SEEDS.empty);
 
-    expect(screen.getByText('No context is in force.')).toBeInTheDocument();
+    expect(answer()).toBe('Nothing is recorded for this moment.');
   });
 
-  it('ends one without asking, leaves its undo in the same place, and undoes it exactly', async () => {
+  it('is the contexts alone when they are all there is', async () => {
+    await showDirection({ ...SEEDS.break, heading: { title: 'Today', detail: null, reason: null } });
+
+    expect(answer()).toMatch(/^Break with guests/);
+    expect(whyNow().getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('is that no context is in force only when there is no reason either', async () => {
+    await showDirection({ ...SEEDS.empty, heading: { title: 'Today', detail: null, reason: null } });
+
+    expect(answer()).toBe('No context is in force.');
+  });
+});
+
+describe('what is in force', () => {
+  it('is named, with how far it runs and where it came from', async () => {
+    await showDirection(SEEDS.break);
+
+    const [first, second] = whyNow().getAllByRole('listitem');
+    expect(within(first).getByText('Break with guests')).toBeInTheDocument();
+    expect(within(first).getByText('Through Monday · set here')).toBeInTheDocument();
+    expect(within(second).getByText('Lantern release')).toBeInTheDocument();
+    expect(within(second).getByText('Through 8 January · from a pulse')).toBeInTheDocument();
+  });
+
+  it('can be ended without a prompt, leaves its undo in the same place, and is undone exactly', async () => {
     const { gateway, now } = await showDirection(SEEDS.break);
     const before = await now();
 
@@ -55,7 +91,7 @@ describe('why now?', () => {
 
     expect((await now()).influences.map(influence => influence.label)).toEqual(['Lantern release']);
     // The headline has moved on with it; the row it left is still the first.
-    expect(whyNow().getByRole('heading', { level: 1, name: 'Lantern release' })).toBeInTheDocument();
+    expect(whyNow().getByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
     const rows = whyNow().getAllByRole('listitem');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('Break with guestsEnded');
@@ -71,7 +107,7 @@ describe('why now?', () => {
     expect(gateway.fake.writes()).toEqual(['endContext', 'reviveContext']);
   });
 
-  it('says so when the end is refused, and leaves the influence standing', async () => {
+  it('is still standing when ending it is refused, and that is said', async () => {
     const { gateway } = await showDirection(SEEDS.break);
     gateway.fake.failNext('endContext');
 
@@ -83,7 +119,7 @@ describe('why now?', () => {
     expect(document.body).not.toHaveTextContent('fake:');
   });
 
-  it('opens the context where it stands, and changes the day it runs through', async () => {
+  it('can be edited where it stands, down to the day it runs through', async () => {
     const { now } = await showDirection(SEEDS.break);
 
     await tap(whyNow().getByRole('button', { name: 'Edit Break with guests' }));
@@ -97,7 +133,7 @@ describe('why now?', () => {
     expect(whyNow().getByRole('button', { name: 'Edit Break with guests' })).toHaveFocus();
   });
 
-  it('drops the undo when the context was brought back, or removed, further down', async () => {
+  it('keeps no undo for one that was removed further down', async () => {
     const { gateway } = await showDirection(SEEDS.break);
     await tap(whyNow().getByRole('button', { name: 'End Break with guests' }));
 

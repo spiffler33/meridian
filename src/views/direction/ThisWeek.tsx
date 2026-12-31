@@ -1,9 +1,10 @@
 /**
  * Where Meridian is pointing, and why.
  *
- * The one headline on the page, then the contexts acting on this moment. They
- * are not a banner and ask for nothing: each can be ended or changed where it
- * stands, and ending one leaves its undo in the same place.
+ * The one headline on the page, then "Why now?" and its answer: the reason,
+ * and under it whatever contexts are acting on this moment. They are not a
+ * banner and ask for nothing: each can be ended or changed where it stands,
+ * and ending one leaves its undo in the same place.
  */
 
 import { useId, useState } from 'react';
@@ -126,14 +127,15 @@ export function ThisWeek() {
       </p>
       <h1 className="lk-title">{heading.title}</h1>
       {heading.detail ? <p className="lk-text">{heading.detail}</p> : null}
-      {heading.reason ? <p className="lk-small lkd-reason">{heading.reason}</p> : null}
 
       <h2 className="lk-kicker lkd-sub" tabIndex={-1} data-focus-home>
         Why now?
       </h2>
-      {rows.length === 0 ? (
-        <p className="lk-small">No context is in force.</p>
-      ) : (
+      {/* The reason is the answer. Beside it, "no context" would read as "no
+          reason", so that is said only when there is neither. */}
+      {heading.reason ? <p className="lk-text">{heading.reason}</p> : null}
+      {!heading.reason && rows.length === 0 ? <p className="lk-text">No context is in force.</p> : null}
+      {rows.length > 0 ? (
         <ul className="lkd-list">
           {rows.map((row, index) =>
             'contextId' in row ? (
@@ -156,7 +158,7 @@ export function ThisWeek() {
             )
           )}
         </ul>
-      )}
+      ) : null}
     </section>
   );
 }

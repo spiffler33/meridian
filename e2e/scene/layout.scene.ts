@@ -203,6 +203,41 @@ test('long words: two lines, three rows, and the rest within reach', async ({ pa
   }
 })
 
+test('a sheet is a phone’s width of paper on every screen, inside the scene', async ({ page }) => {
+  test.slow()
+  for (const [name, width, height] of SCREENS) {
+    await page.setViewportSize({ width, height })
+    await openHarness(page)
+    await page.locator('.now-sky-action').click()
+    const sheet = page.getByRole('dialog')
+    await expect(sheet).toBeVisible()
+    // Up, and finished rising: asked of the browser rather than of the clock.
+    await expect(page.locator('.lk-mask')).toHaveAttribute('data-shown', 'true')
+    await sheet.evaluate(element => Promise.all(element.getAnimations().map(rising => rising.finished)))
+    const seen = await sheet.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const frame = document.querySelector('.now-frame')?.getBoundingClientRect()
+      const cabin = document.querySelector('.now-place:not(.now-place-day)')?.getBoundingClientRect()
+      const title = element.querySelector('h2')
+      return {
+        width: box.width,
+        inside: frame !== undefined && box.left >= frame.left - 0.5 && box.right <= frame.right + 0.5 && box.bottom <= frame.bottom + 0.5,
+        besidePainting: cabin !== undefined && box.left >= cabin.right,
+        title: title ? Number.parseFloat(getComputedStyle(title).fontSize) : 0,
+      }
+    })
+    expect.soft(seen.inside, name).toBe(true)
+    expect.soft(seen.width, name).toBeGreaterThan(300)
+    expect.soft(seen.width, name).toBeLessThanOrEqual(480)
+    expect.soft(seen.title, name).toBeGreaterThanOrEqual(24)
+    expect.soft(seen.title, name).toBeLessThanOrEqual(36)
+    // On its side, the lake stays in view beside the words about it.
+    if (width > height && height < 540) expect.soft(seen.besidePainting, name).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+  }
+})
+
 test('the way back from the last thing done takes nothing from the heading or the day', async ({ page }) => {
   const at = async (scenario: string) => {
     await openHarness(page, `scenario=${scenario}`)

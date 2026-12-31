@@ -22,7 +22,7 @@ import { closeDb, peekOutbox } from '../lib/db';
 import type { OutboxRecord } from '../lib/db';
 import { ENTITY, resetSession } from '../lib/entities';
 import type { JournalEvent } from '../lib/journal';
-import { createTowerItem, getTowerItems } from '../services/data';
+import { createPulse, createTowerItem, getTowerItems } from '../services/data';
 import { saveContext, savePreferences, setAreaLink } from '../services/direction';
 import { useNow } from './useNow';
 import type { UseNowOptions } from './useNow';
@@ -389,5 +389,24 @@ describe('two things that cannot both be done', () => {
 
     expect((await written()).slice(before)).toEqual([]);
     expect(result.current.view.choices).toHaveLength(2);
+  });
+});
+
+describe('something said a few seconds after the minute turned', () => {
+  it('counts at once, as something that happened — not at the next minute, and not as a plan', async () => {
+    vi.setSystemTime(TUESDAY_AFTERNOON);
+    await savePreferences({ timeZone: SGT }, 'device');
+    const { result } = await mount(null);
+    expect(result.current.view.lights.find(light => light.area === 'self')?.state).toBe('unknown');
+
+    // Half a minute later, with no tick in between: a note, given an area by the owner.
+    vi.setSystemTime(TUESDAY_AFTERNOON + 30_000);
+    const note = await createPulse('Back on the water');
+    await setAreaLink(`pulse:${note.id}`, { areas: ['self'] });
+
+    await waitFor(() => expect(result.current.view.lights.find(light => light.area === 'self')?.state).toBe('some'));
+    const detail = result.current.lightDetail('self');
+    expect(detail?.account).not.toContain('planned');
+    expect(detail?.account).not.toContain('not confirmed');
   });
 });

@@ -145,8 +145,16 @@ export function useNow(options: UseNowOptions): UseNowResult {
     const mine = ++generation.current;
     void (async () => {
       try {
+        // The clock is read HERE, not taken from the last minute tick. A rebuild
+        // is as often caused by a write as by the minute turning, and a note
+        // saved at 14:15:30 is later than a tick at 14:15:00: judged against
+        // the tick it was something still ahead — "planned for 14:15, not
+        // confirmed" — and its light did not move until the next minute.
+        // `nowMs` still decides WHEN to rebuild; it never runs ahead of the
+        // clock except in a test that moved one and not the other.
+        const at = Math.max(nowMs, Date.now());
         const [input, backupFailing] = await Promise.all([
-          buildProjectionInput({ nowMs, calendar: { mirror, loaded, configured, error, stale } }),
+          buildProjectionInput({ nowMs: at, calendar: { mirror, loaded, configured, error, stale } }),
           readBackupFailing(),
         ]);
         if (mine !== generation.current) return;

@@ -5,19 +5,22 @@
  * changes what the next `load()` returns and tells every subscriber, a refused
  * write changes nothing, a preview writes nothing, and an import can be taken
  * back exactly until something else touches the profile. Which contexts are in
- * force is the domain's own answer; its sky and its lights are not, and are the
- * smallest rule that lets the screen be seen reacting.
+ * force, what the sky says and why are the domain's own answers, asked for the
+ * way the live gateway asks. Its lights are not: they are the smallest rule
+ * that lets the screen be seen reacting.
  *
  * Everything a seed holds is fictional.
  */
 
 import type {
   Area,
+  Commitment,
   Context,
   Goal,
   LightState,
   Preferences,
   Profile,
+  ProjectionInput,
   Scope,
   WorkMorning,
 } from '../../direction/types';
@@ -25,9 +28,12 @@ import {
   activeContexts,
   addDays,
   endOfThroughDay,
+  explain,
   isoWeekday,
   localDay,
   minuteOfDay,
+  presentNow,
+  project,
   startOfDayMs,
 } from '../../direction';
 import { AREAS, DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, isArea } from '../../direction/types';
@@ -47,7 +53,7 @@ import type {
   SettingChange,
   ShareOutcome,
 } from './gateway';
-import { areaLabel, countWords, daysWords, effectWords, listWords, sentence, spanWords, windowWords } from './words';
+import { areaLabel, countWords, daysWords, spanWords, windowWords } from './words';
 
 // ============================================================================
 // Seeds
@@ -62,7 +68,9 @@ export interface FakeSeed {
   goals?: Goal[];
   contexts?: Context[];
   lights?: Partial<Record<Area, LightState>>;
-  /** Stands in for a real commitment, which outranks any context in the sky. */
+  /** What Tower would hold. A real one, due, outranks any context in the sky. */
+  commitments?: Commitment[];
+  /** In place of what the projection says, for a heading no profile leads to. */
   heading?: DirectionSnapshot['heading'];
   exchangeReady?: boolean;
   /** What a summary says. Built from the profile when absent. */
@@ -95,7 +103,7 @@ export interface FakeGateway extends DirectionGateway {
 }
 
 /** A context's instants, computed from its local days the way the service does. */
-export function instantsOf(
+function instantsOf(
   days: Pick<Context, 'startDay' | 'endDay'>,
   zone: string
 ): { startMs: number; endMs: number | undefined } {
@@ -186,6 +194,7 @@ function textOf(value: unknown): string {
 interface Report extends ReportInput {
   id: string;
   day: string;
+  atMs: number;
 }
 
 interface Import {
@@ -264,15 +273,27 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
 
   const influencing = () => activeContexts(profile, nowMs).map(active => active.context);
 
-  function sky(strongest: Context | undefined): DirectionSnapshot['heading'] {
+  function sky(): DirectionSnapshot['heading'] {
     if (seed.heading) return { ...seed.heading };
-    if (strongest === undefined) return { title: 'Today', detail: null, reason: null };
-    const names = strongest.areas.map(area => areaLabel(profile.preferences.labels, area));
-    return {
-      title: strongest.heading ?? strongest.label,
-      detail: `${sentence(effectWords(strongest.effect, names.length > 0))}${names.length > 0 ? ` ${listWords(names)}` : ''}.`,
-      reason: `${strongest.label} runs ${spanWords(strongest, today())}.`,
+    const input: ProjectionInput = {
+      nowMs,
+      profile,
+      evidence: reports.map(({ id, areas, stance, morningPart, atMs }) => ({
+        ref: `report:${id}`,
+        areas,
+        observedAt: atMs,
+        kind: 'reported',
+        ...(stance === undefined ? {} : { stance }),
+        ...(morningPart === undefined ? {} : { morningPart }),
+      })),
+      commitments: seed.commitments ?? [],
+      // There is no calendar here, which is not the same as an empty one.
+      calendar: { status: 'unavailable', reason: 'not-connected', events: [], allDay: [] },
+      lastCommand: null,
     };
+    const projection = project(input);
+    const { headline, caption } = presentNow(input, projection);
+    return { title: headline, detail: caption, reason: explain(input, projection).reason };
   }
 
   function lights(): DirectionSnapshot['lights'] {
@@ -420,7 +441,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
             id: 'range',
             text: `The week of ${formatDay(monday, long)} ${yearOf(monday)}, ${timeZone}`,
           },
-      { id: 'heading', text: `Direction: ${sky(influencing()[0]).title}` },
+      { id: 'heading', text: `Direction: ${sky().title}` },
       ...influencing().map(context => ({
         id: `context:${context.id}`,
         // Shared as plain text: the page's unbreakable spaces stay on the page.
@@ -471,14 +492,13 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
   return {
     async load() {
       await gate('load');
-      const influences = influencing();
       return structuredClone<DirectionSnapshot>({
         nowMs,
         timeZone,
         localDay: today(),
         profile,
-        heading: sky(influences[0]),
-        influences: influences.map(
+        heading: sky(),
+        influences: influencing().map(
           (context): Influence => ({
             contextId: context.id,
             label: context.label,
@@ -587,7 +607,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
     async report(input) {
       const id = mint('report');
       await write('report', () => {
-        reports = [...reports, { ...structuredClone(input), id, day: today() }];
+        reports = [...reports, { ...structuredClone(input), id, day: today(), atMs: nowMs }];
       });
       return id;
     },

@@ -73,7 +73,11 @@ export interface DirectionSnapshot {
    * change one's mind.
    */
   profile: Profile;
-  /** The direction in the sky right now, already worded by the projection. */
+  /**
+   * The direction in the sky right now, already worded by the projection.
+   * `reason` is the answer to "Why now?" and is shown under that heading,
+   * before the influences. The screen adds nothing to it and never contradicts it.
+   */
   heading: { title: string; detail: string | null; reason: string | null };
   /** Contexts influencing this moment, strongest first. */
   influences: Influence[];

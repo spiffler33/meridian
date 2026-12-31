@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { queued, queuedWork, whenQueuesIdle } from './async';
-import { CALM_MS, createQuietReload, fieldInHand, pageIsBusy } from './quietReload';
+import { CALM_MS, RECHECK_MS, createQuietReload, fieldInHand, pageIsBusy } from './quietReload';
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -167,6 +167,30 @@ describe('reloading when it is quiet', () => {
     expect(reload).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks again by itself at a page that stopped being busy with nobody touching it', async () => {
+    // A sheet closed in the same instant the app was put away: the one check
+    // found it still leaving, and nothing happened afterwards to ask again.
+    const { reload, quiet, setBusy } = harness();
+    setBusy(true);
+    quiet.want();
+    await vi.advanceTimersByTimeAsync(CALM_MS);
+    expect(reload).not.toHaveBeenCalled();
+
+    setBusy(false);
+    await vi.advanceTimersByTimeAsync(RECHECK_MS - 1);
+    expect(reload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps holding, however long, while it stays in hand', async () => {
+    const { reload, quiet, setBusy } = harness();
+    setBusy(true);
+    quiet.want();
+    await vi.advanceTimersByTimeAsync(RECHECK_MS * 40);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('Q15: does not reload while a write is queued, however quiet the page looks', async () => {
