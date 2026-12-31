@@ -53,7 +53,7 @@ const QUIET_PAGE = '/boot.js'
 interface StoreWrite {
   store: string
   /** Present for a store with out-of-line keys. */
-  key?: string
+  key?: string | string[]
   value: unknown
 }
 

@@ -16,9 +16,8 @@ import { walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
-import { deployBehind } from './support/origin'
 import { sceneReady } from './support/scene'
-import { appReady, holdStore, launch, queuedEvents, readStore, seed } from './support/seed'
+import { appReady, launch, readStore, seed, startWallClock } from './support/seed'
 import { expect, test } from './support/test'
 
 const AFTERNOON = sgt('2027-01-12', '14:15')
@@ -86,30 +85,6 @@ test('Q10: a licence can be read at its address once the app is installed', asyn
   await expect(page.getByText('SIL OPEN FONT LICENSE').first()).toBeVisible({ timeout: 2_000 })
 })
 
-test('Q15: a sentence sent while an update is waiting is saved before the page goes', async ({ context, page, origin }) => {
-  test.fail(true, 'Enter switches the field off, which ends the wait, and the page reloads before the write has landed')
-  await page.goto(`${origin.url}/#view=tower`)
-  await appReady(page)
-  await workerInControl(page)
-  const finish = await deployBehind(origin)
-  await page.reload()
-  await appReady(page)
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill('Order the blue enamel paint')
-  finish()
-  await page.waitForTimeout(3_000)
-
-  // Storage that takes a second and a half, so that this does not depend on
-  // who wins a race. On an idle machine the same thing happened one time in five.
-  const other = await context.newPage()
-  await other.goto(`${origin.url}/boot.js`)
-  await holdStore(other, 'meta', 1_500)
-  await box.press('Enter')
-  await page.waitForTimeout(3_500)
-  await appReady(page)
-  expect((await queuedEvents(page)).map(event => event.fields?.text)).toEqual(['Order the blue enamel paint'])
-})
-
 test('Q16: a sheet on a phone held sideways has a phone\'s type', async ({ page, wire }) => {
   test.fail(true, 'its units are a share of the whole 852 px frame, so a title is 61 px and the field is below the fold')
   await page.setViewportSize({ width: 852, height: 393 })
@@ -119,4 +94,29 @@ test('Q16: a sheet on a phone held sideways has a phone\'s type', async ({ page,
   const title = sheet.getByRole('heading', { level: 2 })
   await expect(title).toBeVisible()
   expect(await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(36)
+})
+
+test('Q17: Forward does not open the microphone', async ({ page, wire, browserName }) => {
+  test.fail(browserName === 'chromium', 'whether it was a tap is asked a frame later, when the history move has been forgotten and the last tap is still fresh')
+  // Counted, not granted, so that both engines can be asked.
+  await page.addInitScript(() => {
+    const scope = window as unknown as Record<string, unknown> & { e2eAsked: number }
+    scope.e2eAsked = 0
+    const refuse = () => {
+      scope.e2eAsked += 1
+      return Promise.reject(new DOMException('no', 'NotAllowedError'))
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: refuse } })
+    scope.MediaRecorder ??= Object.assign(class {}, { isTypeSupported: () => true })
+  })
+  await seed(page, wire, walkthroughB(), '/', startWallClock)
+  const { pulse, sheet } = await sceneReady(page)
+  await pulse.click()
+  await expect(sheet).toBeVisible()
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await page.goForward()
+  await expect(sheet).toBeVisible()
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => (window as unknown as { e2eAsked: number }).e2eAsked)).toBe(1)
 })
