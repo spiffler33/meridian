@@ -7,7 +7,7 @@
  * between two of them.
  */
 
-import { dueLabel, fitOf, isDue, needMs } from './commitments';
+import { dueLabel, fitOf, isDue, isPast, needMs } from './commitments';
 import { contextRef, openContextLastDay, throughDay } from './contexts';
 import { goalRef } from './goals';
 import { calendarNote, roomMs } from './horizon';
@@ -106,8 +106,7 @@ function commitmentReason(moment: Moment, item: Commitment | undefined): string 
 function dueClause(moment: Moment, item: Commitment): string | undefined {
   const due = dueLabel(moment, item);
   if (due === undefined) return undefined;
-  const past = item.dueMs !== undefined ? item.dueMs <= moment.nowMs : (item.dueDay ?? '') < moment.today;
-  if (past) return `it ${midSentence(due)} and is still open`;
+  if (isPast(moment, item)) return `it ${midSentence(due)}${item.isEvent ? '' : ' and is still open'}`;
   if (item.isEvent || item.dueMs !== undefined) return `it is ${midSentence(due)}`;
   return `it is ${midSentence(due)}, with no time recorded`;
 }
@@ -118,7 +117,7 @@ function fitClause(moment: Moment, item: Commitment): string | undefined {
   if (fit === null || item.estimateMin === undefined) return undefined;
   const minutes = `its ${spokenMinutes(item.estimateMin)}`;
   const { anchor, ongoing, reliable } = moment.horizon;
-  const ahead = item.dueMs !== undefined && item.dueMs > moment.nowMs;
+  const ahead = item.dueMs !== undefined && !isPast(moment, item);
   switch (fit.kind) {
     case 'late':
       return `${minutes} would run past that`;

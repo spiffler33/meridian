@@ -17,16 +17,25 @@ import type { Anchor, Commitment } from './types';
 /** How much of another thing's title a caption carries when it has to name it. */
 const NAMED_IN_CAPTION = 24;
 
+/** Whether the due time, or the due day, has gone by. */
+export function isPast(moment: Moment, item: Commitment): boolean {
+  if (item.dueMs !== undefined) return item.dueMs <= moment.nowMs;
+  return item.dueDay !== undefined && item.dueDay < moment.today;
+}
+
 /**
- * Whether a commitment is due by the end of today, overdue included.
- *
- * Something to show up to is different: once its moment or its day has gone by
- * it is over, not late, and it stops asking for anything.
+ * Whether something to show up to is behind us. It is over then, not late: it
+ * stops asking for anything, pinned or not, because nothing could finish it.
  */
+function isOver(moment: Moment, item: Commitment): boolean {
+  return item.isEvent && isPast(moment, item);
+}
+
+/** Whether a commitment is due by the end of today, overdue included. */
 export function isDue(moment: Moment, item: Commitment): boolean {
-  if (item.dueMs !== undefined) return item.dueMs < moment.dayEndMs && (!item.isEvent || item.dueMs > moment.nowMs);
-  if (item.dueDay === undefined) return false;
-  return item.isEvent ? item.dueDay === moment.today : item.dueDay <= moment.today;
+  if (isOver(moment, item)) return false;
+  if (item.dueMs !== undefined) return item.dueMs < moment.dayEndMs;
+  return item.dueDay !== undefined && item.dueDay <= moment.today;
 }
 
 /** Due today or overdue against an instant the owner recorded, rather than a day. */
@@ -46,6 +55,7 @@ export function surfacing(moment: Moment): Commitment[] {
   return moment.commitments.filter(
     item =>
       item.status === 'open' &&
+      !isOver(moment, item) &&
       (item.pinned || isDueAtATime(moment, item) || (item.dueMs === undefined && item.dueDay === moment.today))
   );
 }
@@ -138,32 +148,34 @@ export function commitmentDetail(moment: Moment, item: Commitment): string | und
   return joinFacts([estimate, dueLabel(moment, item), tradeOff(moment, item)]);
 }
 
-/** `Due by 17:00`, `Due today`, `Was due on 8 January`. Undefined when no due was recorded. */
+/**
+ * `Due by 17:00`, `Due today`, `Was due on 8 January`; for something to show up
+ * to, `At 18:00` or `Today`. Undefined when no due was recorded.
+ */
 export function dueLabel(moment: Moment, item: Commitment): string | undefined {
-  const { nowMs, today, zone } = moment;
+  const { today, zone } = moment;
+  const past = isPast(moment, item);
   if (item.dueMs === undefined) {
     if (item.dueDay === undefined) return undefined;
     const when = dayWords(item.dueDay, today);
-    if (item.isEvent) return capitalise(when);
-    return `${item.dueDay < today ? 'Was due' : 'Due'} ${when}`;
+    if (item.isEvent) return past ? `Was ${when}` : capitalise(when);
+    return `${past ? 'Was due' : 'Due'} ${when}`;
   }
 
   const day = localDay(item.dueMs, zone);
   const time = clockLabel(item.dueMs, zone);
-  const ahead = item.dueMs > nowMs;
   // A time that has gone by on another day is only a date by now.
-  if (!ahead && day !== today) return `${item.isEvent ? 'Was' : 'Was due'} ${dayWords(day, today)}`;
+  if (past && day !== today) return `${item.isEvent ? 'Was' : 'Was due'} ${dayWords(day, today)}`;
   const at = day === today ? time : `${time} ${dayWords(day, today)}`;
-  if (item.isEvent) return `At ${at}`;
-  return ahead ? `Due by ${at}` : `Was due at ${at}`;
+  if (item.isEvent) return past ? `Was at ${at}` : `At ${at}`;
+  return past ? `Was due at ${at}` : `Due by ${at}`;
 }
 
 /** One side of a conflict: `90 min by 17:00`. */
 export function demandLabel(moment: Moment, item: Commitment): string {
   const estimate = estimateLabel(item.estimateMin ?? 0);
   const due = midSentence(dueLabel(moment, item) ?? '');
-  const ahead = item.dueMs !== undefined && item.dueMs > moment.nowMs;
-  return ahead ? `${estimate} ${due.slice('due '.length)}` : `${estimate}, ${due}`;
+  return isPast(moment, item) ? `${estimate}, ${due}` : `${estimate} ${due.slice('due '.length)}`;
 }
 
 function dayWords(day: string, today: string): string {

@@ -443,7 +443,10 @@ describe('Scope', () => {
     expect(sky).toBe('Recital | At 18:00');
     expect(projection.direction.actionRef).toBeUndefined();
     expect(view.action).toBeNull();
+    // Over is not late: it stops asking, pinned or not, since nothing could finish it.
     expect(at([recital], '2027-01-12 18:01').kind).toBe('open');
+    expect(at([{ ...recital, pinned: true }], '2027-01-12 18:01').kind).toBe('open');
+    expect(at([{ ...recital, pinned: true }], '2027-01-10 09:00').sky).toBe('Recital | At 18:00 on 12 January');
   });
 
   it('asks the owner when two fixed times collide, or a fixed time leaves no room for what is due', () => {

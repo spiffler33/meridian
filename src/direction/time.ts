@@ -63,6 +63,14 @@ export function isoWeekday(day: string): number {
 }
 
 /**
+ * Day openings already worked out. Each costs several `Intl` calls, every
+ * projection asks for the same month of them, and the answer never changes.
+ * Emptied when it is full, so a long-lived tab cannot grow it without end.
+ */
+const DAY_STARTS = new Map<string, number>();
+const MOST_DAY_STARTS = 1000;
+
+/**
  * The first instant of a local day.
  *
  * Usually midnight. Some zones put their clocks forward AT midnight, and on
@@ -71,9 +79,15 @@ export function isoWeekday(day: string): number {
  * moment the clock jumps — is looked for from there.
  */
 export function startOfDayMs(day: string, zone: string): number {
+  const key = `${zone} ${day}`;
+  const known = DAY_STARTS.get(key);
+  if (known !== undefined) return known;
   const at = startOfLocalDayMs(day, zone);
-  if (!Number.isFinite(at) || dayKey(at, zone) === day) return at;
-  return firstMinute(at, 180, instant => dayKey(instant, zone) >= day);
+  const opening =
+    !Number.isFinite(at) || dayKey(at, zone) === day ? at : firstMinute(at, 180, instant => dayKey(instant, zone) >= day);
+  if (DAY_STARTS.size >= MOST_DAY_STARTS) DAY_STARTS.clear();
+  DAY_STARTS.set(key, opening);
+  return opening;
 }
 
 /** The first instant of the day after the one `instantMs` falls on. */
