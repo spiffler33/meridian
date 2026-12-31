@@ -1,0 +1,88 @@
+[
+  {
+    "format": "meridian.exchange",
+    "version": 1,
+    "origin": "demo-assistant",
+    "originId": "ferry-to-the-lighthouse",
+    "revision": 1,
+    "type": "anchor",
+    "occurredAt": "2027-02-01T10:20:00+13:00",
+    "zone": "Pacific/Auckland",
+    "expiresAt": null,
+    "correlationId": "request:demo-1",
+    "payload": {
+      "title": "Ferry to the lighthouse",
+      "startAt": "2027-02-05T09:15:00+13:00",
+      "endAt": "2027-02-05T10:05:00+13:00",
+      "areas": ["family"],
+      "eventId": null
+    }
+  },
+  {
+    "format": "meridian.exchange",
+    "version": 1,
+    "origin": "demo-assistant",
+    "originId": "return-the-borrowed-oar",
+    "revision": 1,
+    "type": "deadline",
+    "occurredAt": "2027-02-01T10:21:00+13:00",
+    "zone": "Pacific/Auckland",
+    "payload": {
+      "title": "Return the borrowed oar",
+      "dueAt": "2027-02-04T17:00:00+13:00",
+      "estimateMin": 20,
+      "areas": ["build"]
+    }
+  },
+  {
+    "format": "meridian.exchange",
+    "version": 1,
+    "origin": "demo-assistant",
+    "originId": "away-at-the-lighthouse",
+    "revision": 2,
+    "type": "constraint",
+    "occurredAt": "2027-02-01T10:25:00+13:00",
+    "zone": "Pacific/Auckland",
+    "payload": {
+      "label": "Away at the lighthouse",
+      "heading": "Time on the island",
+      "startDay": "2027-02-05",
+      "endDay": "2027-02-08",
+      "areas": ["family"],
+      "window": null,
+      "effect": "protect"
+    }
+  },
+  {
+    "format": "meridian.exchange",
+    "version": 1,
+    "origin": "demo-assistant",
+    "originId": "ferry-time-moved",
+    "revision": 1,
+    "type": "correction",
+    "occurredAt": "2027-02-02T08:00:00+13:00",
+    "zone": "Pacific/Auckland",
+    "payload": {
+      "target": "ferry-to-the-lighthouse",
+      "targetRevision": 1,
+      "changes": {
+        "startAt": "2027-02-05T09:45:00+13:00",
+        "endAt": "2027-02-05T10:35:00+13:00"
+      }
+    }
+  },
+  {
+    "format": "meridian.exchange",
+    "version": 1,
+    "origin": "demo-assistant",
+    "originId": "oar-no-longer-needed",
+    "revision": 1,
+    "type": "cancel",
+    "occurredAt": "2027-02-02T08:05:00+13:00",
+    "zone": "Pacific/Auckland",
+    "payload": {
+      "target": "return-the-borrowed-oar",
+      "targetRevision": 1
+    }
+  }
+]

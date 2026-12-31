@@ -1,0 +1,29 @@
+/**
+ * How much capture will hold, and for how long. In one place because the
+ * recorder enforces them, the store counts against them, and Settings tells the
+ * owner what they are — and those three must be saying the same thing.
+ */
+
+/** Three minutes. A longer thought is several notes, and this is what stops a forgotten recording. */
+export const MAX_RECORDING_MS = 3 * 60_000;
+
+/** Well above three minutes of speech at the rate asked for, for a browser that ignores the rate. */
+export const MAX_RECORDING_BYTES = 6 * 1024 * 1024;
+
+/**
+ * How many recordings may wait at once. At the limit a new one is refused with
+ * the reason; an old one is never dropped to make room.
+ */
+export const MAX_KEPT_RECORDINGS = 10;
+
+/** Shorter than this is a control tapped twice, not something said. */
+export const MIN_RECORDING_MS = 400;
+
+/**
+ * How often a recording hands over a piece to be stored. What a crash can cost
+ * is the piece being made, so this is about as much as can ever be lost.
+ */
+export const PIECE_MS = 2_000;
+
+/** How long after the last keystroke words are written down. Long enough not to write per letter. */
+export const WORDS_DELAY_MS = 300;
