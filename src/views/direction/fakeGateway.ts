@@ -443,7 +443,8 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
       { id: 'heading', text: `Direction: ${sky(influencing()[0]).title}` },
       ...influencing().map(context => ({
         id: `context:${context.id}`,
-        text: `${context.label}, ${spanWords(context, day)}`,
+        // Shared as plain text: the page's unbreakable spaces stay on the page.
+        text: `${context.label}, ${spanWords(context, day)}`.split('\u00a0').join(' '),
       })),
       ...AREAS.map(area => ({
         id: `area:${area}`,

@@ -14,6 +14,8 @@
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--lk-paper);
+  /* Most of the words here are the owner's, and some of them are long. */
+  overflow-wrap: anywhere;
 }
 
 .lkd {
@@ -53,7 +55,6 @@
 
 .lkd-first .lk-title {
   margin: 10px 0 8px;
-  overflow-wrap: break-word;
 }
 
 .lkd-reason {
@@ -85,6 +86,12 @@
 
 .lkd-panel > .lkd-sub:first-child {
   margin-top: 4px;
+}
+
+/* Controls stand off a label further than the words of a sentence do. */
+.lkd-sub + .lkd-pills,
+.lkd-sub + .lkd-cover {
+  margin-top: 10px;
 }
 
 /* ── Lists: hairlines between, nothing around ─────────────────────────────── */
@@ -138,7 +145,6 @@
   min-width: 0;
   color: var(--lk-ink);
   font: 700 calc(var(--lk-scale) * max(14px, 4cqw)) / 1.35 var(--lk-sans);
-  overflow-wrap: anywhere;
 }
 
 /* What an opened area holds hangs from its name, not from its dot. */
@@ -149,27 +155,23 @@
 /* The owner's own words are always ink, whatever size they are at. */
 .lkd-own {
   color: var(--lk-ink);
-  overflow-wrap: anywhere;
 }
 
 .lkd-dates {
   color: var(--lk-date);
 }
 
-.lkd-plain {
-  color: var(--lk-quiet);
-}
-
-.lkd-areas {
-  display: inline;
-}
-
+/* A dot standing on the line beside its name, as tall as a capital. One box, so
+   that a line ends before the pair or after it and never between the two. */
 .lkd-area {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  display: inline-block;
+  max-width: 100%;
   margin-right: 8px;
   color: var(--lk-ink);
+}
+
+.lkd-area > .lk-dot {
+  margin-right: 6px;
 }
 
 /* ── Actions ──────────────────────────────────────────────────────────────── */
@@ -247,10 +249,6 @@
   column-gap: 12px;
 }
 
-/* The link's target reaches into the lines around it rather than pushing them apart. */
-.lkd-keeping {
-  margin: -8px 0 -10px;
-}
 
 .lkd-problem {
   margin: 4px 0;
@@ -433,11 +431,6 @@
   min-width: 112px;
 }
 
-.lkd-fading .lk-link {
-  display: inline;
-  min-height: 0;
-}
-
 /* Only heard: the word a sighted reader gets from an arrow. */
 .lkd-aside {
   position: absolute;
@@ -561,7 +554,6 @@
 
 .lkd-ignored {
   margin-top: 6px;
-  overflow-wrap: anywhere;
 }
 
 /* A line taken out stays where it was, so that it can be put back. */
@@ -577,6 +569,13 @@
 }
 
 /* ── Sheets ───────────────────────────────────────────────────────────────── */
+
+/* The shared close button gives its icon a size only a stylesheet can read;
+   as an attribute WebKit refuses it. */
+.lkd-sheets .lk-close > svg {
+  width: max(22px, 5.8cqw);
+  height: max(22px, 5.8cqw);
+}
 
 /*
  * Where this screen's sheets draw. The shared sheet sizes its type against its
