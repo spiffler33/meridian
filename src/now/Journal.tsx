@@ -28,9 +28,6 @@ const ICON_TINT: Readonly<Record<Area, string>> = {
 };
 const NO_AREA_TINT = '#637878';
 
-/** At a glance, three. Past that the page shows a fourth begin, and scrolls. */
-const AT_A_GLANCE = 3;
-
 function AgendaRow({ row }: { row: AgendaRowVM }) {
   const [whole, setWhole] = useState(false);
   const shortened = row.fullTitle !== row.title;
@@ -43,7 +40,11 @@ function AgendaRow({ row }: { row: AgendaRowVM }) {
     </>
   );
   return (
-    <li className="now-row" data-next={row.isNext ? 'true' : undefined}>
+    <li
+      className="now-row"
+      data-next={row.isNext ? 'true' : undefined}
+      data-whole={whole ? 'true' : undefined}
+    >
       {shortened ? (
         <button type="button" className="now-event" aria-expanded={whole} onClick={() => setWhole(was => !was)}>
           {words}
@@ -107,6 +108,7 @@ export const Journal = memo(function Journal({
     const mark = () => {
       const below = page.scrollHeight - page.clientHeight - page.scrollTop;
       page.dataset.more = below > 2 ? 'true' : 'false';
+      page.style.setProperty('--below', `${Math.max(0, below)}px`);
     };
     mark();
     page.addEventListener('scroll', mark, { passive: true });
@@ -120,16 +122,6 @@ export const Journal = memo(function Journal({
     };
   }, [pageRef, agenda.length, choices.length, ready]);
 
-  // Folding puts the page back to its top, once it is out of sight, so the
-  // next opening starts at the direction rather than wherever this one ended.
-  useEffect(() => {
-    if (open) return;
-    const timer = window.setTimeout(() => pageRef.current?.scrollTo?.(0, 0), 450);
-    return () => window.clearTimeout(timer);
-  }, [open, pageRef]);
-
-  const long = agenda.length > AT_A_GLANCE;
-
   return (
     <section ref={paperRef} id={id} className="now-paper" aria-label="Field Journal" inert={!open}>
       <button ref={foldRef} type="button" className="now-fold" onClick={onFold}>
@@ -141,7 +133,7 @@ export const Journal = memo(function Journal({
         </span>
       </button>
 
-      <div ref={pageRef} className="now-page" data-long={long ? 'true' : undefined}>
+      <div ref={pageRef} className="now-page">
         {ready ? (
           <>
             <div className="now-lead" data-action={action ? 'true' : undefined}>

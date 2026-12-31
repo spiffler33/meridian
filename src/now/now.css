@@ -101,16 +101,20 @@
 
   --mark-y: max(0.0875 * var(--c) - var(--sky) + var(--spare), var(--mark-floor));
 
-  /* The paper: 47.7% of the composition, taller for larger type, a little
-     shorter on a short screen so the lights keep their water. */
-  --grow: max(0px, (var(--lk-scale) - 1) * 50 * var(--u) - 0.5 * var(--tight));
+  /* The paper: 47.7% of the composition. Taller by what its first three rows
+     lack (`--need`, measured in usePaperFit.ts), up to the open water between
+     the shore and the lights; a little shorter on a short screen, so the
+     lights keep some. */
+  --grow: min(var(--need, 0px), max(0px, 16 * var(--u) - 0.5 * var(--tight)));
   --paper: calc(0.477 * var(--c) + var(--grow) - 0.3 * var(--tight));
   --pan: calc(0.1786 * var(--c));
   /* 53.65 at the measuring frame, and always to just above the paper. */
   --lift: calc(53.65 * var(--u) + 0.49 * var(--tight) + var(--grow) - 0.3 * var(--tight));
 }
 
-.now-frame button {
+/* The scene's own controls, and only those: sheets draw inside this frame too,
+   and theirs are dressed by lakeside.css. */
+:where(.now-comp, .now-paper) button {
   position: relative;
   display: flex;
   align-items: center;
@@ -125,7 +129,7 @@
   text-align: inherit;
 }
 
-.now-frame button:active {
+:where(.now-comp, .now-paper) button:active {
   opacity: 0.75;
 }
 
@@ -211,8 +215,13 @@
   will-change: opacity;
 }
 
+/* From the top of the view to just under the paper's edge, wherever those are:
+   17.86% and 29.14%, as the specimen has it, on the measuring frame and on an
+   installed phone. A browser's shorter view starts lower down the painting,
+   and the haze starts with it — it is what the mark is read against. */
 .now-backdrop::before {
-  inset: 17.86% 0 29.14%;
+  inset: calc(var(--pan) + max(0px, var(--sky) - 15.2 * var(--u))) 0
+    calc(var(--tight) + var(--paper) - var(--pan) - 0.007 * var(--c));
   background: linear-gradient(#d6f0fba6, transparent 30%, transparent 73%, #e0f8fcaa 93%, #d2eff3 100%);
   opacity: var(--travel);
 }
@@ -326,7 +335,9 @@
 }
 
 /* One line when it fits, two when the words need them, never more. The pad
-   and its negative margin give the clamp's clipping edge room for a descender. */
+   and its negative margin give the clamp's clipping edge room for a descender
+   (0.07em of one hangs below the line box), and not for the top of a third
+   line, which would start 0.16em further down. */
 .now-headline {
   display: -webkit-box;
   max-width: 100%;
@@ -340,8 +351,8 @@
 }
 
 .now-hero .now-headline {
-  margin: calc(1.8 * var(--u) - 0.1em) 0 calc(0.8 * var(--u) - 0.2em);
-  padding: 0.1em 0.1em 0.2em;
+  margin: calc(1.8 * var(--u) - 0.1em) 0 calc(0.8 * var(--u) - 0.11em);
+  padding: 0.1em 0.1em 0.11em;
 }
 
 .now-caption {
@@ -486,6 +497,10 @@
   background: linear-gradient(to top, transparent 0, var(--beam) 34%, var(--beam) 100%);
   box-shadow: inset calc(0.3 * var(--u)) 0 calc(0.6 * var(--u)) #ffffff77, 0 0 8px #fff9;
   transform: translateX(-50%);
+  /* A light that changes state grows to it: when the first projection lands,
+     and when something the owner did reaches its area. Its height is a share
+     of the water, so the scene's own motion does not set this off. */
+  transition: height 180ms ease-out;
 }
 
 /* Content-box, as the specimen has it: the pale rim is outside the point. */
@@ -680,10 +695,12 @@
   display: none;
 }
 
-/* The last line on screen fades while there is more under it. */
+/* The last line on screen fades while there is more under it, by no more than
+   there is (`--below`, from Journal.tsx). */
 .now-page[data-more='true'] {
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 9 * var(--u)), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 9 * var(--u)), transparent);
+  --fade: min(7 * var(--u), var(--below, 0px));
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
 }
 
 .now-page > * {
@@ -693,7 +710,7 @@
 /* Two stretches of quiet: above the agenda and below it. They give way before
    the words do, which is what lets a two-line heading keep three rows. */
 .now-page > .now-gap {
-  flex: 1000 0 10px;
+  flex: 1000 0 calc(4 * var(--u));
   max-height: calc(7.682 * var(--u));
 }
 
@@ -701,11 +718,6 @@
   flex: 1000 0 4px;
   max-height: calc(2.792 * var(--u));
   content: '';
-}
-
-/* With more than three rows, show the fourth begin. */
-.now-page[data-long='true'] > .now-gap {
-  flex-basis: calc(5.6 * var(--u));
 }
 
 .now-lead {
@@ -723,8 +735,8 @@
 }
 
 .now-lead .now-headline {
-  margin: -0.1em -0.1em calc(0.8 * var(--u) - 0.2em);
-  padding: 0.1em 0.1em 0.2em;
+  margin: -0.1em -0.1em calc(0.8 * var(--u) - 0.11em);
+  padding: 0.1em 0.1em 0.11em;
   font-size: calc(var(--lk-scale) * 8.21 * var(--u));
   text-wrap: wrap;
 }
@@ -813,19 +825,24 @@
 }
 
 .now-rows {
-  display: grid;
+  display: flex;
   flex: 1 0 auto;
-  align-content: start;
-  /* 44px at least, the specimen's 48.8 when there is room for it. */
-  grid-auto-rows: minmax(max-content, calc(var(--lk-scale) * 12.4205 * var(--u)));
+  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* 44px at least, the specimen's 48.8 when there is room for it. */
 .now-row {
   display: flex;
   min-height: 44px;
+  max-height: calc(var(--lk-scale) * 12.4205 * var(--u));
+  flex: 1 0 auto;
+}
+
+.now-row[data-whole='true'] {
+  max-height: none;
 }
 
 .now-event,
@@ -853,6 +870,7 @@
   display: -webkit-box;
   min-width: 0;
   overflow: hidden;
+  line-height: 1.2;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -920,4 +938,260 @@
   background: var(--lk-blue-deep);
   box-shadow: 0 2px 6px #00345320, 0 0 0 calc(1.05 * var(--u)) #d2e7ef;
   color: #fffdf5;
+}
+
+/* ── One tap deeper ───────────────────────────────────────────────────────── */
+
+/* These draw inside the shared sheet, whose own width is the unit: `cqw` here
+   is the sheet's, as it is everywhere in lakeside.css. */
+
+.now-part {
+  margin: max(18px, 5.2cqw) 0 0;
+}
+
+.now-part > .lk-kicker {
+  margin: 0 0 max(6px, 1.8cqw);
+}
+
+.now-part > .lk-text,
+.lk-sheet > .lk-text {
+  margin: 0;
+}
+
+.lk-sheet > .lk-text + .lk-small {
+  margin: max(4px, 1.2cqw) 0 0;
+}
+
+.now-caption-line {
+  margin: 0 0 max(10px, 3cqw);
+}
+
+.now-options {
+  display: grid;
+  gap: max(8px, 2.3cqw);
+  margin-top: max(18px, 5.2cqw);
+}
+
+.now-facts {
+  display: grid;
+  gap: max(8px, 2.2cqw);
+  margin: max(8px, 2.4cqw) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-facts li {
+  display: flex;
+  flex-direction: column;
+}
+
+.now-part > .now-facts {
+  margin-top: 0;
+}
+
+.now-fact-label {
+  color: #2b4a56;
+  font: 400 calc(var(--lk-scale) * max(13px, 3.8cqw)) / 1.4 var(--lk-sans);
+}
+
+/* Seven to a line, whether it is one week or four. */
+.now-days {
+  display: grid;
+  gap: max(6px, 1.8cqw) 0;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-days li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: max(4px, 1.2cqw);
+}
+
+.now-day {
+  /* The area's colour, deepened enough to be seen on paper whatever it is. */
+  --edge: color-mix(in srgb, var(--beam) 72%, #123e52);
+  position: relative;
+  width: max(20px, 5.4cqw);
+  aspect-ratio: 1;
+  border: 1.5px solid #a9b8b8;
+  border-radius: 50%;
+}
+
+.now-day[data-state='some'] {
+  border-color: var(--edge);
+  background: var(--beam);
+}
+
+.now-day[data-state='planned'] {
+  border: 1.5px dashed var(--edge);
+}
+
+.now-day[data-state='planned']::after {
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  background: var(--edge);
+  content: '';
+}
+
+.now-day-initial {
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(11px, 3cqw)) / 1 var(--lk-sans);
+}
+
+.now-month-link {
+  margin-left: -0.25em;
+  margin-top: 2px;
+}
+
+.now-comparison {
+  margin: max(8px, 2.4cqw) 0 0;
+}
+
+/* The app's one backup line, at a size to be read rather than glanced at, with
+   its retry made a real target. */
+.now-backup-detail > div {
+  gap: max(10px, 3cqw);
+  font: 400 calc(var(--lk-scale) * max(14px, 4cqw)) / 1.5 var(--lk-sans);
+}
+
+.now-backup-detail button {
+  min-height: 44px;
+  width: 100%;
+  border-radius: max(10px, 3cqw);
+  background: var(--lk-wash);
+  color: #195576;
+  font-weight: 700;
+}
+
+/* ── Other shapes of screen ───────────────────────────────────────────────── */
+
+/* VERY SHORT, about 5:8 and under — a small phone in a browser. There is no
+   more water to draw in, so the pill and the microphone share a row. */
+@container now-stage (min-aspect-ratio: 62 / 100) and (max-aspect-ratio: 70 / 100) {
+  .now-frame {
+    --row: calc(16 * var(--u));
+    --grow: 0px;
+    --paper: min(0.477 * var(--c), 0.57 * var(--h));
+    /* The lights stand on the row at rest, and on the paper when it is up. */
+    --lights-y: calc(var(--h) - 26px - var(--row) - 0.137 * var(--c));
+    --lift: calc(var(--lights-y) - (var(--h) - var(--paper) - 0.15347 * var(--c)));
+  }
+
+  .now-lights {
+    top: calc(var(--lights-y) + var(--sky));
+  }
+
+  .now-later-row {
+    top: auto;
+    right: calc(4% + var(--row) + 3 * var(--u));
+    bottom: calc(var(--tight) + 14px);
+    height: var(--row);
+    align-items: center;
+  }
+
+  .now-frame .now-later {
+    width: 100%;
+  }
+
+  .now-frame .now-overview .now-pulse {
+    right: 4%;
+    bottom: calc(var(--tight) + 14px);
+    left: auto;
+  }
+
+  .now-page > .now-gap {
+    flex-basis: calc(2 * var(--u));
+  }
+}
+
+/* WIDE — a tablet, a laptop. The same portrait at the height there is, on a
+   calm ground. Never narrower than a small phone if there is height for one. */
+@container now-stage (min-aspect-ratio: 70 / 100) and (min-height: 540px) {
+  .now-frame {
+    width: max(100cqh * 393 / 852, min(62cqh, 360px));
+  }
+}
+
+/* A PHONE ON ITS SIDE. The painting keeps the truck, the cabin and the lights,
+   square, on the left; the words and then the paper take the rest. The paper
+   covers none of the lake here, so the lake has no need to move for it. */
+@container now-stage (min-aspect-ratio: 115 / 100) and (max-height: 539.98px) {
+  .now-frame {
+    --u: calc(min(100cqh, 46cqw) / 100);
+    --sky: calc(53.2 * var(--u));
+    --tight: 0px;
+    --pan: 0px;
+    --lift: 0px;
+    --side: calc(100 * var(--u));
+    background: var(--now-calm);
+  }
+
+  .now-comp {
+    width: var(--side);
+  }
+
+  .now-backdrop::before {
+    display: none;
+  }
+
+  .now-lights {
+    top: calc(61.7% - 13.2 * var(--u));
+    left: max(3.6%, var(--inset-left));
+  }
+
+  .now-hero {
+    top: calc(var(--sky) + 0.17 * var(--h));
+    left: calc(100% + 6 * var(--u));
+    width: calc(100cqw - var(--side) - 12 * var(--u) - var(--inset-right));
+  }
+
+  .now-later-row {
+    top: auto;
+    right: auto;
+    bottom: calc(var(--c) - var(--sky) - var(--h) + max(6 * var(--u), var(--inset-bottom) + 8px));
+    left: calc(100% + 6 * var(--u));
+    width: calc(100cqw - var(--side) - 31 * var(--u) - var(--inset-right));
+    height: calc(16 * var(--u));
+    align-items: center;
+  }
+
+  .now-frame .now-later {
+    width: 100%;
+  }
+
+  .now-frame .now-overview .now-pulse {
+    bottom: calc(var(--c) - var(--sky) - var(--h) + max(6 * var(--u), var(--inset-bottom) + 8px));
+    left: calc(100cqw - 22 * var(--u) - var(--inset-right));
+  }
+
+  .now-paper {
+    top: 0;
+    left: var(--side);
+    padding-right: var(--inset-right);
+    border-radius: calc(6.8 * var(--u)) 0 0;
+  }
+
+  .now-dock {
+    height: calc(18 * var(--u));
+    min-height: 60px;
+    padding-bottom: max(1 * var(--u), var(--inset-bottom) - 12px);
+  }
+
+  /* Sheets come up beside the painting. The shared sheet takes its type from
+     the width around it, which on its side is the whole phone's; here it takes
+     it from its own. */
+  .now-frame > .lk-mask {
+    justify-content: flex-end;
+  }
+
+  .now-frame > .lk-mask > .lk-sheet {
+    container-type: inline-size;
+    padding: 22px max(24px, var(--inset-right)) calc(24px + var(--inset-bottom)) 24px;
+  }
 }
