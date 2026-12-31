@@ -251,9 +251,16 @@ export class FakeDevice {
     return this.upsert(at, 'context', id, row)
   }
 
-  /** `ref` is the linked record's own ref and becomes the entity id: `tower:<id>`, `pulse:<id>`. */
-  areaLink(at: number, ref: string, fields: Pick<AreaLinkRow, 'areas'> & Partial<Omit<AreaLinkRow, 'id'>>): this {
-    const row: Omit<AreaLinkRow, 'id'> = {
+  /**
+   * `ref` is the linked record's own ref and becomes the entity id: `tower:<id>`,
+   * `pulse:<id>`. `hasAreas` is worked out by the app's reader and never stored.
+   */
+  areaLink(
+    at: number,
+    ref: string,
+    fields: Pick<AreaLinkRow, 'areas'> & Partial<Omit<AreaLinkRow, 'id' | 'hasAreas'>>
+  ): this {
+    const row: Omit<AreaLinkRow, 'id' | 'hasAreas'> = {
       dueAt: null,
       estimateMin: null,
       pinned: false,
