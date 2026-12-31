@@ -35,6 +35,9 @@ export function useKeyboardShortcuts({
       if (
         target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||
+        // A drop-down takes letters too: typing one chooses an option. Left
+        // out, `w` in a habit's category list changed the view instead.
+        target.tagName === 'SELECT' ||
         target.isContentEditable
       ) {
         return;
