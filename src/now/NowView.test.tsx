@@ -18,6 +18,7 @@ import type { NowCommands, NowModel, NowViewModel } from './viewModel';
 function commandSpies() {
   return {
     act: vi.fn(),
+    undo: vi.fn(),
     choose: vi.fn(),
     goDirection: vi.fn(),
     goRead: vi.fn(),
