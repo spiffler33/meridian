@@ -1,0 +1,130 @@
+{
+  "format": "meridian.settings",
+  "version": 1,
+  "weekStart": 7,
+  "weights": {
+    "essential": 6
+  },
+  "goals": [
+    {
+      "id": "example-habit-ferry",
+      "area": "self",
+      "kind": "wish",
+      "text": "Out on the ferry deck a few times a week",
+      "name": "Ferry",
+      "aliases": [
+        "the deck",
+        "the crossing"
+      ],
+      "importance": "essential",
+      "cadence": {
+        "count": 3,
+        "per": "week",
+        "unit": "days"
+      },
+      "counts": {
+        "habits": [
+          "example-habit-stretch"
+        ],
+        "activities": [
+          "harbour-crossing"
+        ]
+      },
+      "sources": {
+        "manual": true,
+        "pulse": "direct"
+      },
+      "startDay": "2027-01-04"
+    },
+    {
+      "id": "example-habit-loom",
+      "area": "build",
+      "kind": "wish",
+      "text": "A good length on the loom",
+      "name": "Loom",
+      "measure": {
+        "unit": "metres",
+        "atLeast": 2
+      },
+      "sources": {
+        "manual": true,
+        "pulse": "ask"
+      }
+    },
+    {
+      "id": "example-habit-bench",
+      "area": "work",
+      "kind": "commitment",
+      "text": "Hours at the bench with the door shut",
+      "name": "Bench",
+      "importance": "important",
+      "days": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "cadence": {
+        "count": 7.5,
+        "per": "week",
+        "unit": "hours"
+      }
+    },
+    {
+      "id": "example-habit-orchard",
+      "area": "family",
+      "kind": "wish",
+      "text": "All of us to the orchard",
+      "name": "Orchard",
+      "importance": "nice",
+      "cadence": {
+        "count": 1,
+        "per": "month"
+      }
+    },
+    {
+      "id": "example-habit-glue",
+      "area": "self",
+      "kind": "limit",
+      "text": "No glue pots left open",
+      "name": "Open glue pots",
+      "limit": {
+        "max": 0,
+        "per": "day"
+      }
+    },
+    {
+      "id": "example-habit-lamps",
+      "area": "self",
+      "kind": "limit",
+      "text": "Lamps left burning in the workshop",
+      "name": "Lamps left on",
+      "importance": "important",
+      "limit": {
+        "max": 2,
+        "per": "week",
+        "unit": "days",
+        "cap": 0.5
+      }
+    },
+    {
+      "id": "example-habit-whistle",
+      "area": "health",
+      "kind": "wish",
+      "text": "Practise the tin whistle",
+      "name": "Whistle",
+      "sources": {
+        "manual": true,
+        "pulse": "direct"
+      }
+    },
+    {
+      "id": "example-habit-permit",
+      "area": "build",
+      "kind": "commitment",
+      "text": "Get the boatshed permit in",
+      "name": "Permit",
+      "outcome": true
+    }
+  ]
+}

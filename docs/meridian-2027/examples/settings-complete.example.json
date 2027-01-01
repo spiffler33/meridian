@@ -1,0 +1,31 @@
+{
+  "format": "meridian.settings",
+  "version": 1,
+  "timeZone": "Pacific/Auckland",
+  "labels": { "work": "Kite loft", "build": "Boatshed" },
+  "weekStart": 1,
+  "weights": { "essential": 6, "important": 3, "nice": 1 },
+  "goals": [
+    { "id": "complete-intent-health", "area": "health", "kind": "wish", "text": "Strong enough for the long coast walk in spring", "intentionYear": 2027 },
+    { "id": "complete-intent-work", "area": "work", "kind": "wish", "text": "Fewer, better kites", "intentionYear": 2027 },
+    { "id": "complete-intent-family", "area": "family", "kind": "wish", "text": "Be at the table, not just near it", "intentionYear": 2027 },
+    { "id": "complete-intent-build", "area": "build", "kind": "wish", "text": "Get the boatshed catalogue in front of people", "intentionYear": 2027 },
+    { "id": "complete-intent-self", "area": "self", "kind": "wish", "text": "Keep a corner of each week for wandering", "intentionYear": 2027 },
+
+    { "id": "complete-stretch", "area": "health", "kind": "commitment", "text": "Stretch before the day starts", "name": "Stretch", "importance": "essential", "cadence": { "count": 1, "per": "day", "unit": "days" }, "sources": { "manual": true, "pulse": "direct" }, "startDay": "2027-01-01" },
+    { "id": "complete-swim", "area": "health", "kind": "wish", "text": "Swim at the lido a few times a week", "name": "Swim", "aliases": ["the lido", "lengths"], "importance": "important", "cadence": { "count": 3, "per": "week", "unit": "days" }, "sources": { "manual": true, "pulse": "direct" } },
+    { "id": "complete-walk", "area": "health", "kind": "wish", "text": "A proper walk along the harbour at the weekend", "name": "Harbour walk", "aliases": ["the harbour"], "importance": "nice", "days": [6, 7], "measure": { "unit": "km", "atLeast": 4 }, "sources": { "manual": true, "pulse": "ask" } },
+    { "id": "complete-suppers", "area": "health", "kind": "limit", "text": "Late suppers on two evenings a week at most", "name": "Late suppers", "importance": "important", "limit": { "max": 2, "per": "week", "unit": "days", "cap": 0.7 }, "sources": { "manual": true, "pulse": "direct" } },
+
+    { "id": "complete-plan", "area": "work", "kind": "commitment", "text": "Plan the day before the loft opens", "name": "Plan the day", "importance": "essential", "days": [1, 2, 3, 4, 5], "outcome": true, "sources": { "manual": true, "pulse": "direct" } },
+    { "id": "complete-bench", "area": "work", "kind": "commitment", "text": "Hours at the bench with the door shut", "name": "Bench", "importance": "important", "days": [1, 2, 3, 4, 5], "cadence": { "count": 10, "per": "week", "unit": "hours" }, "sources": { "manual": true, "pulse": "ask" } },
+    { "id": "complete-desk", "area": "work", "kind": "wish", "text": "Leave the desk before dark", "name": "Leave before dark", "sources": { "manual": true, "pulse": "off" } },
+
+    { "id": "complete-supper-together", "area": "family", "kind": "wish", "text": "Supper together at the long table", "name": "Supper together", "importance": "essential", "cadence": { "count": 4, "per": "week", "unit": "days" }, "sources": { "manual": true, "pulse": "ask" } },
+    { "id": "complete-read-aloud", "area": "family", "kind": "wish", "text": "Read aloud at bedtime", "name": "Read aloud", "aliases": ["the bedtime chapter"], "importance": "important", "measure": { "unit": "pages", "atLeast": 10 }, "sources": { "manual": true, "pulse": "direct" } },
+    { "id": "complete-orchard", "area": "family", "kind": "wish", "text": "All of us out to the orchard", "name": "Orchard", "importance": "nice", "cadence": { "count": 2, "per": "month", "unit": "times" }, "sources": { "manual": true, "pulse": "ask" } },
+
+    { "id": "complete-catalogue", "area": "build", "kind": "commitment", "text": "A sitting on the boatshed catalogue", "name": "Catalogue", "importance": "essential", "cadence": { "count": 3, "per": "week", "unit": "times" }, "sources": { "manual": true, "pulse": "direct" }, "startDay": "2027-01-04" },
+    { "id": "complete-midnight", "area": "build", "kind": "limit", "text": "Tinkering past midnight", "name": "Past midnight", "importance": "nice", "limit": { "max": 0, "per": "day" }, "sources": { "manual": true, "pulse": "ask" } }
+  ]
+}
