@@ -1158,6 +1158,15 @@ export function subscribeSession(listener: () => void): () => void {
   };
 }
 
+/**
+ * Every event the session holds: the cached journal and whatever is queued.
+ * For a reader that needs what the fold lets go of (`noteHistory.ts`). In no
+ * order, and with an event in it twice where it is in both. Never to be changed.
+ */
+export function sessionJournal(): readonly JournalEvent[] {
+  return sessionEvents;
+}
+
 /** The folded state of the session. */
 export function currentState(): FoldedState {
   return sessionState;

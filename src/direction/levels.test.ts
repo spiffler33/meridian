@@ -59,10 +59,10 @@ describe('the numbers in the specification', () => {
   });
 
   it('is 30% at zero, 65% when nothing is known and 100% when full', () => {
-    const one = [habit('walk', daily)];
-    expect(level(one, [tap('walk', TODAY, 'missed')]).brightness).toBeCloseTo(0.3, 10);
+    const one = [habit('whittle', daily)];
+    expect(level(one, [tap('whittle', TODAY, 'missed')]).brightness).toBeCloseTo(0.3, 10);
     expect(level(one, [])).toMatchObject({ brightness: 0.65, weighted: true, contributions: [{ basis: 'neutral', value: 0.5 }] });
-    expect(level(one, [tap('walk', TODAY)]).brightness).toBe(1);
+    expect(level(one, [tap('whittle', TODAY)]).brightness).toBe(1);
     expect(level([], [])).toMatchObject({ brightness: 0.65, height: 0, weighted: false, contributions: [] });
   });
 
@@ -83,26 +83,26 @@ describe('the numbers in the specification', () => {
 });
 
 describe('a habit nobody has said enough about', () => {
-  const walk = habit('walk');
+  const whittle = habit('whittle');
 
   it('is never weighed, and still raises its light when it is ticked', () => {
-    const before = project(moment(NOW, [walk], []));
-    const after = project(moment(NOW, [walk], [tap('walk', TODAY)]));
+    const before = project(moment(NOW, [whittle], []));
+    const after = project(moment(NOW, [whittle], [tap('whittle', TODAY)]));
     expect(before.lights.health.state).toBe('unknown');
-    expect(after.lights.health).toEqual({ state: 'some', refs: [`observation:m:walk:${TODAY}`] });
+    expect(after.lights.health).toEqual({ state: 'some', refs: [`observation:m:whittle:${TODAY}`] });
     for (const { levels } of [before, after]) {
       expect(levels?.health).toMatchObject({ brightness: 0.65, weighted: false, contributions: [] });
     }
     expect(after.levels?.health.height).toBeGreaterThan(before.levels?.health.height ?? 1);
     // Ticked every day for a month, it is still nobody's idea of enough.
-    expect(project(moment(NOW, [walk], taps('walk', span('2026-12-12', TODAY)))).lights.health.state).toBe('some');
+    expect(project(moment(NOW, [whittle], taps('whittle', span('2026-12-12', TODAY)))).lights.health.state).toBe('some');
   });
 });
 
 describe('silence', () => {
-  const walk = [habit('walk', daily)];
-  const full = taps('walk', span('2027-01-04', '2027-01-10'));
-  const valueOn = (day: string, goals: Goal[] = walk, said = full) => level(goals, said, `${day} 21:00`).contributions[0];
+  const whittle = [habit('whittle', daily)];
+  const full = taps('whittle', span('2027-01-04', '2027-01-10'));
+  const valueOn = (day: string, goals: Goal[] = whittle, said = full) => level(goals, said, `${day} 21:00`).contributions[0];
 
   it('carries three eligible days, drifts, and is back at neutral by the fourteenth', () => {
     for (const day of ['2027-01-10', '2027-01-11', '2027-01-13']) expect(valueOn(day).value).toBe(1);
@@ -116,8 +116,8 @@ describe('silence', () => {
   });
 
   it('counts only the days it is asked on', () => {
-    const weekdays = [habit('walk', { days: [1, 2, 3, 4, 5] })];
-    const said = taps('walk', span('2027-01-04', '2027-01-08'));
+    const weekdays = [habit('whittle', { days: [1, 2, 3, 4, 5] })];
+    const said = taps('whittle', span('2027-01-04', '2027-01-08'));
     // Wednesday: two silent weekdays gone by, and a weekend that asked nothing.
     expect(valueOn('2027-01-13', weekdays, said)).toMatchObject({ value: 1, basis: 'carried' });
     expect(valueOn('2027-01-14', weekdays, said).value).toBe(1);
@@ -125,8 +125,8 @@ describe('silence', () => {
   });
 
   it('stops the clock while the owner has suspended it', () => {
-    const input = moment('2027-01-25 21:00', walk, full);
-    const eased = { ...input, profile: profile({ goals: walk, contexts: [context('Rest', '2027-01-11', '2027-01-24', { effect: 'ease', areas: ['health'] })] }) };
+    const input = moment('2027-01-25 21:00', whittle, full);
+    const eased = { ...input, profile: profile({ goals: whittle, contexts: [context('Rest', '2027-01-11', '2027-01-24', { effect: 'ease', areas: ['health'] })] }) };
     expect(levelAt(input).contributions[0].value).toBe(0.5);
     expect(levelAt(eased).contributions[0]).toMatchObject({ value: 1, basis: 'observed' });
   });
@@ -140,8 +140,8 @@ describe('silence', () => {
   });
 
   it('has no cliff on a Monday or on the first of a month', () => {
-    const goals = [habit('train', weekly(3)), habit('visit', { cadence: { count: 2, per: 'month' } })];
-    const said = [...taps('train', ['2027-01-27', '2027-01-29', '2027-01-31']), ...taps('visit', ['2027-01-10', '2027-01-28'])];
+    const goals = [habit('carve', weekly(3)), habit('visit', { cadence: { count: 2, per: 'month' } })];
+    const said = [...taps('carve', ['2027-01-27', '2027-01-29', '2027-01-31']), ...taps('visit', ['2027-01-10', '2027-01-28'])];
     // Sunday 31 January, then Monday the 1st.
     expect(level(goals, said, '2027-02-01 09:00')).toEqual(level(goals, said, '2027-01-31 21:00'));
   });
@@ -168,12 +168,12 @@ describe('a ceiling', () => {
 
   it('caps its own light only where the owner said so, and lets go when the week ends', () => {
     const capped = { ...two, limit: { max: 2, per: 'week' as const, unit: 'days', cap: 0.4 } };
-    const walk = habit('walk', { ...daily, importance: 'essential' });
+    const whittle = habit('whittle', { ...daily, importance: 'essential' });
     const over = ['2027-01-11', '2027-01-12', '2027-01-13'].map(day => tap('late', day));
-    const said = [...over, ...taps('walk', span('2027-01-07', '2027-01-18'))];
-    expect(level([two, walk], said, '2027-01-13 21:00').brightness).toBeGreaterThan(0.6);
-    expect(level([capped, walk], said, '2027-01-13 21:00').brightness).toBe(0.4);
-    expect(level([capped, walk], said, '2027-01-18 21:00').brightness).toBeGreaterThan(0.6);
+    const said = [...over, ...taps('whittle', span('2027-01-07', '2027-01-18'))];
+    expect(level([two, whittle], said, '2027-01-13 21:00').brightness).toBeGreaterThan(0.6);
+    expect(level([capped, whittle], said, '2027-01-13 21:00').brightness).toBe(0.4);
+    expect(level([capped, whittle], said, '2027-01-18 21:00').brightness).toBeGreaterThan(0.6);
   });
 
   it('touches no other light', () => {
@@ -277,12 +277,12 @@ describe('for any record at all', () => {
 describe('what the lights never do', () => {
   it('the dimmest one does not become the headline', () => {
     const goals = [
-      habit('walk', { ...daily, importance: 'essential' }),
+      habit('whittle', { ...daily, importance: 'essential' }),
       habit('ring', { ...weekly(3), kind: 'commitment' }, 'family'),
     ];
     const calendar = { status: 'current' as const, events: [], allDay: [] };
     // Health is as dark as a light gets and nobody has said a word of Family.
-    const dark = span('2027-01-05', '2027-01-11').map(day => tap('walk', day, 'missed'));
+    const dark = span('2027-01-05', '2027-01-11').map(day => tap('whittle', day, 'missed'));
     const now = `${TODAY} 11:00`;
     const silent = project(moment(now, goals, [], { calendar }));
     const answer = project(moment(now, goals, dark, { calendar }));
@@ -295,49 +295,49 @@ describe('what the lights never do', () => {
   it('does not suggest what was done today, was said not to be, or is not asked', () => {
     const calendar = { status: 'current' as const, events: [], allDay: [] };
     const titleWith = (goal: Goal, said: Observation[]) => project(moment(`${TODAY} 11:00`, [goal], said, { calendar })).direction.title;
-    const walk = habit('walk', daily);
-    expect(titleWith(walk, [])).toBe('walk');
-    expect(titleWith(walk, [tap('walk', TODAY, 'done', '09:00')])).not.toBe('walk');
-    expect(titleWith(walk, [tap('walk', TODAY, 'missed', '09:00')])).not.toBe('walk');
-    expect(titleWith(habit('walk', { days: [6, 7] }), [])).not.toBe('walk');
+    const whittle = habit('whittle', daily);
+    expect(titleWith(whittle, [])).toBe('whittle');
+    expect(titleWith(whittle, [tap('whittle', TODAY, 'done', '09:00')])).not.toBe('whittle');
+    expect(titleWith(whittle, [tap('whittle', TODAY, 'missed', '09:00')])).not.toBe('whittle');
+    expect(titleWith(habit('whittle', { days: [6, 7] }), [])).not.toBe('whittle');
   });
 
-  it('a tagged meal does not train anybody', () => {
-    const train = habit('train', weekly(3));
+  it('a tagged meal does not carve anybody', () => {
+    const carve = habit('carve', weekly(3));
     const meals = ['2027-01-09', '2027-01-10', '2027-01-11'].map((day, at) =>
       fact(`meal-${at}`, `${day} 13:00`, ['health'], { tags: { activity: 'lunch' } })
     );
-    const answer = project(moment(NOW, [train], [], { evidence: meals }));
+    const answer = project(moment(NOW, [carve], [], { evidence: meals }));
     expect(answer.lights.health.state).toBe('some');
     expect(answer.levels?.health.contributions[0].value).toBe(0.5);
   });
 });
 
 describe('the state beside the level', () => {
-  it('is enough when all that matters is, and not for one vitamin', () => {
-    const goals = [habit('train', weekly(3)), habit('vitamin', { ...daily, importance: 'nice' })];
+  it('is enough when all that matters is, and not for one whistle', () => {
+    const goals = [habit('carve', weekly(3)), habit('whistle', { ...daily, importance: 'nice' })];
     const state = (said: Observation[]) => project(moment(NOW, goals, said)).lights.health.state;
-    expect(state([tap('vitamin', TODAY)])).toBe('some');
-    expect(state(taps('train', ['2027-01-08', '2027-01-10', '2027-01-11']))).toBe('enough');
+    expect(state([tap('whistle', TODAY)])).toBe('some');
+    expect(state(taps('carve', ['2027-01-08', '2027-01-10', '2027-01-11']))).toBe('enough');
   });
 
   it('is not reached by doing more of one thing than was asked', () => {
-    const goals = [habit('train', weekly(3)), habit('deep', { cadence: { count: 10, per: 'week', unit: 'hours' } })];
+    const goals = [habit('carve', weekly(3)), habit('deep', { cadence: { count: 10, per: 'week', unit: 'hours' } })];
     const hours = (value: number) => note('n', 'deep', TODAY, { amount: { value, unit: 'hours', quality: 'stated' } });
     const state = (said: Observation[]) => project(moment(NOW, goals, said)).lights.health.state;
-    expect(state(taps('train', span('2027-01-06', TODAY)))).toBe('some');
+    expect(state(taps('carve', span('2027-01-06', TODAY)))).toBe('some');
     expect(state([hours(60)])).toBe('some');
-    const met = [...taps('train', ['2027-01-08', '2027-01-09', '2027-01-10']), hours(10)];
+    const met = [...taps('carve', ['2027-01-08', '2027-01-09', '2027-01-10']), hours(10)];
     expect(state(met)).toBe('enough');
     // And more on top of enough changes neither the word nor the light.
-    const more = [...met, tap('train', TODAY), note('m', 'deep', '2027-01-11', { amount: { value: 30, unit: 'hours', quality: 'stated' } })];
+    const more = [...met, tap('carve', TODAY), note('m', 'deep', '2027-01-11', { amount: { value: 30, unit: 'hours', quality: 'stated' } })];
     expect(state(more)).toBe('enough');
     expect(level(goals, more)).toMatchObject({ brightness: level(goals, met).brightness, height: 1 });
   });
 
   it('holds still all day when nothing is said, even on a day a carried standing is fading', () => {
-    const goals = [habit('train', weekly(3)), habit('read', weekly(1))];
-    for (const said of [taps('train', ['2027-01-06', '2027-01-08', '2027-01-10']), taps('train', ['2026-12-28', '2026-12-30', '2027-01-01'])]) {
+    const goals = [habit('carve', weekly(3)), habit('read', weekly(1))];
+    for (const said of [taps('carve', ['2027-01-06', '2027-01-08', '2027-01-10']), taps('carve', ['2026-12-28', '2026-12-30', '2027-01-01'])]) {
       const all = [...said, tap('read', '2027-01-07')];
       const at = (time: string) => project(moment(`${TODAY} ${time}`, goals, all));
       const first = at('00:01');
@@ -349,8 +349,8 @@ describe('the state beside the level', () => {
   });
 
   it('never asks for attention over a miss or a broken ceiling', () => {
-    const goals = [habit('walk', daily), habit('late', { kind: 'limit', limit: { max: 0, per: 'day' } })];
-    const said = [tap('walk', TODAY, 'missed'), tap('late', TODAY)];
+    const goals = [habit('whittle', daily), habit('late', { kind: 'limit', limit: { max: 0, per: 'day' } })];
+    const said = [tap('whittle', TODAY, 'missed'), tap('late', TODAY)];
     const { lights, levels } = project(moment(NOW, goals, said));
     expect(lights.health.state).toBe('some');
     expect(levels?.health.height).toBe(0);
@@ -358,13 +358,13 @@ describe('the state beside the level', () => {
 
   it('counts a note and the check beside it as one thing', () => {
     const evidence = [fact('n1', `${TODAY} 08:14`, ['health'])];
-    const said = [note('n1', 'walk', TODAY), tap('walk', TODAY)];
-    expect(project(moment(NOW, [habit('walk')], said, { evidence })).lights.health.refs).toEqual(['pulse:n1']);
+    const said = [note('n1', 'whittle', TODAY), tap('whittle', TODAY)];
+    expect(project(moment(NOW, [habit('whittle')], said, { evidence })).lights.health.refs).toEqual(['pulse:n1']);
   });
 
   it('puts a note about yesterday on yesterday', () => {
     const evidence = [fact('n1', `${TODAY} 08:14`, ['health'])];
-    const said = [note('n1', 'walk', '2027-01-11', { assertedAtMs: sgt(`${TODAY} 08:14`) })];
-    expect(project(moment(NOW, [habit('walk')], said, { evidence })).lights.health.refs).toEqual(['observation:p:n1:walk:2027-01-11']);
+    const said = [note('n1', 'whittle', '2027-01-11', { assertedAtMs: sgt(`${TODAY} 08:14`) })];
+    expect(project(moment(NOW, [habit('whittle')], said, { evidence })).lights.health.refs).toEqual(['observation:p:n1:whittle:2027-01-11']);
   });
 });

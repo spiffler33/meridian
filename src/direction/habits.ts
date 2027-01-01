@@ -43,6 +43,7 @@ import type {
   Per,
   Unit,
 } from './habitTypes';
+import { PARTS, WHOLE_MORNING, WORK_MORNING_ID, coveredWords, isMorningOn, morningGoal, partsCovered } from './morning';
 import { usableWeekStart } from './periods';
 import {
   MINUTES_PER_DAY,
@@ -56,7 +57,7 @@ import {
   usableZone,
   windowOnWeekday,
 } from './time';
-import type { Goal, Profile } from './types';
+import type { Goal, Profile, WorkMorning } from './types';
 
 // ============================================================================
 // What a goal asks for
@@ -83,7 +84,7 @@ export function askOf(goal: Goal): Ask {
     if (limit !== undefined) {
       return { kind: 'ceiling', per: limit.per, max: limit.max, unit: limit.unit ?? UNIT_TIMES, measure, cap: limit.cap ?? null };
     }
-    // "Under 2,200 kcal", with no period named, is about a day.
+    // "Under forty pages", with no period named, is about a day.
     if (measure?.atMost === undefined) return { kind: 'qualitative' };
     return { kind: 'ceiling', per: 'day', max: measure.atMost, unit: measure.unit, measure: null, cap: null };
   }
@@ -253,6 +254,8 @@ export type Habit = {
   goal: Goal;
   ask: Ask;
   title: string;
+  /** Set on the one that is the work morning and not a goal. */
+  lens?: WorkMorning;
   /** The local days something was said about, oldest first, none of them ahead. */
   spoken: readonly string[];
   on: (day: string) => DayRecord;
@@ -262,7 +265,7 @@ export type HabitBook = {
   today: string;
   zone: string;
   weekStart: number;
-  /** In the order the profile keeps its goals, the sentences among them. */
+  /** The work morning where there is one, then the profile's goals in their order, the sentences among them. */
   habits: readonly Habit[];
   of: (goalId: string) => Habit | undefined;
 };
@@ -291,7 +294,14 @@ export function readHabits({ nowMs, profile, observations }: HabitInput): HabitB
     if (said === undefined) about.set(observation.goalId, [observation]);
     else said.push(observation);
   }
-  const habits = profile.goals.map(goal => readHabit(goal, about.get(goal.id) ?? [], profile, zone, today));
+  const { workMorning } = profile.preferences;
+  const lens = isMorningOn(workMorning) ? workMorning : undefined;
+  const habits = [
+    ...(lens === undefined ? [] : [readHabit(morningGoal(lens), about.get(WORK_MORNING_ID) ?? [], profile, zone, today, lens)]),
+    ...profile.goals
+      .filter(goal => goal.id !== WORK_MORNING_ID)
+      .map(goal => readHabit(goal, about.get(goal.id) ?? [], profile, zone, today)),
+  ];
   const byId = new Map(habits.map(habit => [habit.goal.id, habit]));
   const book: HabitBook = {
     today,
@@ -304,7 +314,14 @@ export function readHabits({ nowMs, profile, observations }: HabitInput): HabitB
   return book;
 }
 
-function readHabit(goal: Goal, observations: readonly Observation[], profile: Profile, zone: string, today: string): Habit {
+function readHabit(
+  goal: Goal,
+  observations: readonly Observation[],
+  profile: Profile,
+  zone: string,
+  today: string,
+  lens?: WorkMorning
+): Habit {
   const ask = askOf(goal);
   const byDay = new Map<string, Observation[]>();
   for (const observation of distinct(observations)) {
@@ -319,12 +336,14 @@ function readHabit(goal: Goal, observations: readonly Observation[], profile: Pr
     goal,
     ask,
     title: habitTitle(goal),
+    ...(lens === undefined ? {} : { lens }),
     spoken: [...byDay.keys()].filter(day => day <= today).sort(compareCodeUnits),
     on: day => {
       const known = records.get(day);
       if (known !== undefined) return known;
       const at = { day, today, zone, asked: askedOn(goal, day), eased: isEased(day) };
-      const record = readDay(goal, ask, byDay.get(day) ?? [], at);
+      const said = byDay.get(day) ?? [];
+      const record = lens === undefined ? readDay(goal, ask, said, at) : readMorning(lens, said, at);
       records.set(day, record);
       return record;
     },
@@ -432,6 +451,29 @@ function readDay(goal: Goal, ask: Ask, said: readonly Observation[], at: OnThatD
   // A ceiling's "none", given as a figure.
   if (ask.kind === 'ceiling' && amount !== null && amount.whole && amount.value === 0) return be('missed', behind);
   return done();
+}
+
+/** One morning, from the reports of it. A second one of the same thing adds nothing. */
+function readMorning(lens: WorkMorning, said: readonly Observation[], { day, today, zone, asked, eased }: OnThatDay): DayRecord {
+  const { have, of, isWhole } = partsCovered(lens, said.map(one => one.part));
+  const behind = said.filter(one => one.part === WHOLE_MORNING || lens.parts.some(part => part.id === one.part));
+  const off = !asked || eased;
+  const status: DayStatus = day > today ? 'future' : isWhole ? 'confirmed' : off ? 'excused' : 'unknown';
+  const shown: HabitDay = {
+    day,
+    status,
+    times: status === 'confirmed' ? 1 : 0,
+    ...(status === 'unknown' && have > 0 ? { partial: { have, of, unit: PARTS } } : {}),
+    sources:
+      status === 'future'
+        ? []
+        : behind.map(one => ({
+            ...noteOf(one, zone, false),
+            ...(one.source === 'manual' ? { label: coveredWords(lens, one.part) } : {}),
+          })),
+    checkedByHand: status !== 'future' && behind.some(one => one.source === 'manual' && one.part === WHOLE_MORNING),
+  };
+  return { shown, asked, eased, firm: 0, whole: false };
 }
 
 /** The word that decides a day, and everything that says the same and was not overruled. */

@@ -22,17 +22,18 @@
  * keeps a fortnight.
  */
 
-import { habitUnit, hearsNotes } from '../direction';
+import { WORK_MORNING_ID, habitUnit, hearsNotes, isMorningOn } from '../direction';
 import { pulseObservationId } from '../direction/habitTypes';
 import type { Observation, Unit } from '../direction/habitTypes';
 import type { Goal, Profile } from '../direction/types';
 import { dayKey } from '../lib/calendar';
-import { noteIdOf, noteRef, readNoteReadRows, readObservationRows } from '../lib/directionRows';
-import type { NoteReadRow, ObservationRow } from '../lib/directionRows';
+import { noteIdOf, noteRef, readAreaReportRows, readNoteReadRows, readObservationRows } from '../lib/directionRows';
+import type { AreaReportRow, NoteReadRow, ObservationRow } from '../lib/directionRows';
 import { readMergedHabitCompletions, readPulseRows } from '../lib/entities';
-import type { HabitCompletion, PulseRow } from '../lib/entities';
+import type { Habit, HabitCompletion, PulseRow } from '../lib/entities';
 import { closeSpans, dayNutrition } from '../lib/ledger';
 import type { ClosedSpan } from '../lib/ledger';
+import { LEGACY_HABITS } from '../types';
 
 /** What the journal holds that can speak for a goal. */
 export type HabitRecords = {
@@ -41,6 +42,7 @@ export type HabitRecords = {
   notesRead: readonly NoteReadRow[];
   pulses: readonly PulseRow[];
   completions: readonly HabitCompletion[];
+  reports: readonly AreaReportRow[];
 };
 
 /** All of it, from the session. Only meaningful straight after `hydrate`. */
@@ -50,7 +52,13 @@ export function readHabitRecords(): HabitRecords {
     notesRead: readNoteReadRows(),
     pulses: readPulseRows(),
     completions: readMergedHabitCompletions(),
+    reports: readAreaReportRows(),
   };
+}
+
+/** What each old habit was called. The list the app once came with is there for names, and offers nothing. */
+export function checklistNames(habits: readonly Habit[]): Map<string, string> {
+  return new Map([...LEGACY_HABITS, ...habits].map(({ id, label }) => [id, label]));
 }
 
 /** The identity of a tick in the old checklist. Never stored, unless the owner has said that one is wrong. */
@@ -72,7 +80,31 @@ export function observationsOf(records: HabitRecords, { goals, preferences }: Pr
     ...fromChecklist(records.completions, goals),
     ...fromLabels(records, goals, preferences.timeZone, nowMs),
   ].filter((observation) => !wrong.has(observation.id));
-  return [...stored, ...derived];
+  const mornings = isMorningOn(preferences.workMorning) ? records.reports.flatMap(morningOf) : [];
+  return [...stored, ...derived, ...mornings];
+}
+
+/** The ref a report goes by everywhere, and the id of the assertion it is. */
+export function reportRef(id: string): string {
+  return `report:${id}`;
+}
+
+/** A report that covers the work morning, or a part of it, as what it says of that day's. */
+function morningOf({ id, day, morningPart, sourceRef, at }: AreaReportRow): Observation[] {
+  if (morningPart === null) return [];
+  const isNote = noteIdOf(sourceRef) !== null;
+  return [
+    {
+      id: reportRef(id),
+      goalId: WORK_MORNING_ID,
+      day,
+      state: 'done',
+      source: isNote ? 'pulse' : 'manual',
+      sourceRef: reportRef(id),
+      part: morningPart,
+      assertedAtMs: Date.parse(at),
+    },
+  ];
 }
 
 export function toObservation(row: ObservationRow): Observation {

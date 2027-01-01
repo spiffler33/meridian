@@ -48,117 +48,117 @@ describe('whether a goal is a habit, which one definition answers for everything
   });
 
   it('makes an outcome only of what the owner called one', () => {
-    expect(habitKind(habit('walk'))).toBe('qualitative');
-    expect(habitKind(habit('walk', { outcome: true }))).toBe('outcome');
-    expect(askOf(habit('walk', { days: [1, 2, 3, 4, 5] }))).toMatchObject({ kind: 'target', per: 'day' });
+    expect(habitKind(habit('whittle'))).toBe('qualitative');
+    expect(habitKind(habit('whittle', { outcome: true }))).toBe('outcome');
+    expect(askOf(habit('whittle', { days: [1, 2, 3, 4, 5] }))).toMatchObject({ kind: 'target', per: 'day' });
   });
 
   it('is asked on its own days, from the day it starts', () => {
-    const one = habit('walk', { days: [2], startDay: '2027-01-12' });
+    const one = habit('whittle', { days: [2], startDay: '2027-01-12' });
     expect(['2027-01-05', '2027-01-12', '2027-01-13', '2027-01-19'].map(day => askedOn(one, day))).toEqual([false, true, false, true]);
   });
 });
 
 describe('one day', () => {
-  const walk = habit('walk', daily);
+  const whittle = habit('whittle', daily);
 
   it('is unknown, excused, or ahead, and never a miss by itself', () => {
-    expect(dayOf(walk, [])).toEqual({ day: TODAY, status: 'unknown', times: 0, sources: [], checkedByHand: false });
-    expect(dayOf(habit('walk', { days: [6] }), []).status).toBe('excused');
-    expect(dayOf(walk, [tap('walk', '2027-01-13')], '2027-01-13').status).toBe('future');
+    expect(dayOf(whittle, [])).toEqual({ day: TODAY, status: 'unknown', times: 0, sources: [], checkedByHand: false });
+    expect(dayOf(habit('whittle', { days: [6] }), []).status).toBe('excused');
+    expect(dayOf(whittle, [tap('whittle', '2027-01-13')], '2027-01-13').status).toBe('future');
   });
 
   it('a tap and a note are one day, and taking the tap back leaves the note with its source', () => {
-    const both = dayOf(walk, [tap('walk', TODAY), note('n1', 'walk', TODAY, { wording: 'walked in early' })]);
+    const both = dayOf(whittle, [tap('whittle', TODAY), note('n1', 'whittle', TODAY, { wording: 'whittled in early' })]);
     expect(both).toMatchObject({ status: 'confirmed', times: 1, checkedByHand: true });
     expect(both.sources.map(({ label }) => label)).toEqual(['You checked it', 'From a note at 08:14']);
-    const left = dayOf(walk, [note('n1', 'walk', TODAY, { wording: 'walked in early' })]);
+    const left = dayOf(whittle, [note('n1', 'whittle', TODAY, { wording: 'whittled in early' })]);
     expect(left).toMatchObject({ status: 'confirmed', times: 1, checkedByHand: false });
-    expect(left.sources).toMatchObject([{ source: 'pulse', wording: 'walked in early', observationId: `p:n1:walk:${TODAY}` }]);
+    expect(left.sources).toMatchObject([{ source: 'pulse', wording: 'whittled in early', observationId: `p:n1:whittle:${TODAY}` }]);
   });
 
   it('goes by the owner’s last word, and by theirs over a connected source', () => {
-    const at = (state: Observation['state'], time: string, id: string) => note(id, 'walk', TODAY, { state, assertedAtMs: sgt(`${TODAY} ${time}`) });
-    expect(dayOf(walk, [tap('walk', TODAY, 'done', '09:00'), at('missed', '12:00', 'a')]).status).toBe('missed');
-    expect(dayOf(walk, [tap('walk', TODAY, 'done', '19:00'), at('missed', '12:00', 'a')]).status).toBe('confirmed');
-    const connected: Observation = { id: 'c:watch:1', goalId: 'walk', day: TODAY, state: 'done', source: 'connected', assertedAtMs: sgt(NOW) };
-    expect(dayOf(walk, [at('missed', '12:00', 'a'), connected]).status).toBe('missed');
+    const at = (state: Observation['state'], time: string, id: string) => note(id, 'whittle', TODAY, { state, assertedAtMs: sgt(`${TODAY} ${time}`) });
+    expect(dayOf(whittle, [tap('whittle', TODAY, 'done', '09:00'), at('missed', '12:00', 'a')]).status).toBe('missed');
+    expect(dayOf(whittle, [tap('whittle', TODAY, 'done', '19:00'), at('missed', '12:00', 'a')]).status).toBe('confirmed');
+    const connected: Observation = { id: 'c:watch:1', goalId: 'whittle', day: TODAY, state: 'done', source: 'connected', assertedAtMs: sgt(NOW) };
+    expect(dayOf(whittle, [at('missed', '12:00', 'a'), connected]).status).toBe('missed');
   });
 
   it('counts the same assertion, and two accounts of one event, once', () => {
-    const swim = habit('swim', weekly(3));
-    const one = note('a', 'swim', TODAY, { times: 1, sameAs: 'cal:lane' });
-    expect(dayOf(swim, [one, { ...one }]).times).toBe(1);
-    expect(dayOf(swim, [one, note('b', 'swim', TODAY, { times: 1, sameAs: 'cal:lane' })]).times).toBe(1);
-    expect(dayOf(swim, [one, note('b', 'swim', TODAY, { times: 1 })]).times).toBe(2);
-    expect(dayOf(swim, [one, tap('swim', TODAY)]).times).toBe(1);
+    const ferry = habit('ferry', weekly(3));
+    const one = note('a', 'ferry', TODAY, { times: 1, sameAs: 'cal:lane' });
+    expect(dayOf(ferry, [one, { ...one }]).times).toBe(1);
+    expect(dayOf(ferry, [one, note('b', 'ferry', TODAY, { times: 1, sameAs: 'cal:lane' })]).times).toBe(1);
+    expect(dayOf(ferry, [one, note('b', 'ferry', TODAY, { times: 1 })]).times).toBe(2);
+    expect(dayOf(ferry, [one, tap('ferry', TODAY)]).times).toBe(1);
   });
 
   it('compares an amount in the goal’s own unit only, and lets no guess decide', () => {
-    const sleep = habit('sleep', { measure: { unit: 'hours', atLeast: 8 } });
-    const slept = (value: number, more: object = {}, unit = 'hours') =>
-      dayOf(sleep, [note('a', 'sleep', TODAY, { amount: { value, unit, quality: 'stated', ...more } })]);
-    expect(slept(8).status).toBe('confirmed');
-    expect(slept(5)).toMatchObject({ status: 'unknown', partial: { have: 5, of: 8, unit: 'hours' } });
-    expect(slept(5, { total: true }).status).toBe('missed');
-    expect(slept(9, { quality: 'estimated' })).toMatchObject({ status: 'unknown', amount: { value: 9, quality: 'estimated' } });
-    expect(slept(480, {}, 'minutes')).toMatchObject({ status: 'unknown' });
+    const loom = habit('loom', { measure: { unit: 'hours', atLeast: 8 } });
+    const wove = (value: number, more: object = {}, unit = 'hours') =>
+      dayOf(loom, [note('a', 'loom', TODAY, { amount: { value, unit, quality: 'stated', ...more } })]);
+    expect(wove(8).status).toBe('confirmed');
+    expect(wove(5)).toMatchObject({ status: 'unknown', partial: { have: 5, of: 8, unit: 'hours' } });
+    expect(wove(5, { total: true }).status).toBe('missed');
+    expect(wove(9, { quality: 'estimated' })).toMatchObject({ status: 'unknown', amount: { value: 9, quality: 'estimated' } });
+    expect(wove(480, {}, 'minutes')).toMatchObject({ status: 'unknown' });
   });
 
   it('adds parts up, and lets a stated total stand for what came before it', () => {
-    const food = habit('food', { kind: 'limit', measure: { unit: 'kcal', atMost: 2200 } });
-    const ate = (id: string, value: number, time: string, more: object = {}) =>
-      note(id, 'food', TODAY, { assertedAtMs: sgt(`${TODAY} ${time}`), amount: { value, unit: 'kcal', quality: 'stated', ...more } });
-    const parts = [ate('a', 600, '08:00'), ate('b', 700, '13:00')];
-    expect(dayOf(food, parts).amount).toMatchObject({ value: 1300 });
-    const total = ate('c', 1500, '15:00', { quality: 'corrected', total: true });
-    expect(dayOf(food, [...parts, total]).amount).toMatchObject({ value: 1500, quality: 'corrected' });
-    expect(dayOf(food, [...parts, total, ate('d', 400, '19:00')]).amount).toMatchObject({ value: 1900 });
+    const rope = habit('rope', { kind: 'limit', measure: { unit: 'metres', atMost: 500 } });
+    const laid = (id: string, value: number, time: string, more: object = {}) =>
+      note(id, 'rope', TODAY, { assertedAtMs: sgt(`${TODAY} ${time}`), amount: { value, unit: 'metres', quality: 'stated', ...more } });
+    const parts = [laid('a', 600, '08:00'), laid('b', 700, '13:00')];
+    expect(dayOf(rope, parts).amount).toMatchObject({ value: 1300 });
+    const total = laid('c', 1500, '15:00', { quality: 'corrected', total: true });
+    expect(dayOf(rope, [...parts, total]).amount).toMatchObject({ value: 1500, quality: 'corrected' });
+    expect(dayOf(rope, [...parts, total, laid('d', 400, '19:00')]).amount).toMatchObject({ value: 1900 });
   });
 
   it('is excused while the owner eases its area, and not while they ease another', () => {
     const on = (areas: Goal['area'][]) =>
       readHabits({
         nowMs: sgt(NOW),
-        profile: profile({ goals: [walk], contexts: [context('Rest', '2027-01-10', '2027-01-14', { effect: 'ease', areas })] }),
+        profile: profile({ goals: [whittle], contexts: [context('Rest', '2027-01-10', '2027-01-14', { effect: 'ease', areas })] }),
       }).habits[0].on(TODAY).shown.status;
     expect([on(['health']), on([]), on(['work'])]).toEqual(['excused', 'excused', 'unknown']);
   });
 });
 
 describe('runs', () => {
-  const walk = habit('walk', daily);
+  const whittle = habit('whittle', daily);
   // Twenty-three days to the 9th, then two nobody spoke of.
-  const before = taps('walk', span('2026-12-18', '2027-01-09'));
+  const before = taps('whittle', span('2026-12-18', '2027-01-09'));
 
   it('keeps 23 in sight across two unknown days, and makes 26 of it when they are spoken for', () => {
-    expect(streak(walk, before)).toEqual({ unit: 'day', current: 0, last: { length: 23, from: '2026-12-18', to: '2027-01-09', endedBy: 'unknown' } });
-    expect(streak(walk, [...before, tap('walk', TODAY)])).toMatchObject({ current: 1, last: { length: 23 } });
-    const all = streak(walk, [...before, ...taps('walk', span('2027-01-10', TODAY))]);
+    expect(streak(whittle, before)).toEqual({ unit: 'day', current: 0, last: { length: 23, from: '2026-12-18', to: '2027-01-09', endedBy: 'unknown' } });
+    expect(streak(whittle, [...before, tap('whittle', TODAY)])).toMatchObject({ current: 1, last: { length: 23 } });
+    const all = streak(whittle, [...before, ...taps('whittle', span('2027-01-10', TODAY))]);
     expect(all).toEqual({ unit: 'day', current: 26, currentFrom: '2026-12-18', currentTo: TODAY });
   });
 
   it('is never bridged over a real miss', () => {
-    const said = [...before, ...taps('walk', ['2027-01-10', TODAY]), tap('walk', '2027-01-11', 'missed')];
-    expect(streak(walk, said)).toEqual({ unit: 'day', current: 1, currentFrom: TODAY, currentTo: TODAY });
+    const said = [...before, ...taps('whittle', ['2027-01-10', TODAY]), tap('whittle', '2027-01-11', 'missed')];
+    expect(streak(whittle, said)).toEqual({ unit: 'day', current: 1, currentFrom: TODAY, currentTo: TODAY });
   });
 
   it('leaves today open, and goes through a day off without counting it', () => {
-    expect(streak(walk, taps('walk', span('2027-01-08', '2027-01-11'))).current).toBe(4);
-    const weekdays = habit('walk', { days: [1, 2, 3, 4, 5] });
-    expect(streak(weekdays, taps('walk', ['2027-01-07', '2027-01-08', '2027-01-11'])).current).toBe(3);
+    expect(streak(whittle, taps('whittle', span('2027-01-08', '2027-01-11'))).current).toBe(4);
+    const weekdays = habit('whittle', { days: [1, 2, 3, 4, 5] });
+    expect(streak(weekdays, taps('whittle', ['2027-01-07', '2027-01-08', '2027-01-11'])).current).toBe(3);
   });
 
   it('counts for a habit with no number as for any other', () => {
-    expect(streak(habit('walk'), taps('walk', span('2027-01-10', TODAY)))).toMatchObject({ unit: 'day', current: 3 });
+    expect(streak(habit('whittle'), taps('whittle', span('2027-01-10', TODAY)))).toMatchObject({ unit: 'day', current: 3 });
   });
 
   it('counts weeks in the owner’s own, and days apart from sessions', () => {
     // Three sessions on two dates.
-    const said = [note('a', 'swim', '2027-01-03', { times: 2 }), note('b', 'swim', '2027-01-04', { times: 1 })];
-    expect(streak(habit('swim', weekly(3)), said, NOW, 7).current).toBe(1); // Sunday and Monday are one week
-    expect(streak(habit('swim', weekly(3)), said, NOW, 1).current).toBe(0);
-    expect(streak(habit('swim', weekly(3, 'days')), said, NOW, 7).current).toBe(0);
+    const said = [note('a', 'ferry', '2027-01-03', { times: 2 }), note('b', 'ferry', '2027-01-04', { times: 1 })];
+    expect(streak(habit('ferry', weekly(3)), said, NOW, 7).current).toBe(1); // Sunday and Monday are one week
+    expect(streak(habit('ferry', weekly(3)), said, NOW, 1).current).toBe(0);
+    expect(streak(habit('ferry', weekly(3, 'days')), said, NOW, 7).current).toBe(0);
   });
 
   it('counts months, with the present one open', () => {
@@ -167,10 +167,10 @@ describe('runs', () => {
   });
 
   it('a week short with a day unspoken for is unknown, and short with none is a miss', () => {
-    const swim = habit('swim', weekly(2, 'days'));
-    const good = taps('swim', ['2026-12-29', '2026-12-31']);
-    expect(streak(swim, good, '2027-01-12 09:00').last).toMatchObject({ length: 1, endedBy: 'unknown' });
-    expect(streak(swim, [...good, ...taps('swim', span('2027-01-04', '2027-01-10'), 'missed')]).last).toMatchObject({ length: 1, endedBy: 'missed' });
+    const ferry = habit('ferry', weekly(2, 'days'));
+    const good = taps('ferry', ['2026-12-29', '2026-12-31']);
+    expect(streak(ferry, good, '2027-01-12 09:00').last).toMatchObject({ length: 1, endedBy: 'unknown' });
+    expect(streak(ferry, [...good, ...taps('ferry', span('2027-01-04', '2027-01-10'), 'missed')]).last).toMatchObject({ length: 1, endedBy: 'missed' });
   });
 });
 
@@ -210,28 +210,28 @@ describe('ceilings', () => {
 
 describe('a month', () => {
   it('is every real day of it, with days and times apart', () => {
-    const swim = habit('swim', { ...weekly(3), name: 'Swim' });
-    const said = [note('a', 'swim', '2027-01-04', { times: 2 }), note('b', 'swim', '2027-01-08', { times: 1 }), tap('swim', '2026-11-20')];
-    const { book } = read(NOW, swim, said, 7);
-    const month = habitMonth(book, 'swim', '2027-01');
+    const ferry = habit('ferry', { ...weekly(3), name: 'Ferry' });
+    const said = [note('a', 'ferry', '2027-01-04', { times: 2 }), note('b', 'ferry', '2027-01-08', { times: 1 }), tap('ferry', '2026-11-20')];
+    const { book } = read(NOW, ferry, said, 7);
+    const month = habitMonth(book, 'ferry', '2027-01');
     expect(month).toMatchObject({ firstWeekday: 5, weekStart: 7, counts: { days: 2, times: 3, missed: 0 }, hasPrevious: true, hasNext: false });
     expect(month?.days).toHaveLength(31);
-    expect(month?.facts).toEqual(['Swim: two days recorded this month.', 'Three times in all.']);
-    expect(habitMonth(book, 'swim', '2026-12')).toMatchObject({ facts: [], hasPrevious: true, hasNext: true });
-    expect(habitMonth(book, 'swim', '2026-11')).toMatchObject({ counts: { days: 1 }, hasPrevious: false });
+    expect(month?.facts).toEqual(['Ferry: two days recorded this month.', 'Three times in all.']);
+    expect(habitMonth(book, 'ferry', '2026-12')).toMatchObject({ facts: [], hasPrevious: true, hasNext: true });
+    expect(habitMonth(book, 'ferry', '2026-11')).toMatchObject({ counts: { days: 1 }, hasPrevious: false });
     expect(habitMonth(book, 'nobody', '2027-01')).toBeNull();
-    expect(habitMonth(book, 'swim', 'soon')).toBeNull();
+    expect(habitMonth(book, 'ferry', 'soon')).toBeNull();
   });
 
-  it('adds hours up where the goal does, and nights never', () => {
-    const slept = (id: string, one: Goal) => habitMonth(read(NOW, one, ['2027-01-04', '2027-01-05'].map(day => note(day, id, day, { amount: { value: 8, unit: 'hours', quality: 'stated' } }))).book, id, '2027-01');
-    expect(slept('deep', habit('deep', weekly(10, 'hours')))?.amount).toEqual({ value: 16, unit: 'hours', estimated: false });
-    expect(slept('sleep', habit('sleep', { measure: { unit: 'hours', atLeast: 8 } }))).not.toHaveProperty('amount');
+  it('adds hours up where the goal does, and days at the loom never', () => {
+    const wove = (id: string, one: Goal) => habitMonth(read(NOW, one, ['2027-01-04', '2027-01-05'].map(day => note(day, id, day, { amount: { value: 8, unit: 'hours', quality: 'stated' } }))).book, id, '2027-01');
+    expect(wove('deep', habit('deep', weekly(10, 'hours')))?.amount).toEqual({ value: 16, unit: 'hours', estimated: false });
+    expect(wove('loom', habit('loom', { measure: { unit: 'hours', atLeast: 8 } }))).not.toHaveProperty('amount');
   });
 
   it('gives the runs that touch it', () => {
-    const { book } = read(NOW, habit('walk', daily), taps('walk', ['2026-12-31', '2027-01-01', '2027-01-05']));
-    expect(habitMonth(book, 'walk', '2027-01')?.runs).toEqual([
+    const { book } = read(NOW, habit('whittle', daily), taps('whittle', ['2026-12-31', '2027-01-01', '2027-01-05']));
+    expect(habitMonth(book, 'whittle', '2027-01')?.runs).toEqual([
       { from: '2026-12-31', to: '2027-01-01' },
       { from: '2027-01-05', to: '2027-01-05' },
     ]);
@@ -253,7 +253,7 @@ describe('a sheet', () => {
 });
 
 describe('a goal from before goals could be habits', () => {
-  const old = goal('Train', 'health', weekly(3));
+  const old = goal('Carve', 'health', weekly(3));
   const wide = ['2027-01-08', '2027-01-09', '2027-01-10'].map(day => fact(`n-${day}`, `${day} 09:00`, ['health']));
   const at = (said: Observation[], one: Goal = old) => moment(NOW, [one], said, { evidence: wide });
   const state = (said: Observation[], one?: Goal) => project(at(said, one)).lights.health.state;
@@ -266,25 +266,25 @@ describe('a goal from before goals could be habits', () => {
   });
 
   it('is counted by what is said of it and nothing else from the first thing said', () => {
-    expect(state([tap('train', '2027-01-11')])).toBe('some');
-    expect(state(taps('train', ['2027-01-08', '2027-01-10', '2027-01-11']))).toBe('enough');
+    expect(state([tap('carve', '2027-01-11')])).toBe('some');
+    expect(state(taps('carve', ['2027-01-08', '2027-01-10', '2027-01-11']))).toBe('enough');
   });
 
   it('is not met by what was said about some other goal', () => {
-    const goals = [old, habit('vitamin', { ...daily, importance: 'nice' })];
-    const said = taps('vitamin', ['2027-01-09', '2027-01-10', '2027-01-11']);
+    const goals = [old, habit('whistle', { ...daily, importance: 'nice' })];
+    const said = taps('whistle', ['2027-01-09', '2027-01-10', '2027-01-11']);
     expect(project(moment(NOW, goals, said)).lights.health.state).toBe('some');
   });
 });
 
 describe('coming back', () => {
   it('to a fresh profile, an empty one, or after ten days, finds nothing owed', () => {
-    for (const answer of [project(moment(NOW, [], [])), project(moment(NOW, [habit('walk', daily)], taps('walk', span('2026-12-28', '2027-01-02'))))]) {
+    for (const answer of [project(moment(NOW, [], [])), project(moment(NOW, [habit('whittle', daily)], taps('whittle', span('2026-12-28', '2027-01-02'))))]) {
       for (const area of ['health', 'work', 'family', 'build', 'self'] as const) {
         expect(answer.lights[area].state).not.toBe('attention');
         expect(answer.levels?.[area].brightness).toBeGreaterThanOrEqual(0.65);
       }
     }
-    expect(streak(habit('walk', daily), taps('walk', span('2026-12-28', '2027-01-02')))).toMatchObject({ current: 0, last: { length: 6 } });
+    expect(streak(habit('whittle', daily), taps('whittle', span('2026-12-28', '2027-01-02')))).toMatchObject({ current: 0, last: { length: 6 } });
   });
 });

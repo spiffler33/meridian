@@ -13,15 +13,18 @@
 
 import { explain, localDay, minuteOfDay, isoWeekday, presentNow, project } from '../direction';
 import { AREAS } from '../direction/types';
-import type { Area, LightState, ProjectionInput, Scope } from '../direction/types';
-import { subscribeSession } from '../lib/entities';
+import type { Area, Goal, LightState, ProjectionInput, Scope } from '../direction/types';
+import { readMergedHabitCompletions, subscribeSession } from '../lib/entities';
+import type { Habit } from '../lib/entities';
 import { scheduleFlush } from '../lib/sync';
 import { LIGHT_STATE_WORDS } from '../now/viewModel';
+import { LEGACY_HABITS } from '../types';
 import type {
   ContextDraft,
   DirectionGateway,
   DirectionSnapshot,
   GoalDraft,
+  ImportPlace,
   ImportPreview,
   MorningState,
   ReportInput,
@@ -36,6 +39,7 @@ import {
   moveContext,
   moveGoal,
   readDeviceTier,
+  morningReportId,
   removeAreaReport,
   removeContext,
   removeGoal,
@@ -44,6 +48,7 @@ import {
   saveGoal,
   savePreferences,
 } from './direction';
+import { getHabits } from './data';
 import type { PreferencesPatch } from './direction';
 import { buildProjectionInput } from './directionInput';
 import type { CalendarSnapshot } from './directionInput';
@@ -54,9 +59,10 @@ import {
   getLastImport,
   parseSettingsFile,
   previewSettings,
+  settingsHold,
   undoLastImport,
 } from './settingsImport';
-import type { SettingsFile } from './settingsImport';
+import type { SettingsChange, SettingsFile } from './settingsImport';
 
 export interface LiveGatewayDeps {
   /**
@@ -68,6 +74,26 @@ export interface LiveGatewayDeps {
    * summarise a different day from the one on screen.
    */
   exchange?: (ports: { input: () => Promise<ProjectionInput> }) => ManualExchange;
+}
+
+/**
+ * The habits of the old checklist that were ever ticked, by name. Several of
+ * the ones the app came with were ticked and never stored, and those are still
+ * called what they were called.
+ */
+function oldHabitsOf(stored: readonly Habit[]): { id: string; label: string }[] {
+  const ticked = new Set(readMergedHabitCompletions().map(completion => completion.habit_id));
+  const names = new Map([...LEGACY_HABITS, ...stored].map(({ id, label }) => [id, label]));
+  return [...names].filter(([id]) => ticked.has(id)).map(([id, label]) => ({ id, label }));
+}
+
+/** What a goal counts, with these old habits in place of the ones it had. Whatever else it counts is kept. */
+async function countsWith(goalId: string | undefined, habits: string[]): Promise<Goal['counts'] | null> {
+  const { goals } = await getProfile();
+  const counts = { ...goals.find(goal => goal.id === goalId)?.counts };
+  delete counts.habits;
+  if (habits.length > 0) counts.habits = habits;
+  return Object.keys(counts).length === 0 ? null : counts;
 }
 
 /** How many previews are remembered. A token older than that no longer names anything. */
@@ -85,6 +111,22 @@ export interface LiveGateway {
 
 /** Until the shell has said otherwise: no mirror, and nothing known about one. */
 const NO_CALENDAR: CalendarSnapshot = { mirror: null, loaded: false, configured: false, error: null, stale: false };
+
+const isBlocked = (change: SettingsChange): boolean => change.blocked !== undefined;
+
+/** One place's rows, with what it cannot take told apart from what it would do. */
+function placeOf(planned: readonly SettingsChange[]): ImportPlace {
+  const changes = planned.filter(change => !isBlocked(change));
+  const goals = changes.filter(isGoal);
+  const added = goals.filter(change => change.before === null).length;
+  return {
+    changes: changes.map(({ label, before, after }) => ({ path: label, before, after })),
+    keptInJournal: planned.filter(isBlocked).map(change => change.label),
+    goals: { added, changed: goals.length - added, kept: planned.filter(change => isBlocked(change) && isGoal(change)).length },
+  };
+}
+
+const isGoal = ({ path }: SettingsChange): boolean => path.startsWith('goals.');
 
 export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
   let calendar: CalendarSnapshot = NO_CALENDAR;
@@ -132,10 +174,11 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
   const gateway: DirectionGateway = {
     async load(): Promise<DirectionSnapshot> {
       const nowMs = Date.now();
-      const [input, reports, lastImport] = await Promise.all([
+      const [input, reports, lastImport, habits] = await Promise.all([
         buildProjectionInput({ nowMs, calendar }),
         getAreaReports(),
         getLastImport(),
+        getHabits(true),
       ]);
       const projection = project(input);
       const present = presentNow(input, projection);
@@ -183,6 +226,7 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
         lights,
         morning,
         canUndoImport: lastImport !== null,
+        oldHabits: oldHabitsOf(habits),
         exchangeReady: exchange !== undefined,
       };
     },
@@ -205,22 +249,15 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
 
     async saveGoal(draft: GoalDraft) {
       const existing = await scopeOf('goal', draft.id);
+      const { scope, oldHabits, ...fields } = draft;
+      const counts = oldHabits === undefined ? undefined : await countsWith(draft.id, oldHabits);
       const saved = await saveGoal(
-        {
-          id: draft.id,
-          area: draft.area,
-          kind: draft.kind,
-          text: draft.text,
-          cadence: draft.cadence,
-          limit: draft.limit,
-          intentionYear: draft.intentionYear,
-          provenance: { source: 'direction' },
-        },
-        existing ?? draft.scope
+        { ...fields, ...(counts === undefined ? {} : { counts }), provenance: { source: 'direction' } },
+        existing ?? scope
       );
       // The editor can also say where it should live. Moving is its own
       // explicit step, never a side effect of rewriting the sentence.
-      if (existing !== null && existing !== draft.scope) await moveGoal(saved.id, draft.scope);
+      if (existing !== null && existing !== scope) await moveGoal(saved.id, scope);
       wrote();
     },
 
@@ -294,7 +331,7 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
         // A part of today's morning is one fact however many times it is
         // tapped: named for the day and the part, a repeat writes nothing new.
         // A stance is something said, and two things said are two reports.
-        id: input.morningPart !== undefined ? `morning:${today}:${input.morningPart}` : undefined,
+        id: input.morningPart !== undefined ? morningReportId(today, input.morningPart) : undefined,
         areas: input.areas,
         stance: input.stance ?? null,
         morningPart: input.morningPart ?? null,
@@ -328,10 +365,14 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
         const reasons = parsed.errors.map(issue => (issue.path.length > 0 ? `${issue.path}: ${issue.message}` : issue.message));
         return { ok: false, error: reasons.join('\n') };
       }
-      // Previewed against this device, which is where an import lands unless
-      // the owner chooses otherwise. What is applied is re-planned against the
-      // place they then pick, so the preview can never apply something stale.
-      const changes = await previewSettings(parsed.settings, 'device');
+      // Planned for both places, because they do different things: what is
+      // already in the journal can only be changed there. What is applied is
+      // planned again at that moment, so this can never apply something stale.
+      const [device, journal] = await Promise.all(
+        (['device', 'journal'] as const).map(async scope => placeOf(await previewSettings(parsed.settings, scope)))
+      );
+      const inFile = new Set(parsed.settings.goals?.map(goal => goal.id));
+      const others = inFile.size === 0 ? [] : (await getProfile()).goals.filter(goal => !inFile.has(goal.id));
       previewSeq += 1;
       const token = `preview-${previewSeq}`;
       previews.set(token, parsed.settings);
@@ -342,7 +383,10 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
       return {
         ok: true,
         token,
-        changes: changes.map(change => ({ path: change.label, before: change.before, after: change.after })),
+        places: { device, journal },
+        opensOn: device.keptInJournal.length > 0 ? 'journal' : 'device',
+        holds: settingsHold(parsed.settings),
+        unmentioned: others.map(goal => goal.name ?? goal.text),
         ignored: parsed.ignored,
       };
     },
@@ -350,9 +394,10 @@ export function createLiveGateway(deps: LiveGatewayDeps = {}): LiveGateway {
     async applyImport(token, scope) {
       const settings = previews.get(token);
       if (settings === undefined) throw new Error('that preview is no longer the current one');
-      await applySettings(settings, scope);
+      const { skipped } = await applySettings(settings, scope);
       previews.delete(token);
       wrote();
+      return { keptInJournal: skipped.filter(isBlocked).map(change => change.label) };
     },
 
     async undoImport() {

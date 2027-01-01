@@ -30,14 +30,14 @@ const EVERY = 7;
 /** One of it, where the unit is one the app has a word of its own for. The owner's own units are printed as they wrote them. */
 const ONE_OF: Readonly<Record<string, string>> = { [UNIT_DAYS]: 'day', hours: 'hour', minutes: 'minute' };
 
-/** `3 days`, `1 hour`, `2,200 kcal`. */
+/** `3 days`, `1 hour`, `2,200 metres`. */
 export function amountWords(value: number, unit: Unit): string {
   const noun = value === 1 && Object.hasOwn(ONE_OF, unit) ? ONE_OF[unit] : unit;
   return `${quantityLabel(value)} ${noun}`;
 }
 
 /** `weekdays`, `weekends`, `Mondays and Thursdays`, or null for every day. */
-function weekdayWords(weekdays: readonly number[]): string | null {
+export function weekdayWords(weekdays: readonly number[]): string | null {
   const named = weekdays.join(',');
   if (weekdays.length === 0 || weekdays.length === EVERY) return null;
   if (named === WORKING) return 'weekdays';

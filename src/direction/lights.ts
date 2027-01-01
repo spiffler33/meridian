@@ -6,8 +6,8 @@
  *  1. `attention` — the owner said so and has not said otherwise since, or
  *     something in the area is due. Never from silence, never from a low count.
  *  2. `enough`    — the owner said so, or what they called enough was met. Of
- *     several habits that is all of them that matter: one vitamin is not a week
- *     of training, and "nice to have" is exactly that.
+ *     several habits that is all of them that matter: one small thing is not a week
+ *     of the rest, and "nice to have" is exactly that.
  *  3. `some`      — something is known to have happened this week.
  *  4. `unknown`   — nothing is recorded, which says nothing about the days.
  *

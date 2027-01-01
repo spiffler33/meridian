@@ -17,6 +17,7 @@ export { goalRef } from './goals';
 export { askedOn, habitKind, habitTitle, habitUnit, hearsNotes, isHabit, readHabits, sourcesOf } from './habits';
 export type { HabitBook } from './habits';
 export { habitMonth, habitSummaries } from './habitView';
+export { WHOLE_MORNING, WORK_MORNING_ID, isMorningOn } from './morning';
 export { usableWeekStart } from './periods';
 export type { DatedCalendar } from './horizon';
 

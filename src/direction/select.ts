@@ -353,7 +353,13 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
   // A goal with a number speaks while the number is unmet. One without cannot
   // be unmet, and would stand in the sky every open hour with no way to be
   // done, so it speaks only when something else they said points at it.
-  const hasGround = (goal: Goal) => (isCounted(goal) ? metBy(moment, goal) === null : pointers(goal).includes(true));
+  // On a day whose work morning is covered the time was earned back, and a
+  // number still open is no reason to fill it. What the owner pointed at still is.
+  const isReleased = morningCoverage(moment).covered;
+  const hasGround = (goal: Goal) => {
+    const isPointedAt = pointers(goal).includes(true);
+    return isCounted(goal) ? metBy(moment, goal) === null && (isPointedAt || !isReleased) : isPointedAt;
+  };
 
   return moment.profile.goals
     .filter(goal => maySuggest(moment, goal) && hasGround(goal))

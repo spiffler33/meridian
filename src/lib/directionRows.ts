@@ -21,6 +21,7 @@
 import {
   BRIGHTNESS_FLOOR,
   DEFAULT_SOURCES,
+  UNIT_TIMES,
   isQuantity,
   manualObservationId,
   pulseObservationId,
@@ -260,9 +261,9 @@ const DAYS_PER_WEEK = 7;
 export const MAX_FADE_DAYS = 366;
 /** No number of days or occurrences a person means is larger than this, whatever it is counted over. */
 export const MAX_RATE = 1000;
-/** A quantity in the owner's own unit can be: two thousand kcal, ten thousand steps. */
+/** A quantity in the owner's own unit can be: ten thousand pages. */
 export const MAX_AMOUNT = 1_000_000;
-/** What a quantity is counted in: `hours`, `kcal`, `pages`. */
+/** What a quantity is counted in: `hours`, `pages`. */
 export const MAX_UNIT = 24;
 export const MAX_ALIASES = 12;
 /** The largest an importance can be made to count for. Only the proportions inside one area matter. */
@@ -600,8 +601,8 @@ export function toGoalRow(id: string, record: Fields): GoalRow | null {
     area,
     kind,
     text: said,
-    cadence: kind === 'limit' ? null : toCadence(record.cadence),
-    limit: kind === 'limit' ? toLimit(record.limit) : null,
+    cadence: kind === 'limit' ? null : readCadence(record),
+    limit: kind === 'limit' ? readLimit(record) : null,
     window: toDayWindow(record.window),
     counts: toCounts(record.counts),
     intentionYear: isWhole(record.intentionYear, MIN_YEAR, MAX_YEAR) ? record.intentionYear : null,
@@ -610,6 +611,67 @@ export function toGoalRow(id: string, record: Fields): GoalRow | null {
     sourceRef: text(record, 'sourceRef'),
     at: instant(record, 'at') ?? EPOCH_FLOOR,
     ...habitFieldsOf(record),
+  };
+}
+
+/*
+ * How often, as it is kept.
+ *
+ * The build before this one knows `cadence` and `limit` as a number of times a
+ * day or a week, and its goal editor writes either of them back WHOLE, holding
+ * only what it understood. Anything newer kept inside them — a month, a unit, a
+ * cap — would be wiped for every device by one edit made there. So whatever it
+ * cannot read is kept beside them, in `target` and `ceiling`, which it has never
+ * heard of and never writes; and `cadence` and `limit` hold only what it can
+ * read, or null where it would read something untrue. That build counts times
+ * and nothing else, so ten hours a week would be ten times a week there, and a
+ * limit of two DAYS a week would be broken by three suppers on one evening.
+ *
+ * Nothing but `goalFieldsOf` and the two readers below knows any of this.
+ */
+
+/** The part of a rate the build before can read truly, or null: a number of times, a day or a week. */
+function plainRate<T extends { per: Per; unit?: Unit }>(rate: T): Omit<T, 'unit' | 'cap'> | null {
+  const { per, unit, ...rest } = rate;
+  if (per === 'month' || (unit !== undefined && unit !== UNIT_TIMES)) return null;
+  const plain: Record<string, unknown> = { ...rest, per };
+  delete plain.cap;
+  return plain as Omit<T, 'unit' | 'cap'>;
+}
+
+function isPlain({ per, unit, cap }: { per: Per; unit?: Unit; cap?: number }): boolean {
+  return per !== 'month' && unit === undefined && cap === undefined;
+}
+
+/**
+ * Where the two say different numbers, the older field was edited in the build
+ * before: that is the owner's later word on how many, and the rest of it, which
+ * they never saw there, still stands. Where that build could not read the goal's rate at
+ * all, what it holds says nothing about it.
+ */
+function reconciled<T extends { per: Per; unit?: Unit; cap?: number }>(own: T | null, plain: T | null): T | null {
+  if (own === null) return plain;
+  return plain === null || plainRate(own) === null ? own : { ...own, ...plainRate(plain) };
+}
+
+function readCadence(record: Fields): GoalRow['cadence'] {
+  return reconciled(toCadence(record.target), toCadence(record.cadence));
+}
+
+function readLimit(record: Fields): GoalRow['limit'] {
+  return reconciled(toLimit(record.ceiling), toLimit(record.limit));
+}
+
+/** A goal as it is kept: what is on the row, with each rate in the field or fields it belongs in. */
+export function goalFieldsOf(row: GoalRow): Fields {
+  const { cadence, limit } = row;
+  const rest: Fields = Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'id'));
+  return {
+    ...rest,
+    cadence: cadence === null ? null : plainRate(cadence),
+    limit: limit === null ? null : plainRate(limit),
+    ...(cadence === null || isPlain(cadence) ? {} : { target: cadence }),
+    ...(limit === null || isPlain(limit) ? {} : { ceiling: limit }),
   };
 }
 

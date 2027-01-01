@@ -179,7 +179,7 @@ describe('the settings file', () => {
     const preview = await gateway.previewImport(example);
     expect(preview.ok).toBe(true);
     if (!preview.ok) return;
-    expect(preview.changes.length).toBeGreaterThan(0);
+    expect(preview.places.device.changes.length).toBeGreaterThan(0);
     // A preview is only a preview.
     expect((await gateway.load()).profile.preferences.labels.work).toBe('Work');
     expect(await outboxSize()).toBe(0);
@@ -212,7 +212,7 @@ describe('the settings file', () => {
 
     const second = await gateway.previewImport(example);
     expect(second.ok).toBe(true);
-    if (second.ok) expect(second.changes).toEqual([]);
+    if (second.ok) expect(second.places.device).toMatchObject({ changes: [], keptInJournal: [] });
   });
 
   it('shows a rejected file its reasons and writes nothing', async () => {

@@ -8,11 +8,12 @@
 
 import { compareCodeUnits } from '../lib/order';
 import { inForce } from './goals';
-import { cadenceWords, monthFacts } from './habitText';
+import { cadenceWords, monthFacts, weekdayWords } from './habitText';
 import { DEFAULT_IMPORTANCE, UNIT_DAYS, isQuantity } from './habitTypes';
 import type { HabitKind, HabitMonth, HabitSummary, Importance, Unit } from './habitTypes';
 import { askedWeekdays, isHabit, sourcesOf } from './habits';
 import type { Habit, HabitBook } from './habits';
+import { morningWords } from './morning';
 import { eachDay, monthOf, monthPeriod, periodOf } from './periods';
 import { isCovered, neededIn, runsOf, streakOf, tallyOf } from './runs';
 import { isoWeekday } from './time';
@@ -31,6 +32,8 @@ export function habitsIn(book: HabitBook, area: Area): Habit[] {
     .filter(({ goal }) => goal.area === area && isHabit(goal) && inForce(goal, book.today) && (goal.startDay ?? '') <= book.today)
     .sort(
       (a, b) =>
+        // The work morning is what the day's work is, and comes before any of it.
+        Number(b.lens !== undefined) - Number(a.lens !== undefined) ||
         IMPORTANCE_ORDER[a.goal.importance ?? DEFAULT_IMPORTANCE] - IMPORTANCE_ORDER[b.goal.importance ?? DEFAULT_IMPORTANCE] ||
         KIND_ORDER[a.ask.kind] - KIND_ORDER[b.ask.kind] ||
         compareCodeUnits(a.title, b.title) ||
@@ -55,7 +58,10 @@ function summaryOf(habit: Habit, book: HabitBook): HabitSummary {
     title,
     kind: ask.kind,
     importance: goal.importance ?? DEFAULT_IMPORTANCE,
-    cadenceWords: cadenceWords(ask, askedWeekdays(goal)),
+    cadenceWords:
+      habit.lens === undefined
+        ? cadenceWords(ask, askedWeekdays(goal))
+        : morningWords(habit.lens, weekdayWords(askedWeekdays(goal))),
     // A day off offers no circle, unless there is something on it to take back.
     checkable: byHand && today.status !== 'excused',
     byHand,
@@ -133,8 +139,8 @@ export function habitMonth(book: HabitBook, goalId: string, month: string): Habi
 
 /**
  * What a month came to in the habit's own unit. Hours are worth adding up where
- * the goal itself adds them up: a month of nights at eight hours each is not two
- * hundred hours of anything.
+ * the goal itself adds them up: a month of days at two hours each is not
+ * sixty hours of anything.
  */
 function amountIn({ ask, ...habit }: Habit, month: string, { today }: HabitBook): { value: number; unit: Unit; estimated: boolean } | null {
   if ((ask.kind !== 'target' && ask.kind !== 'ceiling') || ask.per === 'day' || !isQuantity(ask.unit)) return null;

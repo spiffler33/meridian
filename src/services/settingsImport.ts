@@ -27,7 +27,11 @@
  * save the private tier waits for.
  */
 
-import type { Per } from '../direction/habitTypes';
+import { DEFAULT_SOURCES, IMPORTANCE_WORDS, UNIT_DAYS, UNIT_TIMES, isQuantity } from '../direction/habitTypes';
+import type { HabitFields, HabitSources, Importance } from '../direction/habitTypes';
+import { isHabit } from '../direction/habits';
+import { WORK_MORNING_ID } from '../direction/morning';
+import { DEFAULT_WEEK_START } from '../direction/periods';
 import { DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, AREAS, isArea } from '../direction/types';
 import type { Area, AreaMappings, Context, DayWindow, Goal, Scope } from '../direction/types';
 import { canonicalAreas, complete, isFields, Reading, within } from '../exchange/reading';
@@ -36,17 +40,25 @@ import { deviceTimeZone } from '../lib/calendar';
 import { deleteMeta, getMeta, setMeta } from '../lib/db';
 import {
   EFFECTS,
+  goalFieldsOf,
   GOAL_KINDS,
+  IMPORTANCES,
+  isCap,
+  MAX_ALIASES,
+  MAX_AMOUNT,
   MAX_FADE_DAYS,
   MAX_MORNING_PARTS,
   MAX_NAME,
   MAX_RATE,
   MAX_RECORD_ID,
+  MAX_UNIT,
+  MAX_WEIGHT,
   MAX_WORDS,
   MAX_YEAR,
   MIN_YEAR,
   PER,
   prefsFieldsOf,
+  PULSE_FEEDS,
   STRENGTHS,
   toContextRow,
   toGoalRow,
@@ -67,13 +79,15 @@ import {
   ownValue,
   prefsDraft,
   readDeviceTier,
+  recordFieldsOf,
   sameValue,
   TABLES,
+  toGoal,
   withKey,
   withoutRecord,
   withRecord,
 } from './direction';
-import type { PrefsFields, ProfileTier, RecordKind, Tiers } from './direction';
+import type { GoalInput, PrefsFields, ProfileTier, RecordKind, Tiers } from './direction';
 
 // ============================================================================
 // The format
@@ -93,13 +107,20 @@ export type SettingsGoal = {
   area: Area;
   kind: Goal['kind'];
   text: string;
-  cadence: NonNullable<Goal['cadence']> | null;
-  limit: NonNullable<Goal['limit']> | null;
+  cadence: NonNullable<GoalInput['cadence']> | null;
+  limit: NonNullable<GoalInput['limit']> | null;
   window: DayWindow | null;
   counts: NonNullable<Goal['counts']> | null;
   intentionYear: number | null;
   active: boolean;
-};
+} & SettingsHabit;
+
+/**
+ * What makes a goal a habit. Unlike the fields above, one left out is one the
+ * file says nothing about: a file from before these existed must not take them
+ * off a goal by not having heard of them. `null` takes one off.
+ */
+type SettingsHabit = Pick<GoalInput, keyof HabitFields>;
 
 export type SettingsContext = {
   id: string;
@@ -126,6 +147,8 @@ export type SettingsFile = {
   mappings?: Partial<AreaMappings>;
   workMorning?: DirectionPrefsRow['workMorning'];
   openContextFadeDays?: number;
+  weekStart?: number;
+  weights?: Partial<Record<Importance, number>> | null;
   goals?: SettingsGoal[];
   contexts?: SettingsContext[];
 };
@@ -142,19 +165,91 @@ export type SettingsParse =
 // Reading a file
 // ============================================================================
 
-function readRate<K extends 'count' | 'max'>(
-  reading: Reading,
-  value: unknown,
-  path: string,
-  key: K,
-  min: number
-): (Record<K, number> & { per: Per }) | undefined {
-  const fields = reading.object(value, path, [key, 'per']);
-  if (fields === undefined) return undefined;
-  const amount = reading.whole(fields[key], within(path, key), min, MAX_RATE);
+/** A number of something: whole for days and occurrences, and any amount over none for a quantity. */
+function readNumber(reading: Reading, value: unknown, path: string, unit: string | null | undefined, min: number): number | undefined {
+  if (!isQuantity(unit)) return reading.whole(value, path, min, MAX_RATE);
+  const isSound = typeof value === 'number' && Number.isFinite(value) && value <= MAX_AMOUNT && (min === 0 ? value >= 0 : value > 0);
+  return isSound ? value : reading.fail(path, `must be a number ${min === 0 ? 'from' : 'above'} 0, up to ${MAX_AMOUNT}`);
+}
+
+/** Left out is left out, which is not the same as `null`: the one says nothing and the other says none. */
+function unlessAbsent<T>(value: unknown, read: (value: unknown) => T | undefined): T | null | undefined {
+  return value === undefined || value === null ? value : read(value);
+}
+
+/** What a cadence and a limit both hold: how many, over what, and of what. */
+function readRate(reading: Reading, fields: Fields, path: string, key: 'count' | 'max') {
+  const unit = unlessAbsent(fields.unit, (v) => reading.text(v, within(path, 'unit'), MAX_UNIT));
+  const number = readNumber(reading, fields[key], within(path, key), unit, key === 'max' ? 0 : 1);
   const per = reading.choice(fields.per, within(path, 'per'), PER);
-  if (amount === undefined || per === undefined) return undefined;
-  return { [key]: amount, per } as Record<K, number> & { per: Per };
+  return number === undefined || per === undefined ? undefined : { number, per, ...(unit === undefined ? {} : { unit }) };
+}
+
+function readCadence(reading: Reading, value: unknown, path: string): SettingsGoal['cadence'] | undefined {
+  const fields = reading.object(value, path, ['count', 'per', 'unit']);
+  const rate = fields && readRate(reading, fields, path, 'count');
+  if (rate === undefined) return undefined;
+  const { number: count, ...rest } = rate;
+  return { count, ...rest };
+}
+
+function readLimit(reading: Reading, value: unknown, path: string): SettingsGoal['limit'] | undefined {
+  const fields = reading.object(value, path, ['max', 'per', 'unit', 'cap']);
+  const rate = fields && readRate(reading, fields, path, 'max');
+  if (fields === undefined || rate === undefined) return undefined;
+  const cap = unlessAbsent(fields.cap, (v) => (isCap(v) ? v : reading.fail(within(path, 'cap'), 'must be a number from 0.3 to 1')));
+  const { number: max, ...rest } = rate;
+  return { max, ...rest, ...(cap === undefined ? {} : { cap }) };
+}
+
+function readMeasure(reading: Reading, value: unknown, path: string): HabitFields['measure'] | undefined {
+  const fields = reading.object(value, path, ['unit', 'atLeast', 'atMost']);
+  if (fields === undefined) return undefined;
+  const unit = reading.text(fields.unit, within(path, 'unit'), MAX_UNIT);
+  if (unit === undefined) return undefined;
+  if (!isQuantity(unit)) return reading.fail(within(path, 'unit'), 'must be an amount of something; days and times belong in a cadence');
+  const atLeast = unlessAbsent(fields.atLeast, (v) => readNumber(reading, v, within(path, 'atLeast'), unit, 1)) ?? undefined;
+  const atMost = unlessAbsent(fields.atMost, (v) => readNumber(reading, v, within(path, 'atMost'), unit, 0)) ?? undefined;
+  if (atLeast === undefined && atMost === undefined) return reading.fail(path, 'must say atLeast, atMost or both');
+  if (atLeast !== undefined && atMost !== undefined && atLeast > atMost) return reading.fail(path, 'asks for more than it allows');
+  return { unit, ...(atLeast === undefined ? {} : { atLeast }), ...(atMost === undefined ? {} : { atMost }) };
+}
+
+function readSources(reading: Reading, value: unknown, path: string): HabitSources | undefined {
+  const fields = reading.object(value, path, ['manual', 'pulse']);
+  if (fields === undefined) return undefined;
+  // Either one alone says something, and the other is then as it always is.
+  if ((fields.manual ?? fields.pulse ?? null) === null) return reading.fail(path, 'must say manual, pulse or both');
+  const manual = reading.flag(fields.manual ?? undefined, within(path, 'manual'), DEFAULT_SOURCES.manual);
+  const pulse = (fields.pulse ?? null) === null ? DEFAULT_SOURCES.pulse : reading.choice(fields.pulse, within(path, 'pulse'), PULSE_FEEDS);
+  return manual === undefined || pulse === undefined ? undefined : { manual, pulse };
+}
+
+const HABIT_KEYS: readonly (keyof HabitFields)[] = [
+  'name', 'aliases', 'importance', 'days', 'measure', 'outcome', 'sources', 'startDay',
+];
+
+/** The habit fields a file mentions, and no others. */
+function readHabitFields(reading: Reading, fields: Fields, path: string): SettingsHabit {
+  const at = (key: string) => within(path, key);
+  const days = (value: unknown) => {
+    const named = reading.list(value, at('days'), MAX_DAYS_NAMED, (item, where) => reading.whole(item, where, 1, DAYS_PER_WEEK));
+    if (named?.length === 0) return reading.fail(at('days'), 'names no day; leave it out, or give null for every day');
+    return named && [...new Set(named)].sort((a, b) => a - b);
+  };
+  const read: { [K in keyof HabitFields]-?: (value: unknown) => SettingsHabit[K] } = {
+    name: (v) => reading.text(v, at('name'), MAX_NAME),
+    aliases: (v) => reading.list(v, at('aliases'), MAX_ALIASES, (item, where) => reading.text(item, where, MAX_NAME)),
+    importance: (v) => reading.choice(v, at('importance'), IMPORTANCES),
+    days,
+    measure: (v) => readMeasure(reading, v, at('measure')),
+    outcome: (v) => reading.flag(v, at('outcome'), false),
+    sources: (v) => readSources(reading, v, at('sources')),
+    startDay: (v) => reading.day(v, at('startDay')),
+  };
+  return Object.fromEntries(
+    HABIT_KEYS.filter((key) => fields[key] !== undefined).map((key) => [key, fields[key] === null ? null : read[key](fields[key])])
+  );
 }
 
 function readCounts(reading: Reading, value: unknown, path: string): SettingsGoal['counts'] | undefined {
@@ -173,7 +268,10 @@ function readCounts(reading: Reading, value: unknown, path: string): SettingsGoa
   return Object.keys(counts).length > 0 ? counts : null;
 }
 
-const GOAL_KEYS = ['id', 'area', 'kind', 'text', 'cadence', 'limit', 'window', 'counts', 'intentionYear', 'active'];
+const GOAL_KEYS = ['id', 'area', 'kind', 'text', 'cadence', 'limit', 'window', 'counts', 'intentionYear', 'active', ...HABIT_KEYS];
+const DAYS_PER_WEEK = 7;
+/** A day named twice is a slip and not a mistake. A list longer than this is not a list of weekdays. */
+const MAX_DAYS_NAMED = 31;
 
 function readGoal(reading: Reading, value: unknown, path: string): SettingsGoal | undefined {
   const fields = reading.object(value, path, GOAL_KEYS);
@@ -185,8 +283,8 @@ function readGoal(reading: Reading, value: unknown, path: string): SettingsGoal 
     area: reading.choice(fields.area, at('area'), AREAS),
     kind,
     text: reading.text(fields.text, at('text'), MAX_WORDS),
-    cadence: reading.optional(fields.cadence, (v) => readRate(reading, v, at('cadence'), 'count', 1)),
-    limit: reading.optional(fields.limit, (v) => readRate(reading, v, at('limit'), 'max', 0)),
+    cadence: reading.optional(fields.cadence, (v) => readCadence(reading, v, at('cadence'))),
+    limit: reading.optional(fields.limit, (v) => readLimit(reading, v, at('limit'))),
     window: reading.optional(fields.window, (v) => reading.window(v, at('window'))),
     counts: reading.optional(fields.counts, (v) => readCounts(reading, v, at('counts'))),
     intentionYear: reading.optional(fields.intentionYear, (v) => reading.whole(v, at('intentionYear'), MIN_YEAR, MAX_YEAR)),
@@ -194,7 +292,9 @@ function readGoal(reading: Reading, value: unknown, path: string): SettingsGoal 
   });
   if (kind === 'limit' && isFields(fields.cadence)) return reading.fail(at('cadence'), 'does not belong on a limit: it is a ceiling, not a target');
   if (kind !== undefined && kind !== 'limit' && isFields(fields.limit)) return reading.fail(at('limit'), 'belongs only on a goal of kind limit');
-  return goal;
+  if (goal?.id === WORK_MORNING_ID) return reading.fail(at('id'), 'belongs to the work morning; give the goal another');
+  const habit = readHabitFields(reading, fields, path);
+  return goal === undefined ? undefined : { ...goal, ...habit };
 }
 
 const CONTEXT_KEYS = [
@@ -273,6 +373,21 @@ function readMappings(reading: Reading, value: unknown): Partial<AreaMappings> |
   return mappings;
 }
 
+/** How much each importance counts for, those named. The others keep the app's own. */
+function readWeights(reading: Reading, value: unknown): SettingsFile['weights'] {
+  const fields = reading.object(value, 'weights', IMPORTANCES);
+  if (fields === undefined) return undefined;
+  const weights: Partial<Record<Importance, number>> = {};
+  for (const importance of IMPORTANCES) {
+    const weight = fields[importance];
+    if (weight === undefined) continue;
+    if (typeof weight === 'number' && weight > 0 && weight <= MAX_WEIGHT) weights[importance] = weight;
+    else reading.fail(within('weights', importance), `must be a number above 0, up to ${MAX_WEIGHT}`);
+  }
+  const isNamed = IMPORTANCES.some((importance) => fields[importance] !== undefined);
+  return isNamed ? weights : reading.fail('weights', `must name one of ${IMPORTANCES.join(', ')}`);
+}
+
 function readLabels(reading: Reading, value: unknown): Partial<Record<Area, string>> | undefined {
   const fields = reading.object(value, 'labels', AREAS);
   if (fields === undefined) return undefined;
@@ -286,7 +401,7 @@ function readLabels(reading: Reading, value: unknown): Partial<Record<Area, stri
 }
 
 const TOP_KEYS = [
-  'format', 'version', 'timeZone', 'labels', 'mappings', 'workMorning', 'openContextFadeDays', 'goals', 'contexts',
+  'format', 'version', 'timeZone', 'labels', 'mappings', 'workMorning', 'openContextFadeDays', 'weekStart', 'weights', 'goals', 'contexts',
 ];
 
 /**
@@ -324,6 +439,8 @@ export function parseSettingsFile(text: string): SettingsParse {
   if (body.openContextFadeDays !== undefined) {
     settings.openContextFadeDays = reading.whole(body.openContextFadeDays, 'openContextFadeDays', 1, MAX_FADE_DAYS);
   }
+  if (body.weekStart !== undefined) settings.weekStart = reading.whole(body.weekStart, 'weekStart', 1, DAYS_PER_WEEK);
+  if (body.weights !== undefined) settings.weights = body.weights === null ? null : readWeights(reading, body.weights);
   if (body.goals !== undefined) {
     settings.goals = reading.list(body.goals, 'goals', MAX_RECORDS, (item, at) => readGoal(reading, item, at));
     reading.distinct(settings.goals ?? [], 'goals');
@@ -351,10 +468,42 @@ function clock(minutes: number): string {
 function windowWords(window: DayWindow): string {
   const hours = `${clock(window.startMin)}–${clock(window.endMin)}`;
   const days = window.days ?? [];
-  if (days.length === 0 || days.length === WEEKDAYS.length) return hours;
+  return days.length === 0 || days.length === WEEKDAYS.length ? hours : `${hours}, ${dayWords(days)}`;
+}
+
+function dayWords(days: readonly number[]): string {
   const run = days.length > 2 && days.every((day, at) => day === days[0] + at);
   const names = days.map((day) => WEEKDAYS[day - 1]);
-  return `${hours}, ${run ? `${names[0]}–${names[names.length - 1]}` : names.join(' ')}`;
+  return run ? `${names[0]}–${names[names.length - 1]}` : names.join(' ');
+}
+
+/** `3 per week`, `3 days per week`, `7.5 hours per week`. */
+function rateWords(number: number, { per, unit = UNIT_TIMES }: { per: string; unit?: string }): string {
+  const noun = unit === UNIT_TIMES ? '' : ` ${unit === UNIT_DAYS && number === 1 ? 'day' : unit}`;
+  return `${number}${noun} per ${per}`;
+}
+
+function limitWords(limit: NonNullable<Goal['limit']>): string {
+  return `at most ${rateWords(limit.max, limit)}${limit.cap === undefined ? '' : `, holding its light to ${limit.cap} while it is broken`}`;
+}
+
+function measureWords({ unit, atLeast, atMost }: NonNullable<HabitFields['measure']>): string {
+  const bounds = [atLeast === undefined ? null : `at least ${atLeast}`, atMost === undefined ? null : `at most ${atMost}`];
+  return `a day counts with ${bounds.filter((bound) => bound !== null).join(' and ')} ${unit}`;
+}
+
+const PULSE_WORDS: Readonly<Record<HabitSources['pulse'], string>> = {
+  off: 'notes do nothing',
+  ask: 'notes ask first',
+  direct: 'notes check it',
+};
+
+function weightWords(value: unknown): string {
+  const weights = isFields(value) ? IMPORTANCES.filter((name) => value[name] !== undefined) : [];
+  // The one place these are read out: the owner's own file, before they say yes to it.
+  return weights.length === 0
+    ? 'the app’s own'
+    : weights.map((name) => `${IMPORTANCE_WORDS[name]} ${String((value as Fields)[name])}`).join(', ');
 }
 
 type Names = Readonly<Record<Area, string>>;
@@ -379,12 +528,20 @@ function goalPieces(goal: Omit<GoalRow, 'id'>, names: Names): Pieces {
     ['words', goal.text],
     ['area', names[goal.area]],
     ['kind', goal.kind],
-    ['cadence', goal.cadence === null ? null : `at least ${goal.cadence.count} per ${goal.cadence.per}`],
-    ['limit', goal.limit === null ? null : `at most ${goal.limit.max} per ${goal.limit.per}`],
+    ['cadence', goal.cadence === null ? null : `at least ${rateWords(goal.cadence.count, goal.cadence)}`],
+    ['limit', goal.limit === null ? null : limitWords(goal.limit)],
     ['window', goal.window === null ? null : windowWords(goal.window)],
     ['tags', counts.length === 0 ? null : `counts ${counts.join(', ')}`],
     ['year', goal.intentionYear === null ? null : `intention for ${goal.intentionYear}`],
     ['pause', goal.active ? null : 'paused'],
+    ['short name', goal.name === undefined ? null : `called ${goal.name}`],
+    ['other names', goal.aliases === undefined ? null : `also ${goal.aliases.join(', ')}`],
+    ['stated importance', goal.importance === undefined ? null : IMPORTANCE_WORDS[goal.importance]],
+    ['days of its own', goal.days === undefined ? null : `asked ${dayWords(goal.days)}`],
+    ['measure', goal.measure === undefined ? null : measureWords(goal.measure)],
+    ['outcome', goal.outcome === true ? 'an outcome' : null],
+    ['stated sources', goal.sources === undefined ? null : `${goal.sources.manual ? 'a circle to tap' : 'no circle'}, ${PULSE_WORDS[goal.sources.pulse]}`],
+    ['start', goal.startDay === undefined ? null : `from ${goal.startDay}`],
   ];
 }
 
@@ -484,8 +641,9 @@ function planPref(unit: PrefUnit, tiers: Tiers, target: Scope): Step | null {
   const { field, key, value, fallback } = unit;
   const saved = readLeaf(prefsFieldsOf(tiers.journal.prefs), unit);
   const here = readLeaf(prefsFieldsOf(tiers.device.prefs), unit);
-  const beneath = saved === undefined ? fallback : saved;
-  const inForce = here === undefined ? beneath : here;
+  // `null` is a field somebody cleared, which is the default and not a value.
+  const beneath = saved ?? fallback;
+  const inForce = here === undefined ? beneath : (here ?? fallback);
   const settled = sameValue(inForce, value);
 
   const leaves: Trace['leaves'] = [];
@@ -524,7 +682,7 @@ function planRecord<Row extends { id: string }>(unit: RecordUnit<Row>, tiers: Ti
   const holder = holderOf(tiers, kind, id);
   const existing = holder === null ? null : unit.read(id, tiers[holder][kind][id]);
   const next = unit.next(existing);
-  const stated = fieldsOf(next) as Fields;
+  const stated = recordFieldsOf(kind, next as unknown as GoalRow | ContextRow);
 
   if (holder === null || existing === null) {
     return {
@@ -533,15 +691,16 @@ function planRecord<Row extends { id: string }>(unit: RecordUnit<Row>, tiers: Ti
     };
   }
 
-  const had = fieldsOf(existing) as Fields;
-  const after = changedFields(stated, had) as Fields;
+  const had = recordFieldsOf(kind, existing as unknown as GoalRow | ContextRow);
+  const cleared = Object.keys(had).filter((field) => !Object.hasOwn(stated, field));
+  const after: Fields = { ...changedFields(stated, had), ...Object.fromEntries(cleared.map((field) => [field, null])) };
   const moved = Object.keys(after).length > 0;
   const words = movedWords(unit.pieces(existing), unit.pieces(next));
   const label = unit.label(existing);
 
   if (holder === target) {
     if (!moved) return null;
-    const before = Object.fromEntries(Object.keys(after).map((field) => [field, had[field]]));
+    const before = Object.fromEntries(Object.keys(after).map((field) => [field, had[field] ?? null]));
     return { change: { path, label, ...words }, trace: { path, leaves: [], records: [{ tier: target, kind, id, before, after }] } };
   }
   if (target === 'device') {
@@ -579,7 +738,8 @@ const TABLE_WORDS: Readonly<Record<keyof AreaMappings, string>> = {
 /** Everything the file would change here, in the order the file is written. */
 function planImport(tiers: Tiers, incoming: SettingsFile, target: Scope, nowIso: string): Step[] {
   const current = overlaidPrefs(tiers);
-  const names: Names = { ...DEFAULT_AREA_LABELS, ...current.labels };
+  // By the names the areas will have: a file that renames one says so a row or two above.
+  const names: Names = { ...DEFAULT_AREA_LABELS, ...current.labels, ...incoming.labels };
   const prefs: PrefUnit[] = [];
 
   if (incoming.timeZone !== undefined) {
@@ -638,6 +798,29 @@ function planImport(tiers: Tiers, incoming: SettingsFile, target: Scope, nowIso:
       value: incoming.openContextFadeDays,
       fallback: DEFAULT_OPEN_CONTEXT_FADE_DAYS,
       words: (value) => (value === 1 ? '1 day' : `${String(value ?? DEFAULT_OPEN_CONTEXT_FADE_DAYS)} days`),
+    });
+  }
+
+  if (incoming.weekStart !== undefined) {
+    prefs.push({
+      path: 'weekStart',
+      label: 'Week starts on',
+      field: 'weekStart',
+      key: null,
+      value: incoming.weekStart,
+      fallback: DEFAULT_WEEK_START,
+      words: (value) => WEEKDAYS[Number(value ?? DEFAULT_WEEK_START) - 1],
+    });
+  }
+  if (incoming.weights !== undefined) {
+    prefs.push({
+      path: 'weights',
+      label: 'What importance counts for',
+      field: 'weights',
+      key: null,
+      value: incoming.weights,
+      fallback: null,
+      words: weightWords,
     });
   }
 
@@ -737,13 +920,13 @@ function standsAt(tiers: Tiers, trace: Trace, side: 'before' | 'after'): boolean
       const row = stored === undefined ? null : read(record.id, stored);
       const expected = record[side];
       if (expected === null || row === null) return expected === null && row === null;
-      const fields = fieldsOf<{ id: string }>(row) as Fields;
+      const fields = recordFieldsOf(record.kind, row);
       // A record this made from nothing must be exactly as it was made: anything
       // the owner has done to it since makes it theirs. One that was already
       // there is judged only on the fields that moved.
       return record[other] === null
         ? sameValue(fields, expected)
-        : Object.keys(expected).every((key) => sameValue(fields[key], expected[key]));
+        : Object.keys(expected).every((key) => sameValue(fields[key] ?? null, expected[key]));
     })
   );
 }
@@ -774,11 +957,13 @@ function tiersOf(settings: SettingsFile): Tiers {
   if (settings.timeZone !== undefined) prefs.timeZone = settings.timeZone;
   if (settings.workMorning !== undefined) prefs.workMorning = settings.workMorning;
   if (settings.openContextFadeDays !== undefined) prefs.openContextFadeDays = settings.openContextFadeDays;
+  if (settings.weekStart !== undefined) prefs.weekStart = settings.weekStart;
+  if (settings.weights) prefs.weights = settings.weights;
   for (const [name, field] of TABLES) prefs[field] = settings.mappings?.[name] ?? {};
   return {
     journal: {
       prefs,
-      goals: Object.fromEntries((settings.goals ?? []).map((goal) => [goal.id, fieldsOf(nextGoalRow(goal.id, goal, null, nowIso))])),
+      goals: Object.fromEntries((settings.goals ?? []).map((goal) => [goal.id, goalFieldsOf(nextGoalRow(goal.id, goal, null, nowIso))])),
       contexts: Object.fromEntries(
         (settings.contexts ?? []).map((context) => [
           context.id,
@@ -799,6 +984,16 @@ function tiersOf(settings: SettingsFile): Tiers {
  */
 export function diffSettings(current: SettingsFile, incoming: SettingsFile): SettingsChange[] {
   return planImport(tiersOf(current), incoming, 'journal', new Date(0).toISOString()).map((step) => step.change);
+}
+
+/** What a file holds, in goals, by the one definition of a habit. An intention that is also a habit is a habit. */
+export function settingsHold({ goals = [] }: SettingsFile): { goals: number; habits: number; intentions: number } {
+  const read = goals.map((goal) => toGoal(nextGoalRow(goal.id, goal, null, new Date(0).toISOString()), 'device'));
+  return {
+    goals: read.length,
+    habits: read.filter(isHabit).length,
+    intentions: read.filter((goal) => !isHabit(goal) && goal.intentionYear !== undefined).length,
+  };
 }
 
 async function readTiers(): Promise<Tiers> {
@@ -933,12 +1128,10 @@ export async function currentSettings(): Promise<SettingsFile> {
   if (tables.length > 0) settings.mappings = Object.fromEntries(tables.map(([name, field]) => [name, prefs[field]]));
   if (prefs.workMorning !== null) settings.workMorning = prefs.workMorning;
   if (prefs.openContextFadeDays !== null) settings.openContextFadeDays = prefs.openContextFadeDays;
+  if (typeof prefs.weekStart === 'number') settings.weekStart = prefs.weekStart;
+  if (prefs.weights) settings.weights = prefs.weights;
 
-  const goals = rowsIn(tiers, 'goals', toGoalRow).map(
-    ({ id, area, kind, text, cadence, limit, window, counts, intentionYear, active }): SettingsGoal => ({
-      id, area, kind, text, cadence, limit, window, counts, intentionYear, active,
-    })
-  );
+  const goals = rowsIn(tiers, 'goals', toGoalRow).map(settingsGoalOf);
   if (goals.length > 0) settings.goals = goals;
 
   const now = Date.now();
@@ -952,6 +1145,22 @@ export async function currentSettings(): Promise<SettingsFile> {
     }));
   if (contexts.length > 0) settings.contexts = contexts;
   return settings;
+}
+
+/**
+ * A goal as the file states it, whole: what it does not have is a `null` and
+ * not an omission, so that bringing the file back later puts the goal exactly
+ * here, and not here plus whatever it has been given since.
+ */
+function settingsGoalOf(row: GoalRow): SettingsGoal {
+  const { id, area, kind, text, cadence, limit, window, counts, intentionYear, active } = row;
+  return {
+    id, area, kind, text,
+    cadence: cadence && { ...cadence, unit: cadence.unit ?? null },
+    limit: limit && { ...limit, unit: limit.unit ?? null, cap: limit.cap ?? null },
+    window, counts, intentionYear, active,
+    ...(Object.fromEntries(HABIT_KEYS.map((key) => [key, row[key] ?? null])) as SettingsHabit),
+  };
 }
 
 /** Every readable record of one kind, once per id, the journal's where both tiers hold it. */

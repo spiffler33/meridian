@@ -542,7 +542,7 @@ describe('habits', () => {
 
   it('lights nothing from an old journal nobody has mapped', async () => {
     line(ENTITY.habit, 'h-kin', { label: 'Call', category: 'family' });
-    for (const habit of ['strength', 'h-kin', 'smoke-free']) {
+    for (const habit of ['strength', 'h-kin']) {
       for (const date of ['2027-01-09', '2027-01-11', '2027-01-12']) line(ENTITY.habitCompletion, `${habit}:${date}`, { habit_id: habit, date });
     }
     await pull();

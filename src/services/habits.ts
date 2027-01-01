@@ -27,8 +27,11 @@
 import {
   habitMonth,
   habitSummaries,
+  WHOLE_MORNING,
+  WORK_MORNING_ID,
   hearsNotes,
   isHabit,
+  isMorningOn,
   localDay,
   readHabits,
 } from '../direction';
@@ -38,14 +41,16 @@ import type { HabitDay, HabitKind, Observation, ObservationState } from '../dire
 import { AREAS } from '../direction/types';
 import type { Area, Goal, Profile } from '../direction/types';
 import { queued } from '../lib/async';
-import { isLocalDay, noteIdOf, noteReadId, noteRef, readNoteReadRows, readObservationRows } from '../lib/directionRows';
-import type { ObservationRow } from '../lib/directionRows';
-import { ENTITY, commit, hydrate, readPulseRows, recordsOf, subscribeSession } from '../lib/entities';
+import { isLocalDay, noteIdOf, noteReadId, noteRef, readAreaReportRows, readNoteReadRows, readObservationRows } from '../lib/directionRows';
+import type { AreaReportRow, ObservationRow } from '../lib/directionRows';
+import { ENTITY, commit, hydrate, readHabits as readChecklist, readPulseRows, recordsOf, subscribeSession } from '../lib/entities';
 import type { EventDraft } from '../lib/entities';
 import { scheduleFlush } from '../lib/sync';
 import type { HabitsPort, NoteFact, NoteFactsPort } from '../now/habitPorts';
-import { profileFrom, readDeviceTier, sameValue, subscribeDeviceTier } from './direction';
-import { observationsOf, readHabitRecords, toObservation } from './habitsRead';
+import { addAreaReport, morningReportId, profileFrom, readDeviceTier, sameValue, subscribeDeviceTier } from './direction';
+import { dayHistory, firstMonth, monthHistory, monthsFrom } from './habitHistory';
+import type { DayHistory, HistorySource, MonthHistory } from './habitHistory';
+import { checklistNames, observationsOf, readHabitRecords, reportRef, toObservation } from './habitsRead';
 
 /** Every habit that was asked for, done or spoken of on one local day. */
 export type HabitOnDay = { goalId: string; area: Area; title: string; kind: HabitKind; day: HabitDay };
@@ -57,18 +62,31 @@ export interface LiveHabits {
   day: (goalId: string, day: string) => HabitDay | null;
   /** Every habit on one local day, area by area, in the order the sheets list them. */
   onDay: (day: string) => HabitOnDay[];
+  /** What is on the record for one local day, the old checklist's ticks among it. For a day sheet. */
+  recordedOn: (day: string) => DayHistory;
+  /** What each month from one to another held, area by area, oldest first. `YYYY-MM`, both included. */
+  months: (from: string, to: string) => MonthHistory[];
+  /** The month of the earliest thing on the record, or null where there is none. */
+  firstMonth: () => string | null;
   /** Resolves once the first answers are in. Before that every area reads as empty. */
   ready: () => Promise<void>;
   /** Stop listening to the store. For a test, or for a surface that is done with its own. */
   dispose: () => void;
 }
 
+const HABIT_ERRORS = {
+  goal: 'there is no such habit',
+  day: 'that is not a day anything can have happened on yet',
+  word: 'that cannot be said of the work morning',
+} as const;
+
 /** What was asked for cannot be recorded. Fixed words: a day and a goal are the owner's, and belong in no error. */
 export class HabitError extends Error {
-  readonly kind: 'goal' | 'day';
+  /** `word`: the work morning is covered or it is not known to be. There is no "not done" to record of it. */
+  readonly kind: 'goal' | 'day' | 'word';
 
   constructor(kind: HabitError['kind']) {
-    super(kind === 'goal' ? 'there is no such habit' : 'that is not a day anything can have happened on yet');
+    super(HABIT_ERRORS[kind]);
     this.name = 'HabitError';
     this.kind = kind;
   }
@@ -80,6 +98,9 @@ type Snapshot = {
   observations: Observation[];
   /** What is recorded from notes, for `recordedFrom`. */
   recorded: readonly ObservationRow[];
+  completions: HistorySource['completions'];
+  /** What the old checklist's habits were called. */
+  names: HistorySource['names'];
 };
 
 /**
@@ -109,7 +130,13 @@ export function createHabitPorts(now: () => number = Date.now): LiveHabits {
       }
       const profile = profileFrom(device);
       const records = readHabitRecords();
-      snapshot = { profile, observations: observationsOf(records, profile, now()), recorded: records.observations };
+      snapshot = {
+        profile,
+        observations: observationsOf(records, profile, now()),
+        recorded: records.observations,
+        completions: records.completions,
+        names: checklistNames(readChecklist()),
+      };
       for (const listener of Array.from(listeners)) listener();
     })();
     latest = reading;
@@ -153,6 +180,14 @@ export function createHabitPorts(now: () => number = Date.now): LiveHabits {
         })
       )
     );
+
+  const historyOf = (book: HabitBook): HistorySource => ({
+    book,
+    completions: snapshot?.completions ?? [],
+    names: snapshot?.names ?? new Map(),
+    mappings: snapshot?.profile.preferences.mappings.habits ?? {},
+  });
+  const nothingOn = (day: string): DayHistory => ({ day, habits: [], checklist: [] });
 
   // ── Writing ───────────────────────────────────────────────────────────────
 
@@ -204,12 +239,38 @@ export function createHabitPorts(now: () => number = Date.now): LiveHabits {
       return [record({ ...BLANK, id, goalId, day, state, source: 'manual', at: isoOf(now()) })];
     });
 
+  // ── The work morning ──────────────────────────────────────────────────────
+
+  /**
+   * It has no record of its own. Its days are the reports the lens reads, so
+   * covering one here writes the report that "The whole morning" writes in
+   * Direction, through the same door and under the same name.
+   */
+  const coverMorning = (day: string): Promise<void> =>
+    serialize(async () => {
+      const device = await readDeviceTier();
+      await hydrate();
+      const { timeZone, workMorning } = profileFrom(device).preferences;
+      if (!isMorningOn(workMorning)) throw new HabitError('goal');
+      if (!isLocalDay(day) || day > localDay(now(), timeZone)) throw new HabitError('day');
+      // Said already, by whatever said it: one morning is one fact.
+      if (!readAreaReportRows().some((report) => isWholeMorning(report, day))) {
+        await addAreaReport({ id: morningReportId(day, WHOLE_MORNING), areas: ['work'], morningPart: WHOLE_MORNING, day, atMs: now() });
+      }
+      await refresh().catch(() => undefined);
+    });
+
+  const uncoverMorning = (day: string): Promise<void> =>
+    write(() => reportRemovals((report) => isWholeMorning(report, day) && report.sourceRef === null));
+
   const habits: HabitsPort = {
     summaries,
     month: (goalId, month) => answer(`month ${month} ${goalId}`, null, (book) => habitMonth(book, goalId, month)),
-    check: (goalId, day) => say(goalId, day, 'done'),
-    markMissed: (goalId, day) => say(goalId, day, 'missed'),
-    uncheck: (goalId, day) => write(() => removals([manualObservationId(goalId, day)])),
+    check: (goalId, day) => (goalId === WORK_MORNING_ID ? coverMorning(day) : say(goalId, day, 'done')),
+    markMissed: (goalId, day) =>
+      goalId === WORK_MORNING_ID ? Promise.reject(new HabitError('word')) : say(goalId, day, 'missed'),
+    uncheck: (goalId, day) =>
+      goalId === WORK_MORNING_ID ? uncoverMorning(day) : write(() => removals([manualObservationId(goalId, day)])),
     retract: (observationId) =>
       write(({ rows }) => {
         const held = rows.get(observationId);
@@ -220,6 +281,7 @@ export function createHabitPorts(now: () => number = Date.now): LiveHabits {
         // to be on the record.
         const said = snapshot?.observations.find(({ id }) => id === observationId);
         if (said === undefined) return [];
+        if (said.goalId === WORK_MORNING_ID) return reportRemovals((report) => reportRef(report.id) === observationId);
         const { id, goalId, day, state, source, sourceRef = null, assertedAtMs } = said;
         return [record({ ...BLANK, id, goalId, day, state, source, sourceRef, withdrawn: true, at: isoOf(assertedAtMs) })];
       }),
@@ -276,6 +338,10 @@ export function createHabitPorts(now: () => number = Date.now): LiveHabits {
     day: (goalId, day) =>
       answer(`on ${day} ${goalId}`, null, (book) => (isLocalDay(day) ? (habitOf(book, goalId)?.on(day).shown ?? null) : null)),
     onDay,
+    recordedOn: (day) => answer(`recorded ${day}`, nothingOn(day), (book) => dayHistory(historyOf(book), day)),
+    months: (from, to) =>
+      monthsFrom(from, to).flatMap((month) => answer<MonthHistory[]>(`history ${month}`, [], (book) => [monthHistory(historyOf(book), month)])),
+    firstMonth: () => answer('first month', null, (book) => firstMonth(historyOf(book))),
     ready: () => latest ?? refresh(),
     dispose: () => {
       for (const stop of stops) stop();
@@ -305,6 +371,16 @@ function removals(ids: readonly string[]): EventDraft[] {
   return ids
     .filter((id) => Object.hasOwn(held, id))
     .map((entityId) => ({ entity: ENTITY.observation, entityId, type: 'delete' }));
+}
+
+function isWholeMorning({ day, morningPart }: AreaReportRow, on: string): boolean {
+  return day === on && morningPart === WHOLE_MORNING;
+}
+
+function reportRemovals(isGone: (report: AreaReportRow) => boolean): EventDraft[] {
+  return readAreaReportRows()
+    .filter(isGone)
+    .map(({ id }) => ({ entity: ENTITY.areaReport, entityId: id, type: 'delete' }));
 }
 
 function receipt(pulseId: string, revision: string): EventDraft {

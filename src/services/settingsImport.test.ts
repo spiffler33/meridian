@@ -40,6 +40,7 @@ vi.mock('../lib/db', async (importOriginal) => {
 });
 
 import example from '../../docs/meridian-2027/examples/settings.example.json?raw';
+import habitsExample from '../../docs/meridian-2027/examples/settings-habits.example.json?raw';
 import { closeDb, getMeta, outboxSize, peekOutbox, setMeta, setToken } from '../lib/db';
 import type { OutboxRecord } from '../lib/db';
 import { ENTITY, resetSession } from '../lib/entities';
@@ -523,5 +524,89 @@ describe('out again', () => {
     const text = await exportSettings();
     expect(text).not.toContain('not-a-real-token');
     expect(text).not.toContain('not-a-real-key');
+  });
+});
+
+describe('habits', () => {
+  const HABITS = read(habitsExample);
+
+  it('reads the documented example with nothing left over, and it comes back out the same', async () => {
+    expect(parseSettingsFile(habitsExample)).toMatchObject({ ok: true, ignored: [] });
+    await applySettings(HABITS, 'journal');
+    const out = await exportSettings();
+    expect(parseSettingsFile(out)).toMatchObject({ ok: true, ignored: [] });
+    expect(diffSettings(HABITS, read(out))).toEqual([]);
+    expect(await previewSettings(read(out), 'journal')).toEqual([]);
+    const { goals, preferences } = await getProfile();
+    const byName = new Map(goals.map((goal) => [goal.name, goal]));
+    expect(byName.get('Bench')).toMatchObject({ cadence: { count: 7.5, per: 'week', unit: 'hours' }, days: [1, 2, 3, 4] });
+    expect(byName.get('Orchard')?.cadence).toEqual({ count: 1, per: 'month' });
+    expect(byName.get('Lamps left on')?.limit).toEqual({ max: 2, per: 'week', unit: 'days', cap: 0.5 });
+    expect(byName.get('Loom')?.measure).toEqual({ unit: 'metres', atLeast: 2 });
+    expect(byName.get('Permit')?.outcome).toBe(true);
+    expect(preferences).toMatchObject({ weekStart: 7, weights: { essential: 6 } });
+  });
+
+  it('puts a goal back exactly when its export is brought in after it has changed, and undoes that exactly', async () => {
+    await applySettings(read(file({ goals: [GOAL] })), 'journal');
+    const plain = await exportSettings();
+    await saveGoal({ id: 'g-1', name: 'Move', importance: 'nice', cadence: { count: 2, per: 'month', unit: 'hours' } }, 'journal');
+    const habit = (await getProfile()).goals[0];
+    expect(await previewSettings(read(plain), 'journal')).toEqual([
+      {
+        path: 'goals.g-1',
+        label: 'Goal · move most days',
+        before: 'at least 2 hours per month · called Move · Nice to have',
+        after: 'at least 3 per week · no short name · no stated importance',
+      },
+    ]);
+    await applySettings(read(plain), 'journal');
+    expect((await getProfile()).goals[0]).not.toHaveProperty('name');
+    expect((await getProfile()).goals[0].cadence).toEqual({ count: 3, per: 'week' });
+    await undoLastImport();
+    expect((await getProfile()).goals[0]).toEqual(habit);
+  });
+
+  it('an older file says nothing of what it has never heard of', async () => {
+    await saveGoal({ ...GOAL, area: 'health', kind: 'wish', cadence: { count: 3, per: 'week', unit: 'hours' }, name: 'Move', sources: { manual: true, pulse: 'direct' } }, 'journal');
+    expect(await previewSettings(read(file({ goals: [GOAL] })), 'journal')).toEqual([]);
+  });
+
+  it('changes nothing until it is applied, and then only what was chosen', async () => {
+    await saveGoal({ ...GOAL, area: 'health', kind: 'wish', cadence: { count: 3, per: 'week' }, importance: 'essential' }, 'journal');
+    const incoming = read(file({ weekStart: 7, goals: [{ ...GOAL, importance: 'nice' }] }));
+    const changes = await previewSettings(incoming, 'journal');
+    expect(changes.map(({ path, before, after }) => [path, before, after])).toEqual([
+      ['weekStart', 'Mon', 'Sun'],
+      ['goals.g-1', 'Essential', 'Nice to have'],
+    ]);
+    expect((await getProfile()).goals[0].importance).toBe('essential');
+    await applySettings(incoming, 'journal', ['weekStart']);
+    expect(await getProfile()).toMatchObject({ preferences: { weekStart: 7 }, goals: [{ importance: 'essential' }] });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['weekStart', { weekStart: 0 }],
+    ['weights.nice', { weights: { nice: -1 } }],
+    ['weights', { weights: {} }],
+    ['goals[0].cadence.count', { goals: [{ ...GOAL, cadence: { count: 2.5, per: 'week', unit: 'days' } }] }],
+    ['goals[0].cadence.count', { goals: [{ ...GOAL, cadence: { count: 0, per: 'week', unit: 'hours' } }] }],
+    ['goals[0].cadence.unit', { goals: [{ ...GOAL, cadence: { count: 2, per: 'week', unit: ' ' } }] }],
+    ['goals[0].limit.cap', { goals: [{ ...GOAL, kind: 'limit', cadence: null, limit: { max: 1, per: 'week', cap: 0.1 } }] }],
+    ['goals[0].measure.unit', { goals: [{ ...GOAL, measure: { unit: 'days', atLeast: 1 } }] }],
+    ['goals[0].measure', { goals: [{ ...GOAL, measure: { unit: 'hours' } }] }],
+    ['goals[0].measure', { goals: [{ ...GOAL, measure: { unit: 'hours', atLeast: 9, atMost: 8 } }] }],
+    ['goals[0].days', { goals: [{ ...GOAL, days: [] }] }],
+    ['goals[0].days[1]', { goals: [{ ...GOAL, days: [1, 8] }] }],
+    ['goals[0].importance', { goals: [{ ...GOAL, importance: 'vital' }] }],
+    ['goals[0].sources', { goals: [{ ...GOAL, sources: {} }] }],
+    ['goals[0].sources.pulse', { goals: [{ ...GOAL, sources: { manual: true, pulse: 'loud' } }] }],
+    ['goals[0].sources.manual', { goals: [{ ...GOAL, sources: { manual: 'yes' } }] }],
+    ['goals[0].outcome', { goals: [{ ...GOAL, outcome: 'yes' }] }],
+    ['goals[0].startDay', { goals: [{ ...GOAL, startDay: 'soon' }] }],
+    ['goals[0].aliases[0]', { goals: [{ ...GOAL, aliases: [7] }] }],
+  ])('names the path when %s is wrong', (path, body) => {
+    const parsed = parseSettingsFile(file(body));
+    expect(parsed.ok ? [] : parsed.errors.map((error) => error.path)).toEqual([path]);
   });
 });

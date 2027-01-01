@@ -28,6 +28,7 @@
  * that changes nothing writes nothing at all — no event, no backup, no noise.
  */
 
+import { WORK_MORNING_ID } from '../direction/morning';
 import type { HabitFields, HabitSources, Importance, Per, Unit } from '../direction/habitTypes';
 import { DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, AREAS, isArea } from '../direction/types';
 import type {
@@ -50,6 +51,7 @@ import { queued } from '../lib/async';
 import { dayKey, deviceTimeZone } from '../lib/calendar';
 import { deleteMeta, getMeta, setMeta } from '../lib/db';
 import {
+  goalFieldsOf,
   canonicalAreas,
   DIRECTION_PREFS_ID,
   EFFECTS,
@@ -979,6 +981,7 @@ export function nextGoalRow(id: string, input: GoalInput, existing: GoalRow | nu
   const area = given(input.area, existing?.area);
   const kind = given(input.kind, existing?.kind);
   const words = checkedWords(given(input.text, existing?.text) ?? '', MAX_WORDS, 'a goal');
+  if (id === WORK_MORNING_ID) throw invalid('that name belongs to the work morning');
   if (!isArea(area)) throw invalid('a goal needs an area');
   if (oneOf(kind, GOAL_KINDS) === undefined || kind === undefined) throw invalid('a goal needs a kind');
   if (words.length === 0) throw invalid('a goal needs its own words');
@@ -1013,8 +1016,15 @@ export function nextGoalRow(id: string, input: GoalInput, existing: GoalRow | nu
  * left unmentioned, so saving an older goal adds nothing to it but the change.
  */
 export function goalChanges(next: GoalRow, existing: GoalRow): Fields {
-  const cleared = HABIT_FIELDS.filter((key) => existing[key] !== undefined && next[key] === undefined);
-  return { ...changedFields(fieldsOf(next), existing), ...Object.fromEntries(cleared.map((key) => [key, null])) };
+  const fields = goalFieldsOf(next);
+  const had = goalFieldsOf(existing);
+  const cleared = Object.keys(had).filter((key) => !Object.hasOwn(fields, key));
+  return { ...changedFields(fields, had), ...Object.fromEntries(cleared.map((key) => [key, null])) };
+}
+
+/** A goal or a context as it is kept, in either tier. */
+export function recordFieldsOf(kind: RecordKind, row: GoalRow | ContextRow): Fields {
+  return kind === 'goals' ? goalFieldsOf(row as GoalRow) : fieldsOf(row);
 }
 
 /**
@@ -1031,7 +1041,7 @@ export async function saveGoal(input: GoalInput, scope: Scope): Promise<Goal> {
     const record = ownValue(tiers[scope].goals, id);
     const existing = record === undefined ? null : toGoalRow(id, record);
     const next = nextGoalRow(id, input, existing, new Date().toISOString());
-    await writeRecord(tiers, 'goals', id, existing === null ? fieldsOf(next) : goalChanges(next, existing), scope);
+    await writeRecord(tiers, 'goals', id, existing === null ? goalFieldsOf(next) : goalChanges(next, existing), scope);
     return toGoal(next, scope);
   });
 }
@@ -1199,7 +1209,7 @@ async function moveRecord(kind: RecordKind, id: string, to: Scope): Promise<void
   const read = kind === 'goals' ? toGoalRow : toContextRow;
   const row = read(id, tiers[from][kind][id]);
   if (row === null) throw new DirectionError('missing', `there is no such ${NOUN_OF[kind]}`);
-  const fields = fieldsOf<{ id: string }>(row);
+  const fields = recordFieldsOf(kind, row);
   if (to === 'journal') {
     await writeRecord(tiers, kind, id, fields, 'journal');
     await writeDeviceTier(withoutRecord(tiers.device, kind, id));
@@ -1334,6 +1344,15 @@ export async function addAreaReport(input: AreaReportInput): Promise<AreaReportR
     await commitAndFlush([{ entity: ENTITY.areaReport, entityId: id, type: 'upsert', fields: fieldsOf(row) }]);
     return row;
   });
+}
+
+/**
+ * The name a report of the owner's own goes by when it covers a morning, or a
+ * part of one. Named for the day and the part, so that it is one fact however
+ * many times and from wherever it is tapped.
+ */
+export function morningReportId(day: string, part: string): string {
+  return `morning:${day}:${part}`;
 }
 
 export async function removeAreaReport(id: string): Promise<void> {

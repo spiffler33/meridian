@@ -43,10 +43,9 @@ import { closeSpans, dayNutrition, startOfLocalDayMs } from '../lib/ledger';
 import type { ClosedSpan } from '../lib/ledger';
 import { compareCodeUnits } from '../lib/order';
 import { compareOldestFirst } from '../lib/pulse';
-import { LEGACY_HABITS } from '../types';
 import { addDays } from '../utils/dates';
 import { COMMITMENT_STATUS, exchangeRev, getLastCommand, profileFrom, readDeviceTier, towerRev } from './direction';
-import { observationsOf, readHabitRecords } from './habitsRead';
+import { checklistNames, observationsOf, readHabitRecords } from './habitsRead';
 
 const MS_PER_MINUTE = 60_000;
 
@@ -452,7 +451,7 @@ export function habitEvidence(
   window: EvidenceWindow
 ): Evidence[] {
   const days = new Set(window.days);
-  const names = new Map([...LEGACY_HABITS, ...habits].map(({ id, label }) => [id, label]));
+  const names = checklistNames(habits);
 
   const evidence: Evidence[] = [];
   for (const { habit_id: habitId, date, created_at: createdAt } of completions) {

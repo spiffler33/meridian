@@ -65,7 +65,7 @@ export type Per = 'day' | 'week' | 'month';
  *
  *  - `days`  — distinct qualifying local days. At most one per day.
  *  - `times` — occurrences. Three sessions on two dates are three times and two days.
- *  - anything else — a quantity in the owner's own unit (`hours`, `kcal`, `g`),
+ *  - anything else — a quantity in the owner’s own unit (`hours`, `pages`),
  *    compared only with amounts in exactly that unit. There are no conversions.
  */
 export type Unit = string;
@@ -97,7 +97,7 @@ export const DEFAULT_SOURCES: HabitSources = { manual: true, pulse: 'ask' };
  * goal that has none of them is exactly the goal it was.
  */
 export type HabitFields = {
-  /** A short name for a row ("Gym"). The owner's sentence stays in `text`. */
+  /** A short name for a row ("Loom"). The owner's sentence stays in `text`. */
   name?: string;
   /** Other names the owner uses for it. Handed to an interpreter as context; never matched by code. */
   aliases?: string[];
@@ -106,7 +106,7 @@ export type HabitFields = {
   days?: number[];
   /**
    * What a day's measured amount has to be for that day to qualify — "eight
-   * hours", "under 2,200 kcal". Only amounts in this exact unit are compared.
+   * hours", "under forty pages". Only amounts in this exact unit are compared.
    */
   measure?: { unit: Unit; atLeast?: number; atMost?: number };
   /**
@@ -170,6 +170,8 @@ export type Observation = {
   wording?: string;
   /** Two observations of one real occurrence share this, and are counted once. */
   sameAs?: string;
+  /** For the work morning only (`morning.ts`): which part of it was covered, or `all`. */
+  part?: string;
   assertedAtMs: number;
 };
 
@@ -350,7 +352,7 @@ export type HabitMonth = {
   counts: { days: number; times: number; missed: number };
   /**
    * What the month came to in the habit's own unit, where adding its days up
-   * means anything: ten hours a week does, eight hours a night does not.
+   * means anything: ten hours a week does, a daily measure does not.
    */
   amount?: { value: number; unit: Unit; estimated?: boolean };
   streak: Streak;
