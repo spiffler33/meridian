@@ -10,6 +10,7 @@
  */
 
 import { isoWeekday } from '../../direction';
+import type { Per } from '../../direction/habitTypes';
 import type { Area, Context, DayWindow, Goal, Provenance } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import type { InboundVerdict, ShareOutcome } from './gateway';
@@ -139,7 +140,7 @@ export const KIND_WORDS: Readonly<Record<Goal['kind'], string>> = {
   limit: 'a limit',
 };
 
-function timesWords(count: number, per: 'day' | 'week'): string {
+function timesWords(count: number, per: Per): string {
   if (count === 1) return `once a ${per}`;
   if (count === 2) return `twice a ${per}`;
   return `${count} times a ${per}`;
@@ -150,7 +151,7 @@ export function countWords(goal: Pick<Goal, 'kind' | 'cadence' | 'limit'>): stri
   if (goal.kind === 'limit') {
     if (goal.limit === undefined) return null;
     // A ceiling of nothing: "at most 0 times" is a sum, not a sentence.
-    if (goal.limit.max === 0) return goal.limit.per === 'day' ? 'not on any day' : 'not in any week';
+    if (goal.limit.max === 0) return goal.limit.per === 'day' ? 'not on any day' : `not in any ${goal.limit.per}`;
     return `at most ${timesWords(goal.limit.max, goal.limit.per)}`;
   }
   return goal.cadence === undefined ? null : `at least ${timesWords(goal.cadence.count, goal.cadence.per)}`;

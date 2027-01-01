@@ -9,6 +9,7 @@
 
 import { useId, useState } from 'react';
 
+import type { Per } from '../../direction/habitTypes';
 import type { Area, Goal } from '../../direction/types';
 import { yearOf } from './days';
 import type { GoalDraft } from './gateway';
@@ -44,7 +45,7 @@ export function GoalEditor({ area, goal, onDone }: GoalEditorProps) {
   const [kind, setKind] = useState<Goal['kind']>(goal?.kind ?? 'wish');
   const [counting, setCounting] = useState(goal?.cadence !== undefined || goal?.limit !== undefined);
   const [count, setCount] = useState(String(goal?.cadence?.count ?? goal?.limit?.max ?? ''));
-  const [per, setPer] = useState<'day' | 'week'>(goal?.cadence?.per ?? goal?.limit?.per ?? 'week');
+  const [per, setPer] = useState<Per>(goal?.cadence?.per ?? goal?.limit?.per ?? 'week');
   const [intention, setIntention] = useState(goal?.intentionYear === year);
   const [deviceOnly, setDeviceOnly] = useState(false);
   const [attempt, setAttempt] = useState(0);

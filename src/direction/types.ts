@@ -24,6 +24,8 @@
  * active zone. Times of day are minutes from local midnight (0–1440).
  */
 
+import type { HabitFields, HabitSummary, LightLevel, Observation, Per, Unit } from './habitTypes';
+
 // ============================================================================
 // Areas
 // ============================================================================
@@ -145,10 +147,21 @@ export type Goal = {
   kind: 'commitment' | 'wish' | 'limit';
   /** Plain language. Never parsed. */
   text: string;
-  /** "At least `count` per day/week" — only for `commitment` and `wish`. */
-  cadence?: { count: number; per: 'day' | 'week' };
-  /** "At most `max` per day/week" — only for `limit`. */
-  limit?: { max: number; per: 'day' | 'week' };
+  /**
+   * "At least `count` per day/week/month" — only for `commitment` and `wish`.
+   * `unit` says what is counted (habitTypes.ts): absent means what it always
+   * meant, one per piece of evidence.
+   */
+  cadence?: { count: number; per: Per; unit?: Unit };
+  /**
+   * "At most `max` per day/week/month" — only for `limit`. Never a target.
+   *
+   * `cap` is the one way a ceiling can hold its own light down, and it is off
+   * unless the owner set it: a brightness (0.30 … 1) the area cannot exceed
+   * while the ceiling is known to be broken in the current period. It lifts by
+   * itself when that period ends.
+   */
+  limit?: { max: number; per: Per; unit?: Unit; cap?: number };
   /** When in the day or week it applies. */
   window?: DayWindow;
   /**
@@ -161,7 +174,7 @@ export type Goal = {
   active: boolean;
   scope: Scope;
   provenance: Provenance;
-};
+} & HabitFields;
 
 /**
  * A context — what an earlier design called a season. An editable,
@@ -344,6 +357,11 @@ export type ProjectionInput = {
   commitments: Commitment[];
   calendar: CalendarInput;
   lastCommand: LastCommand | null;
+  /**
+   * What has been asserted about goals on local days (habitTypes.ts). Absent is
+   * the same as none: an input built before this field existed still projects.
+   */
+  observations?: Observation[];
 };
 
 // ============================================================================
@@ -392,6 +410,13 @@ export type NowProjection = {
   allDay: { ref: string; title: string }[];
   calendar: CalendarInput['status'];
   lights: Record<Area, Light>;
+  /**
+   * How each light stands, from its own goals alone (habitTypes.ts). For
+   * drawing only: never shown as a number and never combined across areas.
+   * Optional while the build that introduces it is in flight; `project` always
+   * supplies it once the engine lands.
+   */
+  levels?: Record<Area, LightLevel>;
   /** Contexts influencing this moment, strongest first. */
   influences: string[];
   /** The command that can be undone right now, if any. */
@@ -454,4 +479,10 @@ export type LightDetail = {
   intention?: { text: string; year: number; goalId: string };
   /** Sources behind this week's account, newest first, each a route to correct it. */
   sources: ExplainedRef[];
+  /**
+   * The area's countable goals as of now, in the order the sheet lists them:
+   * today's circle, this month's days and the run. Empty for an area with none.
+   * Optional while the build that introduces it is in flight.
+   */
+  habits?: HabitSummary[];
 };
