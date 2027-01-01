@@ -556,6 +556,7 @@ export async function correctPulse(id: string, text: string): Promise<PulseRow> 
       { entity: ENTITY.pulse, entityId: id, type: 'delete' },
       { entity: ENTITY.pulse, entityId, type: 'upsert', fields: { text: corrected, at: existing.at } },
     ]);
+    announcePulseGone(id);
 
     await hydrate();
     return required(
@@ -577,6 +578,33 @@ export async function correctPulse(id: string, text: string): Promise<PulseRow> 
 export async function deletePulse(id: string): Promise<void> {
   await hydrate();
   await commit([{ entity: ENTITY.pulse, entityId: id, type: 'delete' }]);
+  announcePulseGone(id);
+}
+
+/*
+ * A line can leave in two ways, and each is reached from more than one screen.
+ * What was recorded FROM a line has to leave with it whichever it was, so that
+ * is announced here, once, where the line goes, rather than remembered at every
+ * control that can send it away.
+ */
+const pulseGoneListeners = new Set<(id: string) => void>();
+
+/** Be told the id of a line once it has been deleted, or replaced by a correction, on this device. Returns the unsubscribe. */
+export function onPulseGone(listener: (id: string) => void): () => void {
+  pulseGoneListeners.add(listener);
+  return () => {
+    pulseGoneListeners.delete(listener);
+  };
+}
+
+function announcePulseGone(id: string): void {
+  for (const listener of Array.from(pulseGoneListeners)) {
+    try {
+      listener(id);
+    } catch {
+      // The listener's failure is the listener's. The line is already gone.
+    }
+  }
 }
 
 /**
@@ -1486,11 +1514,17 @@ export async function getTowerItems(includeDone = false): Promise<TowerItem[]> {
 
 /**
  * Create a new tower item
+ *
+ * With an `id`, asking again returns the item already made and writes nothing:
+ * for something accepted once, which a retry must not turn into two.
  */
-export async function createTowerItem(item: TowerItemInput): Promise<TowerItem> {
+export async function createTowerItem(item: TowerItemInput, { id }: { id?: string } = {}): Promise<TowerItem> {
   await hydrate();
 
-  const entityId = newId();
+  const made = id === undefined ? undefined : readTowerItemRows().find((row) => row.id === id);
+  if (made !== undefined) return toTowerItem(made);
+
+  const entityId = id ?? newId();
   const now = nowIso();
   await commit([
     {

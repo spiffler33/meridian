@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-theme="lakeside" data-surface="now">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Development only. Mounts the Pulse sheet with a note already understood by
+      a stand-in, so that a receipt can be looked at, measured and photographed
+      without the app around it and without anything being sent anywhere.
+
+        npx vite --port 5261
+        http://127.0.0.1:5261/dev/pulse-harness.html?note=five
+
+      Nothing links here, index.html does not know it exists, and a production
+      build only builds index.html.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Pulse harness (development)</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/pulse/dev/harness.tsx"></script>
+  </body>
+</html>

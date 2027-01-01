@@ -5,6 +5,11 @@
  * it was asked. Here nothing stands between a note and the network but `fetch`
  * itself, so what is counted is requests — which is what is paid for — and any
  * request to anywhere but the coder would be seen too.
+ *
+ * Three things can be paid for by use: the coder, a recording turned into
+ * words, and a note read for what it says. Each is on or off by itself, and the
+ * last two sections are about each being on beside the others without any of
+ * them causing another to be asked.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -14,8 +19,14 @@ import { closeDb, getMeta, setMeta } from '../lib/db';
 import { resetSession } from '../lib/entities';
 import { clearApiKey, saveApiKey } from '../services/claude';
 import { CODER_REV } from '../services/coder';
-import { codeUncodedPulses, correctPulse, createPulse, enrichPulse, getPulses } from '../services/data';
+import { catchUpCoderRev, codeUncodedPulses, correctPulse, createPulse, enrichPulse, getPulses } from '../services/data';
+import { createNoteReader } from '../services/interpretation';
+import type { LiveNoteReader } from '../services/interpretation';
+import { memoryHabits, READER_ADDRESS, READER_KEY, READER_URL, standInReader } from '../services/interpretation.fakes';
+import type { StandInReader } from '../services/interpretation.fakes';
+import { chooseInterpreter, none as readsNothing, relay, saveRelay } from '../services/interpretationProviders';
 import { appendPendingAudio, putPendingCapture } from '../lib/db';
+import type { NoteReader } from './contract';
 import { KeptRecordings } from './KeptRecordings';
 import { PulseSheet } from './PulseSheet';
 import { chooseProvider } from './settings';
@@ -78,9 +89,9 @@ afterEach(async () => {
 /** Long enough for anything already on its way to have arrived. */
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
 
-async function saveFromSheet(text: string) {
+async function saveFromSheet(text: string, reader?: NoteReader) {
   const view = render(
-    <PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} />
+    <PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} reader={reader} />
   );
   fireEvent.change(screen.getByLabelText('The note'), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -247,5 +258,113 @@ describe('with a service switched on to read recordings', () => {
     }
     expect(requests).toEqual([]);
     expect(requests).not.toContain(READER);
+  });
+});
+
+describe('with something switched on to read notes', () => {
+  let service: StandInReader;
+  let reader: LiveNoteReader;
+
+  beforeEach(async () => {
+    vi.stubEnv('VITE_INTERPRETER_ORIGIN', READER_ADDRESS);
+    service = standInReader();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(String(input));
+        return String(input) === READER_URL ? service.handle(READER_URL, init) : answer();
+      })
+    );
+    const kept = memoryHabits();
+    reader = createNoteReader({ facts: kept.facts, habits: kept.habits });
+    await saveRelay({ address: READER_ADDRESS, key: READER_KEY });
+    await chooseInterpreter(relay);
+  });
+
+  afterEach(async () => {
+    reader.dispose();
+    await chooseInterpreter(readsNothing);
+    vi.unstubAllEnvs();
+  });
+
+  const asked = (url: string) => requests.filter((one) => one === url).length;
+
+  it('a note is one request to each thing that is on, and the coding is what it was', async () => {
+    await saveFromSheet('planted the second row', reader);
+    await waitFor(async () => expect((await getPulses())[0].signal).toBe('note'));
+    await screen.findByText(/Nothing in it to check off/);
+    await quiet();
+    expect([...requests].sort()).toEqual([CODER, READER_URL].sort());
+    expect((await getPulses())[0]).toMatchObject({ text: 'planted the second row', signal: 'note', coderRev: CODER_REV });
+  });
+
+  it('is one request without the coder’s key, and none when it is switched off again', async () => {
+    await clearApiKey();
+    (await saveFromSheet('planted the second row', reader)).unmount();
+    await waitFor(() => expect(requests).toEqual([READER_URL]));
+    await chooseInterpreter(readsNothing);
+    await saveFromSheet('planted the third row', reader);
+    await quiet();
+    expect(requests).toEqual([READER_URL]);
+  });
+
+  it('neither one failing has the other asked again, and nothing tries twice', async () => {
+    answer = says('not JSON');
+    service.understands(() => 'no_reading');
+    await saveFromSheet('planted the second row', reader);
+    await screen.findByText(/did not come back/);
+    await quiet();
+    expect([asked(CODER), asked(READER_URL)]).toEqual([1, 1]);
+    const [row] = await getPulses();
+    expect(row).toEqual({ id: row.id, text: 'planted the second row', at: row.at });
+  });
+
+  it('a history full of notes is the coder’s to sweep and nobody’s to read', async () => {
+    for (const text of ['one', 'two', 'three']) await createPulse(text);
+    const { id } = await createPulse('coded long ago');
+    await enrichPulse(id, { ...JSON.parse(CODING), coderRev: CODER_REV - 1 });
+
+    await reader.isOn();
+    await codeUncodedPulses();
+    await catchUpCoderRev();
+    resetSession();
+    await codeUncodedPulses();
+    await quiet();
+    expect([asked(CODER), asked(READER_URL)]).toEqual([4, 0]);
+  });
+
+  it('opening the sheet, and words still waiting to be checked in it, cost nothing', async () => {
+    await clearApiKey();
+    await putPendingCapture({
+      id: 'heard',
+      startedAt: '2027-01-11T06:10:00.000Z',
+      state: 'waiting',
+      mime: null,
+      bytes: 0,
+      durationMs: 0,
+      text: 'planted the second crow',
+      heardBy: 'OpenAI',
+      saved: false,
+      updatedAt: 1,
+    });
+    for (let time = 0; time < 3; time += 1) {
+      resetSession();
+      const view = render(
+        <PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} reader={reader} />
+      );
+      await screen.findByText(/^Heard by OpenAI/);
+      await quiet();
+      view.unmount();
+    }
+    expect(requests).toEqual([]);
+
+    // What the owner saved is what is read: their correction, and once.
+    render(<PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} reader={reader} />);
+    fireEvent.change(await screen.findByLabelText('The note'), { target: { value: 'planted the second row' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/Nothing in it to check off/);
+    await quiet();
+    expect(requests).toEqual([READER_URL]);
+    expect(service.requests.map((one) => [one.noteId, one.text])).toEqual([['heard', 'planted the second row']]);
   });
 });

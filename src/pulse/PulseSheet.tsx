@@ -6,6 +6,13 @@
  * or waited for. What the app can offer to do with a note appears after the
  * note is safe, and closing the sheet instead is just as good an answer.
  *
+ * What it can offer comes two ways. By default it is a few chips made from the
+ * app's own state, which know nothing of the note. Where the owner has switched
+ * on something that reads notes, the note is sent once it is saved, and the
+ * sheet shows what it said (`Receipt.tsx`); the chips are then one tap away, as
+ * the way to do it by hand, rather than a row of things the note may just have
+ * denied.
+ *
  * Opened by a tap, it goes straight to the microphone: one tap starts, one tap
  * stops, and the keyboard is one tap away throughout. Opened any other way — a
  * reload that kept the owner's place, the browser's Back or Forward — it waits
@@ -30,9 +37,11 @@ import type { PulseSheetProps } from './contract';
 import { leadsToKept, linesFor, titleFor } from './copy';
 import { useOverHistoryPage } from './historyPage';
 import { canSave, isBlank, offersRecording, showsRecorder } from './machine';
+import { Receipt } from './Receipt';
 import { Suggestions } from './Suggestions';
 import { clock } from './time';
 import { TwoTap } from './TwoTap';
+import { showsByHand } from './understood';
 import './capture.css';
 
 /** What the shell opens this sheet as. */
@@ -77,8 +86,8 @@ function useOpenedByTap(): () => boolean {
   }, []);
 }
 
-export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved }: PulseSheetProps) {
-  const [capture] = useState(createCapture);
+export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved, reader }: PulseSheetProps) {
+  const [capture] = useState(() => createCapture(reader));
   const state = useSyncExternalStore(capture.subscribe, capture.getState);
   const waiting = useSyncExternalStore(capture.subscribe, capture.getWaiting);
   /** The recording here can be sent for its words: switched on, a key saved, and not already out. */
@@ -124,7 +133,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
    * never taken: someone already typing stays where they are, and nothing opens
    * a phone's keyboard they did not ask for.
    */
-  const { phase, notice } = state;
+  const { phase, notice, reading } = state;
   useEffect(() => {
     if (!open) return;
     // Read afresh: on the way up, the effect above has already moved on from
@@ -138,6 +147,15 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
     const lost = active === null || active === document.body;
     if (now.phase === 'recording' || now.phase === 'saved' || lost) next.current?.focus({ preventScroll: true });
   }, [open, phase, notice, capture]);
+
+  // The same rescue, and only that, for what follows a saved note: an answer
+  // that was tapped is gone once it is given. Whoever is on another control, or
+  // has not moved from Done, stays there.
+  useEffect(() => {
+    if (!open || reading === null) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) next.current?.focus({ preventScroll: true });
+  }, [open, reading]);
 
   const save = async () => {
     const note = await capture.save();
@@ -312,7 +330,8 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved 
       {phase === 'saved' && state.note !== null ? (
         <>
           <p className="lk-text pc-said">{state.note.text}</p>
-          <Suggestions key={state.note.id} suggestions={suggestions} note={state.note} />
+          {reading !== null ? <Receipt reading={reading} acts={capture} /> : null}
+          <Suggestions key={state.note.id} suggestions={suggestions} note={state.note} away={!showsByHand(reading)} />
           <div className="pc-row pc-foot">
             {history}
             <button ref={next} type="button" className="lk-option lk-primary pc-act" onClick={onClose}>

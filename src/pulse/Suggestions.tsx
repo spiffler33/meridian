@@ -9,9 +9,14 @@
  * Each is accepted at most once. The lock is taken the instant of the tap, in a
  * ref rather than in state, because the second tap of a double tap arrives
  * before the render that would have disabled the button.
+ *
+ * Where something else is reading the note, or has, these are the way to do it
+ * by hand and are put away behind one control. This component does that itself
+ * because only it knows what was accepted: an undo must never be somewhere
+ * there is no longer a way to.
  */
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { Icon } from '../components/lake/icons';
 import type { CapturedNote, CaptureSuggestion } from './contract';
@@ -34,10 +39,15 @@ function arrange(suggestions: readonly CaptureSuggestion[]): {
 export function Suggestions({
   suggestions,
   note,
+  away = false,
 }: {
   suggestions: readonly CaptureSuggestion[];
   note: CapturedNote;
+  /** Put away behind a control of its own, rather than on the sheet at once. */
+  away?: boolean;
 }) {
+  const [asked, setAsked] = useState(false);
+  const id = useId();
   const [standing, setStanding] = useState<Readonly<Record<string, Standing>>>({});
   // Accepted ones stay on screen with their undo even if the caller, having
   // been told about the change, stops offering them.
@@ -125,17 +135,25 @@ export function Suggestions({
   };
 
   return (
-    <div role="group" aria-label="What this note can change" className="pc-suggestions">
-      {lead.map((one) => chip(one, true))}
-      {areas.length + rest.length > 0 ? (
-        <div className="pc-chips">{[...areas, ...rest].map((one) => chip(one, false))}</div>
+    <>
+      {away ? (
+        <button type="button" className="lk-link pc-by-hand" aria-expanded={asked} aria-controls={id} onClick={() => setAsked(!asked)}>
+          Choose by hand
+        </button>
       ) : null}
-      {failed.length > 0 ? (
-        <p className="lk-small pc-line" role="alert">
-          {failed.map((one) => one.label).join(', ')}: not applied, and nothing changed. Tap to try again.
-        </p>
-      ) : null}
-    </div>
+      {/* The same element either way, so being put away loses neither a tap nor the focus. */}
+      <div role="group" id={id} aria-label="What this note can change" className="pc-suggestions" hidden={away && !asked}>
+        {lead.map((one) => chip(one, true))}
+        {areas.length + rest.length > 0 ? (
+          <div className="pc-chips">{[...areas, ...rest].map((one) => chip(one, false))}</div>
+        ) : null}
+        {failed.length > 0 ? (
+          <p className="lk-small pc-line" role="alert">
+            {failed.map((one) => one.label).join(', ')}: not applied, and nothing changed. Tap to try again.
+          </p>
+        ) : null}
+      </div>
+    </>
   );
 }
 

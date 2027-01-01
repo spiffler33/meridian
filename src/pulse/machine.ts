@@ -21,6 +21,11 @@
  * fallback from it. It is honoured in `stopping` too: an owner who turned from
  * the microphone to the keyboard does not wait for the recorder to finish.
  *
+ * `saved` is the end of it: the note is durable and nothing that follows can
+ * change that. Where the owner has switched on something that reads notes, what
+ * it makes of this one is a small machine of its own beside the saved note
+ * (`understood.ts`), held here as `reading`.
+ *
  * The microphone, the store and the clock all answer late, and an answer can
  * arrive for a capture that has since been closed, cancelled or replaced. So
  * every such event names the capture it is about, and an event about any other
@@ -32,6 +37,8 @@
 
 import type { CapturedNote } from './contract';
 import type { Unheard } from './transcription';
+import { reduceReading } from './understood';
+import type { Reading, ReadingEvent } from './understood';
 
 export type Phase = 'ready' | 'asking' | 'recording' | 'stopping' | 'recorded' | 'saving' | 'saved';
 
@@ -101,6 +108,8 @@ export interface CaptureState {
   notice: Notice | null;
   /** The saved note. Set only once its write is durable. */
   note: CapturedNote | null;
+  /** What has become of reading it. Null until there is a note, and for good when nothing reads notes here. */
+  reading: Reading | null;
 }
 
 export type CaptureEvent =
@@ -129,8 +138,11 @@ export type CaptureEvent =
   /** `capture` is used only when this is what begins one. */
   | { type: 'type'; text: string; capture: CaptureIdentity }
   | { type: 'save' }
-  | { type: 'saved'; id: string; note: CapturedNote }
-  | { type: 'saveFailed'; id: string };
+  /** `reading` when the note is on its way to be read as this is said. */
+  | { type: 'saved'; id: string; note: CapturedNote; reading?: boolean }
+  | { type: 'saveFailed'; id: string }
+  /** Something about the saved note being read. What may follow what is `understood.ts`'s to say. */
+  | { type: 'reading'; id: string; event: ReadingEvent };
 
 export const INITIAL: CaptureState = {
   phase: 'ready',
@@ -142,6 +154,7 @@ export const INITIAL: CaptureState = {
   expecting: false,
   notice: null,
   note: null,
+  reading: null,
 };
 
 /** Whether there are any words here at all. The only question ever asked about them. */
@@ -329,10 +342,24 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
 
     case 'saved':
       if (state.phase !== 'saving' || !isCurrent(state, event.id)) return state;
-      return { ...state, phase: 'saved', clip: null, expecting: false, notice: null, note: event.note };
+      return {
+        ...state,
+        phase: 'saved',
+        clip: null,
+        expecting: false,
+        notice: null,
+        note: event.note,
+        reading: event.reading ? reduceReading(null, { type: 'reading' }) : null,
+      };
 
     case 'saveFailed':
       if (state.phase !== 'saving' || !isCurrent(state, event.id)) return state;
       return { ...state, phase: resting(state.clip), notice: 'not-saved' };
+
+    case 'reading': {
+      if (state.phase !== 'saved' || !isCurrent(state, event.id)) return state;
+      const reading = reduceReading(state.reading, event.event);
+      return reading === state.reading ? state : { ...state, reading };
+    }
   }
 }
