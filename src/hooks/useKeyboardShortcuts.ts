@@ -3,6 +3,10 @@
  *
  * Handles global keyboard navigation.
  * Shortcuts are disabled when user is typing in an input/textarea.
+ *
+ * One letter for each of the five destinations — `n` `d` `p` `r` `y` — and the
+ * few things beside them. `t` and `h` opened Tower and Habits, which are older
+ * records now and on no menu; a letter is a menu too, so neither has one.
  */
 
 import { useEffect, useCallback } from 'react';
@@ -10,6 +14,8 @@ import type { ViewType } from '../types';
 
 interface UseKeyboardShortcutsOptions {
   onViewChange: (view: ViewType) => void;
+  /** Pulse is a sheet over wherever the owner is, so `p` opens that rather than a view. */
+  onCapture: () => void;
   onGoToToday: () => void;
   /**
    * Null on a view with no date on it. The arrows then do nothing at all —
@@ -23,6 +29,7 @@ interface UseKeyboardShortcutsOptions {
 
 export function useKeyboardShortcuts({
   onViewChange,
+  onCapture,
   onGoToToday,
   onPreviousDay,
   onNextDay,
@@ -57,29 +64,23 @@ export function useKeyboardShortcuts({
           event.preventDefault();
           onViewChange('direction');
           break;
-        case 't':
+        case 'p':
+          // Claimed, so that the letter is not also typed into whatever the
+          // sheet gives the keyboard to.
           event.preventDefault();
-          onViewChange('tower');
-          break;
-        case 'h':
-          event.preventDefault();
-          onViewChange('habits');
-          break;
-        case 'w':
-          event.preventDefault();
-          onOpenWeek();
-          break;
-        case 'y':
-          event.preventDefault();
-          onViewChange('year');
+          onCapture();
           break;
         case 'r':
           event.preventDefault();
           onViewChange('read');
           break;
-        case 'p':
+        case 'y':
           event.preventDefault();
-          onViewChange('pulse');
+          onViewChange('year');
+          break;
+        case 'w':
+          event.preventDefault();
+          onOpenWeek();
           break;
         case 's':
           event.preventDefault();
@@ -101,7 +102,7 @@ export function useKeyboardShortcuts({
           break;
       }
     },
-    [onViewChange, onGoToToday, onPreviousDay, onNextDay, onOpenWeek]
+    [onViewChange, onCapture, onGoToToday, onPreviousDay, onNextDay, onOpenWeek]
   );
 
   useEffect(() => {

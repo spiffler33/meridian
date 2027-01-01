@@ -1,15 +1,17 @@
 /**
- * useNavigation, the Read routes.
+ * useNavigation: what is showing, on which day, and the history it is written
+ * into.
  *
- * The pane's routes are a contract: citations resolve to them and have to keep
- * resolving, so this covers the grammar rather than the hook's older query
- * form — a path parses back to the surface and item that wrote it, an unknown
- * surface opens the pane instead of blanking it, a malformed segment survives
- * as itself, and the date the session was already holding is not thrown away
- * by a route that does not carry one.
+ * What every address means is `lib/routes.test.ts`, as a table. Here is what the
+ * hook adds to it: what an address leaves out is filled in from the session and
+ * the clock, an address is tidied where it stands rather than written again, and
+ * a page is opened at its top or put back where it was left.
+ *
+ * The Read routes come first because they are a contract: citations resolve to
+ * them and have to keep resolving.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 import { useNavigation } from './useNavigation';
@@ -54,7 +56,9 @@ describe('reading a read route', () => {
     const { result } = renderHook(() => useNavigation());
 
     expect(result.current.view).toBe('read');
-    expect(result.current.read.surface).toBe('tape');
+    // And without the item: `whatever` was named on a surface that is not here,
+    // and asking another one for it would open something nobody cited.
+    expect(result.current.read).toEqual({ surface: 'tape', item: [] });
   });
 
   it('leaves a segment that is not valid encoding as itself', () => {
@@ -191,6 +195,170 @@ describe('an address the owner arrived on', () => {
 
     expect(window.location.hash).toBe('');
     expect(window.history.length).toBe(before + 1);
+  });
+});
+
+/**
+ * Links from before the app was rearranged.
+ *
+ * Where each one lands is the table's to say. What is asked here is that it gets
+ * there with its own day, in one step, and that Back is still a way out of it.
+ */
+describe('an address from an older Meridian', () => {
+  it.each([
+    ['#view=today&date=2026-01-10&year=2026', 'habits', '2026-01-10', 2026],
+    ['#view=habits&date=2026-01-10', 'habits', '2026-01-10', 2026],
+    ['#view=week&date=2026-03-04&year=2025', 'year', '2026-03-04', 2026],
+  ] as const)('%s opens on the day it names, and adds nothing to the history', (address, view, date, year) => {
+    goTo(address);
+    const before = window.history.length;
+
+    const { result } = renderHook(() => useNavigation());
+
+    expect(result.current).toMatchObject({ view, selectedDate: date, selectedYear: year });
+    expect(window.location.hash).toBe(`#view=${view}&date=${date}&year=${year}`);
+    expect(window.history.length).toBe(before);
+  });
+
+  it('with a day that never was opens on today, and not on a record nobody can find again', () => {
+    goTo('#view=habits&date=2026-02-30');
+    const { result } = renderHook(() => useNavigation());
+
+    const now = new Date();
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map(part => String(part).padStart(2, '0'))
+      .join('-');
+    expect(result.current.view).toBe('habits');
+    expect(result.current.selectedDate).toBe(today);
+  });
+});
+
+/**
+ * Where the page was scrolled to. The five destinations are at the foot of every
+ * page, at whatever depth it is, so each of these happens many times a day.
+ */
+describe('going from page to page', () => {
+  let scrolledTo: ReturnType<typeof vi.fn>;
+  let y = 0;
+
+  beforeEach(() => {
+    y = 0;
+    scrolledTo = vi.fn((_x: number, to: number) => {
+      y = to;
+    });
+    window.scrollTo = scrolledTo as unknown as typeof window.scrollTo;
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => y);
+    // Every page here is a long one, and already drawn.
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(5000);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** The owner scrolls, once whatever brought them here is over, and the page comes to rest. */
+  async function scroll(to: number): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    y = to;
+    window.dispatchEvent(new Event('scroll'));
+    await new Promise(resolve => setTimeout(resolve, 170));
+  }
+
+  /**
+   * The browser's own Back or Forward, and everything it causes. It is the
+   * address that is waited for: the event that says so also fires, late, for the
+   * step before.
+   */
+  async function go(which: 'back' | 'forward'): Promise<void> {
+    const leaving = window.location.href;
+    await act(async () => {
+      window.history[which]();
+      await vi.waitFor(() => expect(window.location.href).not.toBe(leaving));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+  }
+
+  it('opens the next one at its top, and comes back to each where it was left', async () => {
+    goTo('#view=year&date=2027-01-12&year=2027');
+    const { result } = renderHook(() => useNavigation());
+    await scroll(900);
+
+    act(() => result.current.setView('direction'));
+    expect(y).toBe(0);
+    await scroll(300);
+
+    await go('back');
+    expect(result.current.view).toBe('year');
+    expect(y).toBe(900);
+
+    // Left by the browser and not by the app, and remembered all the same.
+    await go('forward');
+    expect(result.current.view).toBe('direction');
+    expect(y).toBe(300);
+  });
+
+  it('does the same between two items in Read, which are two pages', async () => {
+    goTo('#/read/tape');
+    const { result } = renderHook(() => useNavigation());
+    await scroll(1500);
+
+    act(() => result.current.setReadRoute('raw', ['2026-12-24-a-made-up-entry']));
+    expect(y).toBe(0);
+
+    await go('back');
+    expect(result.current.read.surface).toBe('tape');
+    expect(y).toBe(1500);
+  });
+
+  it('goes to the top when asked for the page one is already on, and adds nothing to the history', async () => {
+    goTo('#view=year&date=2027-01-12&year=2027');
+    const { result } = renderHook(() => useNavigation());
+    const entries = window.history.length;
+    await scroll(900);
+
+    act(() => result.current.setView('year'));
+
+    expect(y).toBe(0);
+    expect(window.history.length).toBe(entries);
+  });
+
+  it('keeps still while stepping from day to day', async () => {
+    goTo('#view=habits&date=2027-01-12&year=2027');
+    const { result } = renderHook(() => useNavigation());
+    await scroll(400);
+
+    act(() => result.current.goToPreviousDay());
+    await go('back');
+
+    expect(result.current.selectedDate).toBe('2027-01-12');
+    expect(scrolledTo).not.toHaveBeenCalled();
+  });
+
+  it('opens a link followed from a page at its top', async () => {
+    goTo('#view=year&date=2027-01-12&year=2027');
+    const { result } = renderHook(() => useNavigation());
+    await scroll(900);
+
+    // What a plain link does: the address changes, and nobody asked the app.
+    await act(async () => {
+      window.location.hash = '#view=settings';
+      await vi.waitFor(() => expect(result.current.view).toBe('settings'));
+    });
+
+    expect(y).toBe(0);
+  });
+
+  it('puts a page that was reloaded back where it was, and moves a new one nowhere', async () => {
+    goTo('#view=year&date=2027-01-12&year=2027');
+    const first = renderHook(() => useNavigation());
+    expect(scrolledTo).not.toHaveBeenCalled();
+    await scroll(900);
+
+    // The entry outlives the page. Everything else starts again, at the top.
+    first.unmount();
+    y = 0;
+    renderHook(() => useNavigation());
+
+    expect(y).toBe(900);
   });
 });
 

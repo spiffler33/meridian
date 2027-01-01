@@ -18,13 +18,53 @@ import type {
   TowerItem,
   PackWithCount,
 } from '../types';
-import { createEmptyDailyData, DEFAULT_HABITS } from '../types';
+import { createEmptyDailyData, LEGACY_HABITS } from '../types';
+
+/**
+ * What this device's own store has answered.
+ *
+ *  - `loading` — nothing yet. Nothing below is empty; it is not known;
+ *  - `ready`   — it was read;
+ *  - `behind`  — it was read before and could not be read this time. What is
+ *    here is what it said then;
+ *  - `failed`  — it has never been read, so there is nothing here to show.
+ */
+export type RecordsState = 'loading' | 'ready' | 'behind' | 'failed';
+
+/**
+ * Why the list of habits is what it is.
+ *
+ * An empty list has four different reasons, and they are four different things
+ * to say. It used to have one answer for all of them — ten habits nobody had
+ * asked for — which came back on a fresh device, after a sync that brought
+ * nothing, after a store that could not be read, and after the owner had put
+ * every habit away on purpose.
+ *
+ *  - `loading` / `failed` — see `RecordsState`. Nothing is known about the list;
+ *  - `uninitialised` — read, and this journal has never held a habit, nor a
+ *    tick for one;
+ *  - `empty` — it has, and none is on the list now. Most often a decision: every
+ *    one of them was put away;
+ *  - `listed` — there are some.
+ */
+export type HabitList = 'loading' | 'failed' | 'uninitialised' | 'empty' | 'listed';
 
 // Extended state with tower items and packs
 interface ExtendedAppState extends AppState {
+  /**
+   * Every habit anything was ever recorded under, by id: the ones on the list,
+   * the ones put away, and the names of the ten the app used to come with. What
+   * an old day's ticks are called, whether or not they are on the list now.
+   */
+  knownHabits: Readonly<Record<HabitId, HabitDefinition>>;
+  /** Whether the journal holds any habit at all, put away or not, or a tick for one that was never stored. */
+  habitsRecorded: boolean;
   tower: TowerItem[];
   packs: PackWithCount[];
 }
+
+const byId = (habits: readonly HabitDefinition[]): Record<HabitId, HabitDefinition> =>
+  Object.fromEntries(habits.map(habit => [habit.id, habit]));
 
 // Create initial state with EMPTY habits (will load from the local store)
 function createEmptyState(): ExtendedAppState {
@@ -35,6 +75,8 @@ function createEmptyState(): ExtendedAppState {
       weekStartsOn: 1,
     },
     dailyData: {},
+    knownHabits: byId(LEGACY_HABITS),
+    habitsRecorded: false,
     tower: [],
     packs: [],
   };
@@ -62,7 +104,7 @@ import {
   updateProfile as updateProfileInStore,
   catchUpCoderRev,
 } from '../services/data';
-import type { TowerItemInput, PackInput, PackSessionInput, Profile } from '../services/data';
+import type { Habit, TowerItemInput, PackInput, PackSessionInput, Profile } from '../services/data';
 import { requestPersistence } from '../lib/db';
 import { subscribeSession } from '../lib/entities';
 import { installSyncTriggers, scheduleFlush, syncDown } from '../lib/sync';
@@ -78,32 +120,35 @@ import { installSyncTriggers, scheduleFlush, syncDown } from '../lib/sync';
 export type ProfileUpdates = Partial<Omit<Profile, 'id' | 'created_at' | 'claude_api_key'>>;
 
 /**
- * The inclusive date range a load covered.
- *
- * A reload REPLACES this window rather than merging into it. Merging made a
- * deletion invisible: the payload only carries what still exists, so a date
- * whose last habit tick or last MIT was removed on another device kept
- * rendering it until a page reload.
+ * Every day there is, both ways. The records are on this device and already in
+ * memory, so there is nothing to save by reading two weeks of them: a day from
+ * January used to open blank, as if nothing had been recorded on it.
  */
-interface DateWindow {
-  start: string;
-  end: string;
-}
+const FIRST_DAY = '0000-01-01';
+const LAST_DAY = '9999-12-31';
 
-/** ISO dates sort lexicographically, so plain comparison is the range test. */
-function withinWindow(date: string, window: DateWindow): boolean {
-  return date >= window.start && date <= window.end;
+/** A stored habit as the views know one. */
+function toDefinition(habit: Habit): HabitDefinition {
+  return {
+    id: habit.id,
+    label: habit.label,
+    description: habit.description || undefined,
+    category: habit.category as HabitDefinition['category'],
+    emoji: habit.emoji || undefined,
+  };
 }
 
 // Action types for the reducer
 type Action =
-  | { type: 'SET_HABITS'; payload: HabitDefinition[] }
-  | { type: 'SET_COMPLETIONS'; payload: { window: DateWindow; completions: Record<string, Record<string, boolean>> } }
+  /** `away` are the ones put away. Left out where only the list itself changed. */
+  | { type: 'SET_HABITS'; payload: { listed: HabitDefinition[]; away?: HabitDefinition[]; recorded: boolean } }
+  | { type: 'SET_COMPLETIONS'; payload: Record<string, Record<string, boolean>> }
   | { type: 'SET_DAILY_ENTRIES'; payload: Record<string, { focus?: string; reflection?: string; isHoliday?: boolean }> }
-  | { type: 'SET_TASKS'; payload: { window: DateWindow; groups: { date: string; category: MitCategory; tasks: TodoItem[] }[] } }
+  | { type: 'SET_TASKS'; payload: { date: string; category: MitCategory; tasks: TodoItem[] }[] }
   | { type: 'SET_YEAR_THEMES'; payload: { year: number; theme: string }[] }
   | { type: 'TOGGLE_HABIT'; payload: { date: string; habitId: HabitId } }
-  | { type: 'SET_REFLECTION'; payload: { date: string; reflection: string } }
+  /** Every day's note, and nothing else about the days. */
+  | { type: 'SET_NOTES'; payload: Record<string, string> }
   | { type: 'SET_HOLIDAY'; payload: { date: string; isHoliday: boolean } }
   | { type: 'UPDATE_SETTINGS'; payload: Partial<AppSettings> }
   | { type: 'SET_YEAR_THEME'; payload: { year: number; theme: string } }
@@ -120,25 +165,30 @@ type Action =
 function appReducer(state: ExtendedAppState, action: Action): ExtendedAppState {
   switch (action.type) {
     case 'SET_HABITS': {
+      const { listed, away = [], recorded } = action.payload;
       return {
         ...state,
         settings: {
           ...state.settings,
-          habits: action.payload,
+          habits: listed,
         },
+        // Added to, never replaced: a habit taken off the list a moment ago is
+        // still what its old days were ticked for.
+        knownHabits: { ...state.knownHabits, ...byId(away), ...byId(listed) },
+        habitsRecorded: recorded,
       };
     }
 
     case 'SET_COMPLETIONS': {
-      const { window, completions } = action.payload;
       const newDailyData = { ...state.dailyData };
-      // Clear the whole loaded window first. Whatever the payload does not
-      // carry was deleted, and must stop rendering without a page reload.
+      // A reload REPLACES what was here rather than merging into it. The payload
+      // only carries what still exists, so a day whose last tick was removed on
+      // another device is not in it at all, and merging kept rendering that tick
+      // until the page was reloaded. So every day is cleared first.
       for (const [date, dayData] of Object.entries(newDailyData)) {
-        if (!withinWindow(date, window)) continue;
         newDailyData[date] = { ...dayData, habits: {} };
       }
-      for (const [date, habits] of Object.entries(completions)) {
+      for (const [date, habits] of Object.entries(action.payload)) {
         newDailyData[date] = {
           ...(newDailyData[date] || createEmptyDailyData(date)),
           habits,
@@ -167,15 +217,13 @@ function appReducer(state: ExtendedAppState, action: Action): ExtendedAppState {
     }
 
     case 'SET_TASKS': {
-      const { window, groups } = action.payload;
       const newDailyData = { ...state.dailyData };
       // Same replacement rule as SET_COMPLETIONS: a date+category whose last
       // MIT was deleted elsewhere has no entry in the payload at all.
       for (const [date, dayData] of Object.entries(newDailyData)) {
-        if (!withinWindow(date, window)) continue;
         newDailyData[date] = { ...dayData, mit: createEmptyDailyData(date).mit };
       }
-      for (const { date, category, tasks } of groups) {
+      for (const { date, category, tasks } of action.payload) {
         const dayData = newDailyData[date] || createEmptyDailyData(date);
         newDailyData[date] = {
           ...dayData,
@@ -219,19 +267,14 @@ function appReducer(state: ExtendedAppState, action: Action): ExtendedAppState {
       };
     }
 
-    case 'SET_REFLECTION': {
-      const { date, reflection } = action.payload;
-      const dayData = state.dailyData[date] || createEmptyDailyData(date);
-      return {
-        ...state,
-        dailyData: {
-          ...state.dailyData,
-          [date]: {
-            ...dayData,
-            reflection,
-          },
-        },
-      };
+    case 'SET_NOTES': {
+      const dailyData = { ...state.dailyData };
+      for (const date of new Set([...Object.keys(dailyData), ...Object.keys(action.payload)])) {
+        const reflection = action.payload[date] ?? '';
+        const day = dailyData[date] ?? createEmptyDailyData(date);
+        if (day.reflection !== reflection) dailyData[date] = { ...day, reflection };
+      }
+      return { ...state, dailyData };
     }
 
     case 'SET_HOLIDAY': {
@@ -338,11 +381,18 @@ function appReducer(state: ExtendedAppState, action: Action): ExtendedAppState {
 // Context type
 interface AppContextType {
   state: ExtendedAppState;
+  /** What the local store has answered. Everything below is only as true as this. */
+  records: RecordsState;
+  /** Ask it again. Resolves once it has answered, either way. */
+  rereadRecords: () => Promise<void>;
+  /** Why `state.settings.habits` is what it is. */
+  habitList: HabitList;
+  /** What a habit is called, on the list or not. Its own id, when nothing here ever knew it. */
+  getHabitLabel: (habitId: HabitId) => string;
   profile: Profile | null;
   updateProfile: (updates: ProfileUpdates) => Promise<void>;
   getDailyData: (date: string) => DailyData;
   toggleHabit: (date: string, habitId: HabitId) => void;
-  setReflection: (date: string, reflection: string) => void;
   toggleHoliday: (date: string) => void;
   updateSettings: (settings: Partial<AppSettings>) => void;
   updateHabits: (habits: HabitDefinition[]) => void;
@@ -366,6 +416,7 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(appReducer, createEmptyState());
+  const [records, setRecords] = useState<RecordsState>('loading');
   const [profile, setProfile] = useState<Profile | null>(null);
   const initializedRef = useRef(false);
 
@@ -378,22 +429,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    */
   const loadLocalData = useCallback(async () => {
     try {
-      const storedHabits = await getHabits();
+      const [stored, completions, dailyData] = await Promise.all([
+        // The ones put away as well: an old day still has to say what it was.
+        getHabits(true),
+        getCompletions(FIRST_DAY, LAST_DAY),
+        getDailyDataRange(FIRST_DAY, LAST_DAY),
+      ]);
 
-      if (storedHabits.length > 0) {
-        // Convert to HabitDefinition format
-        const habits: HabitDefinition[] = storedHabits.map(h => ({
-          id: h.id,
-          label: h.label,
-          description: h.description || undefined,
-          category: h.category as HabitDefinition['category'],
-          emoji: h.emoji || undefined,
-        }));
-        dispatch({ type: 'SET_HABITS', payload: habits });
-      } else {
-        // Nothing stored yet - use defaults
-        dispatch({ type: 'SET_HABITS', payload: DEFAULT_HABITS });
-      }
+      // Nothing stored is nothing listed. What that means is `habitList`'s to say.
+      const listed = stored.filter(habit => habit.archived_at === null);
+      const away = stored.filter(habit => habit.archived_at !== null);
+      dispatch({
+        type: 'SET_HABITS',
+        payload: {
+          listed: listed.map(toDefinition),
+          away: away.map(toDefinition),
+          recorded: stored.length > 0 || completions.length > 0,
+        },
+      });
 
       // Load year themes
       const yearThemes = await getAllYearThemes();
@@ -404,18 +457,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
-      // Load data for last 14 days (UI needs ~1-2 weeks, AI fetches its own data on-demand)
-      const todayStr = getToday(); // Local date
-      const startDateObj = new Date();
-      startDateObj.setDate(startDateObj.getDate() - 14);
-      const startDateStr = `${startDateObj.getFullYear()}-${String(startDateObj.getMonth() + 1).padStart(2, '0')}-${String(startDateObj.getDate()).padStart(2, '0')}`;
-
-      // Load completions, daily entries, and tasks in parallel
-      const [completions, dailyData] = await Promise.all([
-        getCompletions(startDateStr, todayStr),
-        getDailyDataRange(startDateStr, todayStr),
-      ]);
-
       // Convert completions to date -> habitId -> true map
       const completionMap: Record<string, Record<string, boolean>> = {};
       for (const c of completions) {
@@ -425,10 +466,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         completionMap[c.date][c.habit_id] = true;
       }
 
-      // Unguarded on purpose: clearing every tick in the window on another
-      // device has to clear them here too, and that payload is empty.
-      const loadedWindow = { start: startDateStr, end: todayStr };
-      dispatch({ type: 'SET_COMPLETIONS', payload: { window: loadedWindow, completions: completionMap } });
+      // Unguarded on purpose: clearing every tick on another device has to
+      // clear them here too, and that payload is empty.
+      dispatch({ type: 'SET_COMPLETIONS', payload: completionMap });
 
       // Convert daily entries to date -> { focus, reflection, isHoliday } map
       const entriesMap: Record<string, { focus?: string; reflection?: string; isHoliday?: boolean }> = {};
@@ -471,7 +511,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      dispatch({ type: 'SET_TASKS', payload: { window: loadedWindow, groups: taskGroups } });
+      dispatch({ type: 'SET_TASKS', payload: taskGroups });
 
       // Load tower items, packs and the profile in parallel
       const [towerItems, packs, storedProfile] = await Promise.all([
@@ -482,10 +522,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'SET_TOWER_ITEMS', payload: towerItems });
       dispatch({ type: 'SET_PACKS', payload: packs });
       setProfile(storedProfile);
+      setRecords('ready');
     } catch (err) {
       if (import.meta.env.DEV) console.error('Failed to load local data:', err);
-      // Fall back to defaults on error
-      dispatch({ type: 'SET_HABITS', payload: DEFAULT_HABITS });
+      // Nothing is put in its place. What was read before stays, and the views
+      // say that this was not an answer (`components/Records`).
+      setRecords(was => (was === 'ready' || was === 'behind' ? 'behind' : 'failed'));
     }
   }, []);
 
@@ -555,15 +597,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadLocalData]);
 
   /**
-   * Tower's list, kept true when something outside this provider changes it.
+   * Tower's list and the days' notes, kept true when something outside this
+   * provider changes them.
    *
    * Until Meridian 2027 every Tower write went through the methods below, each
    * of which dispatches its own result. Now completes — and un-completes — an
    * item from the lake, through the direction service, and a pull can land the
    * same change from the other device. Either way the list held here would go
-   * on showing the item as it was until the next full reload.
+   * on showing the item as it was until the next full reload. A day's note is
+   * written the same way, by `services/dayNote`.
    *
-   * Only Tower is re-read: it is the one slice of this state that another
+   * Only those two are re-read: they are the slices of this state that another
    * surface writes. The session announces every fold, so a burst (a commit,
    * then the fold after a pull) is coalesced into one read on the next task.
    */
@@ -576,6 +620,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void getTowerItems().then(
         items => {
           if (live) dispatch({ type: 'SET_TOWER_ITEMS', payload: items });
+        },
+        () => undefined
+      );
+      void getDailyDataRange(FIRST_DAY, LAST_DAY).then(
+        ({ entries }) => {
+          if (!live) return;
+          dispatch({
+            type: 'SET_NOTES',
+            payload: Object.fromEntries(entries.map(entry => [entry.date, entry.reflection ?? ''])),
+          });
         },
         () => undefined
       );
@@ -597,6 +651,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     scheduleFlush();
   }, [state, profile]);
+
+  const habitList: HabitList =
+    state.settings.habits.length > 0
+      ? 'listed'
+      : records === 'loading' || records === 'failed'
+        ? records
+        : state.habitsRecorded
+          ? 'empty'
+          : 'uninitialised';
+
+  const getHabitLabel = useCallback(
+    (habitId: HabitId): string => state.knownHabits[habitId]?.label || habitId,
+    [state.knownHabits]
+  );
 
   // Helper to get daily data (with fallback to empty)
   const getDailyData = useCallback(
@@ -678,21 +746,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [state.dailyData]
-  );
-
-  // Set reflection, recorded to the local journal
-  const setReflection = useCallback(
-    async (date: string, reflection: string) => {
-      // Update local state immediately
-      dispatch({ type: 'SET_REFLECTION', payload: { date, reflection } });
-
-      try {
-        await upsertDailyEntry(date, { reflection });
-      } catch (err) {
-        if (import.meta.env.DEV) console.error('Failed to save reflection:', err);
-      }
-    },
-    []
   );
 
   // Toggle holiday mode, recorded to the local journal
@@ -865,14 +918,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: AppContextType = {
     state,
+    records,
+    rereadRecords: loadLocalData,
+    habitList,
+    getHabitLabel,
     profile,
     updateProfile: updateProfileFn,
     getDailyData,
     toggleHabit,
-    setReflection,
     toggleHoliday,
     updateSettings: settings => dispatch({ type: 'UPDATE_SETTINGS', payload: settings }),
-    updateHabits: habits => dispatch({ type: 'SET_HABITS', payload: habits }),
+    // Called once a habit has been stored, changed or put away, so there is one on record.
+    updateHabits: habits => dispatch({ type: 'SET_HABITS', payload: { listed: habits, recorded: true } }),
     setYearTheme,
     getYearTheme,
     getHabitCount,

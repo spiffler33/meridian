@@ -1,17 +1,20 @@
 /**
- * Habits View
+ * Habits View — older records.
  *
- * Daily habit tracking and reflection.
- * Simple, binary tracking with streak awareness.
+ * The checklist as it was: one day, what was ticked on it, what was written. It
+ * is on no menu and is opened by its address or from a day in the year. What a
+ * day held is shown whatever the list says now, because a habit that has been
+ * put away was still done on the days it was done.
  */
 
 import { useMemo, useState, useCallback } from 'react';
 import { useApp } from '../store/AppContext';
 import { DateNavigation } from '../components/DateNavigation';
+import { DayNote } from '../components/DayNote';
 import { HabitGrid } from '../components/HabitGrid';
 import { HabitStatsPopover } from '../components/HabitStatsPopover';
 import { PacksSection } from '../components/PacksSection';
-import { Reflection } from '../components/Reflection';
+import { Section } from '../components/Section';
 import { DailyInspiration } from '../components/DailyInspiration';
 import { getHabitCompletionDates } from '../services/data';
 import { calculateHabitStats } from '../utils/habitStats';
@@ -36,10 +39,11 @@ interface PopoverState {
 export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: HabitsViewProps) {
   const {
     state,
+    habitList,
+    getHabitLabel,
     getDailyData,
     toggleHabit,
     toggleHoliday,
-    setReflection,
     getHabitStreak,
     addPack,
     archivePackById,
@@ -62,7 +66,13 @@ export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: H
     return streaks;
   }, [habits, getHabitStreak, selectedDate]);
 
-  const completedCount = Object.values(dayData.habits).filter(Boolean).length;
+  const completedCount = habits.filter(habit => dayData.habits[habit.id]).length;
+  // Ticked that day, and not on the list any more — or never stored, on a device
+  // that used the ten the app came with. Said, and not offered as a control: a
+  // tick taken off something that is on no list could not be put back.
+  const alsoTicked = Object.keys(dayData.habits).filter(
+    id => dayData.habits[id] && !habits.some(habit => habit.id === id)
+  );
 
   // Handle opening habit stats popover
   const handleHabitStats = useCallback(async (habitId: HabitId, anchorRect: DOMRect) => {
@@ -116,7 +126,7 @@ export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: H
       <DailyInspiration selectedDate={selectedDate} isHoliday={dayData.isHoliday} />
 
       {/* Status line with holiday toggle */}
-      {habits.length > 0 && (
+      {(habits.length > 0 || dayData.isHoliday) && (
         <div className="flex items-center justify-between text-xs text-text-muted">
           <div>
             {!dayData.isHoliday && (
@@ -152,6 +162,28 @@ export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: H
         onHabitStats={handleHabitStats}
       />
 
+      {alsoTicked.length > 0 && (
+        <Section label={habits.length > 0 ? 'also recorded that day' : 'recorded that day'}>
+          <ul className="space-y-1">
+            {alsoTicked.map(id => (
+              <li key={id} className="flex items-baseline gap-2 text-sm text-text">
+                <span aria-hidden="true" className="text-accent">●</span>
+                {getHabitLabel(id)}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {/* An empty list is one of two things, and only one of them is a decision. */}
+      {habits.length === 0 && alsoTicked.length === 0 && (
+        <p className="text-sm text-text-muted">
+          {habitList === 'empty'
+            ? 'no habits are on the list. what was ticked before is kept, on its own day.'
+            : 'no habits have been recorded on this device.'}
+        </p>
+      )}
+
       {/* Habit Stats Popover */}
       {popover && (
         <div
@@ -182,11 +214,8 @@ export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: H
         onArchivePack={archivePackById}
       />
 
-      {/* Reflection */}
-      <Reflection
-        value={dayData.reflection}
-        onChange={value => setReflection(selectedDate, value)}
-      />
+      {/* What was written that day. It reads the day itself. */}
+      <DayNote date={selectedDate} />
     </div>
   );
 }

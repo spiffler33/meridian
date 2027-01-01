@@ -103,8 +103,12 @@
  *
  * `error` is rust, not red. Red is the Self light, and on this palette red
  * never means that something went wrong.
+ *
+ * `.daylight` is a page that is always in it, on a device that keeps one of the
+ * other two for the older views.
  */
-:root[data-theme='lakeside'] {
+:root[data-theme='lakeside'],
+.daylight {
   color-scheme: light;
 
   --color-bg: #fffaf0;

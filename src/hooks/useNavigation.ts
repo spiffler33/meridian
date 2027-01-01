@@ -4,19 +4,16 @@
  * Manages the current view and selected date.
  * Uses URL hash for state (allows browser back/forward).
  *
- * A plain launch — no hash at all — lands on Now. Every explicit route that
- * existed before Now did still names the view it always named.
+ * What an address means, old or new, is `lib/routes`; this owns the history it
+ * is written into. A plain launch — no hash at all — lands on Now.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { keepPlaces, leavePlace, returnToPlace, toTop } from '../lib/place';
+import { HOME, READ_HOME, parseAddress, readAddress, viewAddress } from '../lib/routes';
+import type { ReadRoute } from '../lib/routes';
 import type { ReadSurface, ViewType } from '../types';
 import { addDays, getToday } from '../utils/dates';
-
-/** Where the Read view is pointed: a surface, plus the item path inside it. */
-export interface ReadRoute {
-  surface: ReadSurface;
-  item: string[];
-}
 
 interface NavigationState {
   view: ViewType;
@@ -50,82 +47,27 @@ interface UseNavigationReturn extends Omit<NavigationState, 'write'> {
   setReadRoute: (surface: ReadSurface, item: string[]) => void;
 }
 
-const VALID_VIEWS: ViewType[] = [
-  'now',
-  'direction',
-  'tower',
-  'pulse',
-  'habits',
-  'year',
-  'read',
-  'settings',
-];
-
-/** Where a launch with nothing in the address lands, and what `0` returns to. */
-export const DEFAULT_VIEW: ViewType = 'now';
-const READ_SURFACES: ReadSurface[] = ['brief', 'tape', 'chart', 'canon', 'essay', 'library', 'raw'];
-const DEFAULT_READ: ReadRoute = { surface: 'tape', item: [] };
-
-/** A segment that is not valid percent-encoding is a segment, not a crash. */
-function decodeSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
-}
-
-/**
- * The Read view addresses itself with a path-shaped hash — `#/read/tape/<id>`,
- * `#/read/canon/<doc>/<day>` — rather than the query-shaped one the other
- * views share. Those routes are part of the pane's contract (citations resolve
- * to them and must keep resolving), so they stay literal and stable rather
- * than becoming encoded parameters. One hash, two grammars, one owner: this
- * hook writes every form of it.
- */
-function parseReadHash(hash: string): ReadRoute | null {
-  if (hash !== '/read' && !hash.startsWith('/read/')) return null;
-
-  const [, , surface, ...item] = hash.split('/');
-  return {
-    surface: READ_SURFACES.includes(surface as ReadSurface)
-      ? (surface as ReadSurface)
-      : DEFAULT_READ.surface,
-    item: item.filter(Boolean).map(decodeSegment),
-  };
-}
-
-function parseHash(prev?: NavigationState): NavigationState {
-  const hash = window.location.hash.slice(1);
-
-  const read = parseReadHash(hash);
-  if (read) {
+/** The address, with whatever it leaves out filled in from the session and the clock. */
+function readLocation(prev?: NavigationState): NavigationState {
+  const { view, date, year, read } = parseAddress(window.location.hash);
+  const write = 'replace';
+  if (read !== null) {
     // A read route carries no date or year. Whatever the session already had
     // stays put, rather than snapping back to today on every tab change.
     return {
-      view: 'read',
+      view,
       selectedDate: prev?.selectedDate ?? getToday(),
       selectedYear: prev?.selectedYear ?? new Date().getFullYear(),
       read,
-      write: 'replace',
+      write,
     };
   }
-
-  const params = new URLSearchParams(hash);
-
-  const rawView = params.get('view');
-  const view: ViewType = rawView && VALID_VIEWS.includes(rawView as ViewType)
-    ? (rawView as ViewType)
-    : DEFAULT_VIEW;
-  const date = params.get('date') || getToday();
-  const year = parseInt(params.get('year') || '') || new Date().getFullYear();
-
   return {
     view,
-    selectedDate: date,
-    selectedYear: year,
-    read: prev?.read ?? DEFAULT_READ,
-    write: 'replace',
+    selectedDate: date ?? getToday(),
+    selectedYear: year ?? new Date().getFullYear(),
+    read: prev?.read ?? READ_HOME,
+    write,
   };
 }
 
@@ -141,23 +83,19 @@ function writeHash(target: string, write: NavigationState['write']): void {
 }
 
 function updateHash(state: NavigationState, previous: NavigationState | null): void {
-  const today = getToday();
-  const currentYear = new Date().getFullYear();
-
   if (state.view === 'read') {
-    const segments = ['read', state.read.surface, ...state.read.item.map(encodeURIComponent)];
-    writeHash(`#/${segments.join('/')}`, state.write);
+    writeHash(readAddress(state.read), state.write);
     return;
   }
 
   // Now, today, is the clean address: no hash at all.
   if (
-    state.view === DEFAULT_VIEW &&
-    state.selectedDate === today &&
-    state.selectedYear === currentYear
+    state.view === HOME &&
+    state.selectedDate === getToday() &&
+    state.selectedYear === new Date().getFullYear()
   ) {
     if (window.location.hash) {
-      if (state.write === 'push' && previous !== null && previous.view !== DEFAULT_VIEW) {
+      if (state.write === 'push' && previous !== null && previous.view !== HOME) {
         // Arriving from another view is a step forward, so it is an entry of
         // its own: Back returns to where the owner came from. Replacing here
         // would silently eat the view they just left.
@@ -171,23 +109,27 @@ function updateHash(state: NavigationState, previous: NavigationState | null): v
     return;
   }
 
-  const params = new URLSearchParams();
-  params.set('view', state.view);
-  params.set('date', state.selectedDate);
-  params.set('year', state.selectedYear.toString());
-  writeHash(`#${params.toString()}`, state.write);
+  writeHash(viewAddress(state.view, state.selectedDate, state.selectedYear), state.write);
+}
+
+/**
+ * What counts as another page, as far as where it is scrolled to goes. A Read
+ * item is a page of its own. A day is not: stepping through days stays put.
+ */
+function pageOf({ view, read }: Pick<NavigationState, 'view' | 'read'>): string {
+  return view === 'read' ? readAddress(read) : view;
 }
 
 /** How often an open app checks whether the local day has turned. */
 const DAY_CHECK_MS = 30_000;
 
 export function useNavigation(): UseNavigationReturn {
-  const [state, setState] = useState<NavigationState>(() => parseHash());
+  const [state, setState] = useState<NavigationState>(() => readLocation());
 
   // Listen for hash changes (browser back/forward)
   useEffect(() => {
     const handleHashChange = () => {
-      setState(prev => parseHash(prev));
+      setState(prev => readLocation(prev));
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
@@ -199,6 +141,34 @@ export function useNavigation(): UseNavigationReturn {
     updateHash(state, synced.current);
     synced.current = state;
   }, [state]);
+
+  /**
+   * A page come back to — by Back, by Forward, by a reload — is put where it was,
+   * and one arrived at by a link opens at its top. Before paint, so nobody sees
+   * it move. A page the app itself moved to is already at its top: `leave` below
+   * did that on the way out of the last one.
+   */
+  useEffect(() => keepPlaces(), []);
+  const { write } = state;
+  const page = pageOf(state);
+  const drawn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const before = drawn.current;
+    drawn.current = page;
+    if (before === page || write === 'push') return;
+    const stop = returnToPlace();
+    if (stop !== null) return stop;
+    // A launch is at the top already.
+    if (before !== null) toTop();
+  }, [page, write]);
+
+  /** On the way to another page. Going where one already is, is going to its top. */
+  const leave = useCallback((next: (at: NavigationState) => Pick<NavigationState, 'view' | 'read'>) => {
+    const at = synced.current;
+    if (at === null) return;
+    if (pageOf(next(at)) === pageOf(at)) toTop();
+    else leavePlace();
+  }, []);
 
   /**
    * An app left open across midnight must not go on living in yesterday.
@@ -246,17 +216,18 @@ export function useNavigation(): UseNavigationReturn {
   }, []);
 
   const setView = useCallback((view: ViewType) => {
+    leave(at => ({ ...at, view }));
     setState(prev => ({ ...prev, view, write: 'push' }));
-  }, []);
-
-  const setReadSurface = useCallback((surface: ReadSurface) => {
-    // Changing tab drops the item: the rail selects a surface, not an entry.
-    setState(prev => ({ ...prev, view: 'read', read: { surface, item: [] }, write: 'push' }));
-  }, []);
+  }, [leave]);
 
   const setReadRoute = useCallback((surface: ReadSurface, item: string[]) => {
-    setState(prev => ({ ...prev, view: 'read', read: { surface, item }, write: 'push' }));
-  }, []);
+    const to = { view: 'read', read: { surface, item } } as const;
+    leave(() => to);
+    setState(prev => ({ ...prev, ...to, write: 'push' }));
+  }, [leave]);
+
+  // Changing tab drops the item: the rail selects a surface, not an entry.
+  const setReadSurface = useCallback((surface: ReadSurface) => setReadRoute(surface, []), [setReadRoute]);
 
   const setSelectedDate = useCallback((selectedDate: string) => {
     setState(prev => ({ ...prev, selectedDate, write: 'push' }));
@@ -267,14 +238,15 @@ export function useNavigation(): UseNavigationReturn {
   }, []);
 
   const goToToday = useCallback(() => {
+    leave(at => ({ ...at, view: HOME }));
     setState(prev => ({
       ...prev,
-      view: DEFAULT_VIEW,
+      view: HOME,
       selectedDate: getToday(),
       selectedYear: new Date().getFullYear(),
       write: 'push',
     }));
-  }, []);
+  }, [leave]);
 
   // One stepper, four bindings. Each of these used to reimplement
   // parse-mutate-format for itself, which is the same day arithmetic

@@ -11,8 +11,7 @@
  * button: the heading holds the micro-label styling and the button inside it
  * inherits, so a collapsible section and a plain one are the same object.
  *
- * `aside` is the right-hand end of the label row — a count, a stepper, a
- * "reset". It sits on the rule's own line rather than earning a row of its own.
+ * `aside` is the right-hand end of the label row — a count, a stepper. It sits on the rule's own line rather than earning a row of its own.
  */
 
 import type { ReactNode } from 'react';

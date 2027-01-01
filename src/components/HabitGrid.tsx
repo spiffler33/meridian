@@ -88,7 +88,8 @@ function HabitToggle({ habit, isCompleted, streak, onToggle, onStats }: HabitTog
 export function HabitGrid({ habits, completedHabits, streaks, isHoliday, onToggle, onHabitStats }: HabitGridProps) {
   if (habits.length === 0) return null;
 
-  const completedCount = Object.values(completedHabits).filter(Boolean).length;
+  // Of the ones on the list. A day can also hold ticks for habits that are not.
+  const completedCount = habits.filter(habit => completedHabits[habit.id]).length;
 
   return (
     // The rest-day dimming is the whole section's, label included, so it sits

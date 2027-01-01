@@ -6,9 +6,9 @@
 
 import { useState, useEffect } from 'react';
 import { useApp } from '../store/AppContext';
+import type { HabitList } from '../store/AppContext';
 import { useTheme, THEMES } from '../store/ThemeContext';
 import type { HabitDefinition, HabitCategory } from '../types';
-import { DEFAULT_HABITS } from '../types';
 import { saveApiKey, loadApiKey, clearApiKey } from '../services/claude';
 import type { AiTone } from '../services/claude';
 import {
@@ -18,6 +18,7 @@ import {
   deleteHabit as deleteHabitInDb,
 } from '../services/data';
 import { clearToken, getDeviceId, getToken, requestPersistence, setMeta, setToken } from '../lib/db';
+import { Records } from '../components/Records';
 import { Section } from '../components/Section';
 import { CaptureSettings } from '../pulse/CaptureSettings';
 import { NewslettersSettings } from '../components/NewslettersSettings';
@@ -129,11 +130,8 @@ const AI_TONES: { value: AiTone; label: string; description: string }[] = [
 ];
 
 /**
- * What the keys actually do, read off `useKeyboardShortcuts`.
- *
- * The old list claimed a day view and a week view, and neither exists: `t` is
- * the tower, and the week is a lens `w` opens inside the year rather than a
- * place you go. A shortcut list that is wrong is worse than none.
+ * What the keys actually do, read off `useKeyboardShortcuts`. A shortcut list
+ * that is wrong is worse than none.
  */
 const SHORTCUTS: { key: string; meaning: string }[] = [
   { key: 'n', meaning: 'now — the lake, and today under it.' },
@@ -141,33 +139,21 @@ const SHORTCUTS: { key: string; meaning: string }[] = [
     key: 'd',
     meaning: 'direction — what the lights go by: areas, contexts, the work morning.',
   },
-  {
-    key: 't',
-    meaning:
-      'tower — what needs doing now, one item at a time. the rest stays queued, out of mind but not lost. blocked items wait in "follow up".',
-  },
-  { key: 'p', meaning: 'pulse — the stream.' },
-  {
-    key: 'h',
-    meaning:
-      'habits — daily toggles. did you or didn\'t you. no judgement, just data. set your three most important things each day.',
-  },
-  {
-    key: 'y',
-    meaning:
-      'year — the long view. a heatmap of your days. patterns emerge that you couldn\'t see up close.',
-  },
+  { key: 'p', meaning: 'pulse — a note, from wherever you are. its history is a link in the same sheet.' },
   { key: 'r', meaning: 'read — the reading pane.' },
+  { key: 'y', meaning: 'year — the long view.' },
   { key: 's', meaning: 'settings — you are here.' },
   { key: '0', meaning: 'back to now, today.' },
-  { key: '←', meaning: 'previous day — in habits and year.' },
-  { key: '→', meaning: 'next day — in habits and year.' },
-  {
-    key: 'w',
-    meaning:
-      'opens the week lens inside year — seven days at a glance, which held together and which fell apart. not a view of its own.',
-  },
+  { key: '←', meaning: 'previous day — in year.' },
+  { key: '→', meaning: 'next day — in year.' },
+  { key: 'w', meaning: 'opens the week inside year.' },
 ];
+
+/** An empty list is one of two things, and only one of them is a decision. */
+const NO_HABITS: Readonly<Partial<Record<HabitList, string>>> = {
+  uninitialised: 'no habits have been recorded on this device.',
+  empty: 'none on the list. what was ticked before is kept, on its own day.',
+};
 
 
 
@@ -192,7 +178,7 @@ async function readPersistence(): Promise<PersistenceAnswer> {
 }
 
 export function SettingsView() {
-  const { state, updateSettings, updateHabits, profile, updateProfile } = useApp();
+  const { state, records, habitList, updateSettings, updateHabits, profile, updateProfile } = useApp();
   const { theme, setTheme } = useTheme();
   const [addingHabit, setAddingHabit] = useState(false);
   const [newHabitLabel, setNewHabitLabel] = useState('');
@@ -234,6 +220,10 @@ export function SettingsView() {
     );
   }, []);
 
+  // The fields below are drawn from the profile, and until it has been read they
+  // are blank over whatever it says. What is typed in one replaces that, so
+  // nothing can be typed in one yet.
+  const unread = records === 'loading' || records === 'failed';
   const username = usernameDraft ?? profile?.username ?? '';
   const displayName = displayNameDraft ?? profile?.display_name ?? '';
   const personalContext = personalContextDraft ?? profile?.personal_context ?? '';
@@ -510,9 +500,7 @@ export function SettingsView() {
   };
 
   return (
-    <div className="space-y-8 max-w-xl">
-      <h2 className="text-lg font-medium text-text">settings</h2>
-
+    <div className="space-y-8">
       <Section label="appearance">
         <div className="grid grid-cols-3 gap-2">
           {THEMES.map(t => (
@@ -557,50 +545,46 @@ export function SettingsView() {
         </div>
       </Section>
 
-      <Section
-        label="habits"
-        aside={
-          <button
-            onClick={() => updateHabits(DEFAULT_HABITS)}
-            className="text-xs text-text-muted hover:text-text"
-          >
-            reset
-          </button>
-        }
-      >
-        <div className="divide-y divide-border">
-          {state.settings.habits.map((habit, index) => (
-            <HabitEditor
-              key={habit.id}
-              habit={habit}
-              onUpdate={h => handleUpdateHabit(index, h)}
-              onDelete={() => handleDeleteHabit(index)}
-            />
-          ))}
-        </div>
-
-        {addingHabit ? (
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={newHabitLabel}
-              onChange={e => setNewHabitLabel(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleAddHabit(); if (e.key === 'Escape') setAddingHabit(false); }}
-              placeholder="habit name"
-              className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-              autoFocus
-            />
-            <button onClick={handleAddHabit} className="text-xs text-accent">add</button>
-            <button onClick={() => setAddingHabit(false)} className="text-xs text-text-muted">cancel</button>
+      <Section label="habits">
+        {/* A list that could not be read is not offered for changing either. */}
+        <Records>
+          {NO_HABITS[habitList] === undefined ? null : (
+            <p className="text-xs text-text-muted">{NO_HABITS[habitList]}</p>
+          )}
+          <div className="divide-y divide-border">
+            {state.settings.habits.map((habit, index) => (
+              <HabitEditor
+                key={habit.id}
+                habit={habit}
+                onUpdate={h => handleUpdateHabit(index, h)}
+                onDelete={() => handleDeleteHabit(index)}
+              />
+            ))}
           </div>
-        ) : (
-          <button
-            onClick={() => setAddingHabit(true)}
-            className="w-full text-xs text-text-muted hover:text-accent text-left"
-          >
-            + add habit
-          </button>
-        )}
+
+          {addingHabit ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newHabitLabel}
+                onChange={e => setNewHabitLabel(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleAddHabit(); if (e.key === 'Escape') setAddingHabit(false); }}
+                placeholder="habit name"
+                className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
+                autoFocus
+              />
+              <button onClick={handleAddHabit} className="text-xs text-accent">add</button>
+              <button onClick={() => setAddingHabit(false)} className="text-xs text-text-muted">cancel</button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setAddingHabit(true)}
+              className="w-full text-xs text-text-muted hover:text-accent text-left"
+            >
+              + add habit
+            </button>
+          )}
+        </Records>
       </Section>
 
       <Section label="data">
@@ -731,6 +715,7 @@ export function SettingsView() {
               <input
                 type="text"
                 value={username}
+                readOnly={unread}
                 onChange={e => setUsernameDraft(e.target.value)}
                 onBlur={handleUsernameSave}
                 className="w-full px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
@@ -741,6 +726,7 @@ export function SettingsView() {
               <input
                 type="text"
                 value={displayName}
+                readOnly={unread}
                 onChange={e => setDisplayNameDraft(e.target.value)}
                 onBlur={handleDisplayNameSave}
                 className="w-full px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
@@ -831,9 +817,10 @@ export function SettingsView() {
           <div className="text-xs text-text-secondary">personal context</div>
           <textarea
             value={personalContext}
+            readOnly={unread}
             onChange={e => setPersonalContextDraft(e.target.value)}
             onBlur={handleContextSave}
-            placeholder="health goals, struggles, what matters this year..."
+            placeholder={unread ? 'not read yet' : 'health goals, struggles, what matters this year...'}
             className="w-full px-2 py-1.5 font-read text-base rounded border border-border bg-transparent text-text focus:border-accent outline-none resize-none"
             rows={3}
           />
@@ -884,9 +871,10 @@ export function SettingsView() {
           inputMode="numeric"
           min={0}
           value={kcalTargetDraft ?? (profile?.kcal_target === null || profile?.kcal_target === undefined ? '' : String(profile.kcal_target))}
+          readOnly={unread}
           onChange={e => setKcalTargetDraft(e.target.value)}
           onBlur={handleKcalTargetSave}
-          placeholder="daily kcal target"
+          placeholder={unread ? 'not read yet' : 'daily kcal target'}
           aria-label="daily kcal target"
           className="w-full px-2 py-1.5 text-sm tabular-nums rounded border border-border bg-transparent text-text focus:border-accent outline-none"
         />

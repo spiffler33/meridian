@@ -8,7 +8,7 @@
  * key that did not match would light nothing and say nothing.
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
 import { createEmptyDailyData } from '../types';
@@ -26,10 +26,13 @@ vi.mock('../hooks/useReadState', () => ({
   }),
 }));
 
+const ONE = [{ id: 'h1', label: 'Read', category: 'learning' }];
+const list = vi.hoisted(() => ({ habits: [] as unknown[], ticked: {} as Record<string, number> }));
+
 vi.mock('../store/AppContext', () => ({
   useApp: () => ({
-    state: { settings: { habits: [{ id: 'h1', label: 'Read', category: 'learning' }], weekStartsOn: 1 } },
-    getHabitCount: () => 0,
+    state: { settings: { habits: list.habits, weekStartsOn: 1 } },
+    getHabitCount: (date: string) => list.ticked[date] ?? 0,
     getDailyData: () => createEmptyDailyData('2026-03-04'),
     getHabitStreak: () => 0,
     getYearTheme: () => '',
@@ -39,6 +42,10 @@ vi.mock('../store/AppContext', () => ({
   }),
 }));
 
+beforeEach(() => {
+  list.habits = ONE;
+  list.ticked = {};
+});
 afterEach(() => {
   readDays.days = new Set();
   cleanup();
@@ -85,6 +92,32 @@ describe('a day something was read on', () => {
 
     expect(screen.queryByTitle(/· read$/)).not.toBeInTheDocument();
     expect(screen.getAllByTitle(/0\/1$/).length).toBeGreaterThan(300);
+  });
+});
+
+/**
+ * A list with nothing on it. It used to be filled with ten habits nobody had
+ * asked for, and every day of the year was then so many out of ten.
+ */
+describe('a year with no list of habits', () => {
+  it('still shows the days something was ticked on, and measures them against nothing', () => {
+    list.habits = [];
+    list.ticked = { '2026-01-10': 3 };
+    show();
+
+    const ticked = screen.getByTitle('10 Jan: 3');
+    expect(ticked.className).toContain('heat-1');
+    // No day of the year is a share of nothing, and none is a zero.
+    expect(document.body.textContent).not.toContain('NaN');
+    expect(screen.queryByTitle(/\//)).toBeNull();
+    expect(screen.getByTitle('11 Jan')).toBeInTheDocument();
+  });
+
+  it('does not call more than all of them all of them, where old ticks outnumber the list', () => {
+    list.ticked = { '2026-01-10': 3, '2026-01-11': 1 };
+    show();
+    expect(screen.getByTitle('10 Jan: 3')).toBeInTheDocument();
+    expect(screen.getByTitle('11 Jan: 1/1')).toBeInTheDocument();
   });
 });
 

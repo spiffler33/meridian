@@ -85,6 +85,16 @@ function asKind(value: unknown): GitHubErrorKind | null {
 }
 
 /**
+ * A failure heard from the push path that the store has not written down yet.
+ *
+ * It is announced first and noted moments later. Anything that reads the store
+ * in between finds no failure there, and would say that all is well over one
+ * that has just happened — and something always does, because a failing line
+ * moves to where it can be seen and reads the store as it arrives.
+ */
+let unnoted = false;
+
+/**
  * Re-read the store. `lastBackupError` is written by the push path and removed
  * only by a push that GitHub accepted, so it — not anything held in memory — is
  * what makes the red state survive a reload. `lastBackupErrorKind` is read the
@@ -99,12 +109,16 @@ async function refresh(): Promise<void> {
     getMeta<unknown>('lastBackupErrorKind'),
     getMeta<string>('lastStateError'),
   ]);
-  const failed = failure !== undefined;
+  const at = typeof lastBackupAt === 'number' ? lastBackupAt : null;
+  // Noted, or overtaken by a push that got there. Until one or the other, what
+  // was heard stands.
+  if (failure !== undefined || (at !== null && at > (snapshot.lastBackupAt ?? 0))) unnoted = false;
+  const failed = failure !== undefined || unnoted;
   publish({
     ...snapshot,
     health: !configured ? 'unconfigured' : failed ? 'failed' : 'ok',
-    lastBackupAt: typeof lastBackupAt === 'number' ? lastBackupAt : null,
-    kind: failed ? asKind(storedKind) : null,
+    lastBackupAt: at,
+    kind: unnoted ? snapshot.kind : failed ? asKind(storedKind) : null,
     // A deadline GitHub gave us is session knowledge; it goes when the failure
     // it explains does, and a reload simply falls back to "shortly".
     retryUntil: failed ? snapshot.retryUntil : null,
@@ -121,6 +135,7 @@ async function refresh(): Promise<void> {
  * reconciles against it; this only makes the red immediate.
  */
 onPushFailure((failure) => {
+  unnoted = true;
   publish({
     ...snapshot,
     health: 'failed',
@@ -128,6 +143,19 @@ onPushFailure((failure) => {
     retryUntil: failure.retryAfterMs === null ? null : Date.now() + failure.retryAfterMs,
   });
 });
+
+/**
+ * Whether there is something the owner has to be told wherever they are: a push
+ * that failed, for any reason, or a local copy that could not be saved.
+ *
+ * A device with no token has nothing to fail, and a healthy one has nothing to
+ * say. It is the shell's question — where the line stands, not what it says —
+ * and it is answered by whichever `BackupStatus` is keeping the store read.
+ */
+export function useBackupTrouble(): boolean {
+  const { health, stateFailed } = useSyncExternalStore(subscribe, readSnapshot);
+  return health === 'failed' || stateFailed;
+}
 
 /** Push whatever is queued. Never throws: the outcome lands in the status line. */
 async function retryBackup(): Promise<void> {
@@ -140,6 +168,7 @@ async function retryBackup(): Promise<void> {
     // is what stops a red no future push could ever resolve, since a flush with
     // an empty outbox never clears it and never will.
     if (result !== null && result.error === null && result.pushed === 0 && result.remaining === 0) {
+      unnoted = false;
       await deleteMeta('lastBackupError');
       await deleteMeta('lastBackupErrorKind');
     }
@@ -192,6 +221,8 @@ interface Line {
   /** Worth the owner's attention. Being offline is not. */
   alarming: boolean;
   retry: boolean;
+  /** What it asks for is in Settings, which is on no menu, so the line is also the way there. */
+  settings?: true;
 }
 
 function failureLine(snap: BackupSnapshot, nowMs: number): Omit<Line, 'detail' | 'tone'> {
@@ -202,6 +233,7 @@ function failureLine(snap: BackupSnapshot, nowMs: number): Omit<Line, 'detail' |
         text: 'backup failed — github rejected the token. check or replace the pat in settings.',
         alarming: true,
         retry: true,
+        settings: true,
       };
     case 'ratelimit': {
       // A deadline, not a frozen duration: ten minutes after a 429 this must
@@ -232,6 +264,7 @@ function statusLine(snap: BackupSnapshot, nowMs: number): Line {
       tone: 'normal',
       alarming: false,
       retry: false,
+      settings: true,
     };
   }
   if (snap.health === 'failed') {
@@ -297,6 +330,13 @@ export function BackupStatus() {
         >
           {snap.retrying ? 'retrying…' : 'retry'}
         </button>
+      )}
+      {/* A plain link: every view keeps its address, so this needs nothing
+          handed to it and works wherever the line is shown, the lake included. */}
+      {line.settings && (
+        <a href="#view=settings" className="text-accent underline underline-offset-2">
+          settings
+        </a>
       )}
     </div>
   );

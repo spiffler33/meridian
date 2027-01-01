@@ -17,12 +17,6 @@
   background-color: var(--lk-paper);
 }
 
-.lkd-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  background: var(--lk-paper);
-}
-
 /*
  * What this screen adds to the Lakeside kit — a link wide enough for a thumb, a
  * date field that keeps to its column — hangs on a class of its own, because a
@@ -38,39 +32,18 @@
   margin: 0 auto;
 }
 
-/* The gutter of `.lk-sheet`, clear of a notch when the phone is on its side. */
-.lkd-bar,
+/* The gutter of `.lk-sheet`, clear of a notch when the phone is on its side. The
+   shell's line above this page and the backup line below it keep to the same. */
 .lkd-body {
   padding-right: max(20px, 6.4cqw, env(safe-area-inset-right, 0px));
+  padding-bottom: 32px;
   padding-left: max(20px, 6.4cqw, env(safe-area-inset-left, 0px));
-}
-
-.lkd-bar {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: calc(4px + env(safe-area-inset-top, 0px));
-  background: var(--lk-paper);
-}
-
-.lkd-body {
-  /* Clear of the home indicator, with room to bring the last line to a thumb. */
-  padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
-}
-
-/* Tabbing back up the page must not end with the focus underneath the bar. */
-.lkd-body :is(button, input, textarea, [tabindex]) {
-  scroll-margin-block: 68px 24px;
 }
 
 /* ── Sections ─────────────────────────────────────────────────────────────── */
 
 .lkd-first {
-  padding-top: 20px;
+  padding-top: 12px;
 }
 
 .lkd-first .lk-title {
@@ -212,12 +185,6 @@
 
 .lkd-kit .lk-link:active {
   opacity: 0.75;
-}
-
-.lkd-back > svg {
-  width: 20px;
-  height: 20px;
-  margin-left: -6px;
 }
 
 /* A row of them. The gap is inside each target rather than between them, so
@@ -595,32 +562,6 @@
 .lkd-lines input:not(:checked) + span {
   color: var(--lk-quiet);
   text-decoration: line-through;
-}
-
-/* ── Foot ─────────────────────────────────────────────────────────────────── */
-
-/*
- * The app's own backup line, as it is. Two things it cannot know from where it
- * lives: this page is always daylight, so a device that keeps the night palette
- * for the older views must not write the line in colours made for the dark; and
- * every target here is a thumb's, so its retry reaches past its own small box.
- */
-.lkd-foot {
-  --color-text-muted: var(--lk-quiet);
-  --color-text-faint: #8fa09d;
-  --color-accent: var(--lk-blue);
-  --color-error: var(--lk-date);
-  margin-top: 32px;
-}
-
-.lkd-foot button {
-  position: relative;
-}
-
-.lkd-foot button::after {
-  position: absolute;
-  inset: -14px -10px;
-  content: '';
 }
 
 /* ── Sheets ───────────────────────────────────────────────────────────────── */

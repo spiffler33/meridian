@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppProvider } from './store/AppContext';
 import { SKY_BAR, ThemeProvider, barColorFor, paintStatusBar, useTheme } from './store/ThemeContext';
 import { Layout } from './components/Layout';
+import { Records } from './components/Records';
 import { ViewBoundary } from './components/ViewBoundary';
 import { useNavigation } from './hooks/useNavigation';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -26,6 +27,7 @@ import type { CaptureSuggestion } from './pulse/contract';
 import { PulseSheet } from './pulse/PulseSheet';
 import { createLiveGateway } from './services/directionGateway';
 import { createManualExchange } from './services/exchangeBridge';
+import { liveNoteReader } from './services/interpretation';
 import { DirectionView } from './views/DirectionView';
 import TowerView from './views/TowerView';
 import { PulseView } from './views/PulseView';
@@ -79,18 +81,6 @@ function AppContent() {
     goToToday();
   }, [currentView, goToToday]);
 
-  // Keyboard shortcuts. The arrows step the selected day, which only two
-  // views show: on the lake they used to move a date nobody could see, one
-  // history entry per press, and Habits then opened on the wrong day.
-  const showsDate = currentView === 'habits' || currentView === 'year';
-  useKeyboardShortcuts({
-    onViewChange: changeView,
-    onGoToToday: returnToToday,
-    onPreviousDay: showsDate ? nav.goToPreviousDay : null,
-    onNextDay: showsDate ? nav.goToNextDay : null,
-    onOpenWeek: openWeek,
-  });
-
   // Escape closes the topmost thing. A sheet with a field in it handles its
   // own Escape and stops it there; whatever reaches the window is unclaimed.
   useEffect(() => {
@@ -121,8 +111,9 @@ function AppContent() {
   const goRead = useCallback(() => setView('read'), [setView]);
   const goYear = useCallback(() => setView('year'), [setView]);
   /**
-   * Capture is a layer, so it can be opened from the lake, from the journal's
-   * dock and from the Pulse page, and Back closes it from any of them.
+   * Capture is a layer, so it can be opened from the lake and from the dock on
+   * every page, and Back closes it from any of them. It is what Pulse means in
+   * the navigation: a sheet over wherever the owner is, and not a page.
    *
    * What it will offer once a note is saved is decided here, at the moment it
    * opens, from the state the lake is showing — never from the note. The frame
@@ -141,6 +132,19 @@ function AppContent() {
     frame.current = now.frame;
     refreshNow.current = now.refresh;
   }, [now.frame, now.refresh]);
+
+  // Keyboard shortcuts. The arrows step the selected day, which only two
+  // views show: on the lake they used to move a date nobody could see, one
+  // history entry per press, and the next view then opened on the wrong day.
+  const showsDate = currentView === 'habits' || currentView === 'year';
+  useKeyboardShortcuts({
+    onViewChange: changeView,
+    onCapture: capture,
+    onGoToToday: returnToToday,
+    onPreviousDay: showsDate ? nav.goToPreviousDay : null,
+    onNextDay: showsDate ? nav.goToNextDay : null,
+    onOpenWeek: openWeek,
+  });
 
   /**
    * Direction's door onto the real app. Made once — a different gateway is a
@@ -166,6 +170,7 @@ function AppContent() {
       suggestions={suggestions}
       onOpenHistory={openHistory}
       onSaved={now.refresh}
+      reader={liveNoteReader()}
     />
   );
 
@@ -182,31 +187,39 @@ function AppContent() {
       case 'direction':
         return <DirectionView onViewChange={changeView} gateway={direction.gateway} />;
       case 'tower':
-        return <TowerView mirror={calendar.mirror} />;
+        return (
+          <Records>
+            <TowerView mirror={calendar.mirror} />
+          </Records>
+        );
       case 'pulse':
         return <PulseView onCapture={capture} />;
       case 'habits':
         return (
-          <HabitsView
-            selectedDate={nav.selectedDate}
-            onPrevious={nav.goToPreviousDay}
-            onNext={nav.goToNextDay}
-            onDateSelect={nav.setSelectedDate}
-          />
+          <Records>
+            <HabitsView
+              selectedDate={nav.selectedDate}
+              onPrevious={nav.goToPreviousDay}
+              onNext={nav.goToNextDay}
+              onDateSelect={nav.setSelectedDate}
+            />
+          </Records>
         );
       case 'year':
         return (
-          <YearView
-            selectedYear={nav.selectedYear}
-            onYearChange={nav.setSelectedYear}
-            onDateSelect={handleHabitsDateSelect}
-            mirror={calendar.mirror}
-            selectedDate={nav.selectedDate}
-            weekOpen={weekOpen}
-            onWeekOpenChange={setWeekOpen}
-            onPreviousWeek={nav.goToPreviousWeek}
-            onNextWeek={nav.goToNextWeek}
-          />
+          <Records>
+            <YearView
+              selectedYear={nav.selectedYear}
+              onYearChange={nav.setSelectedYear}
+              onDateSelect={handleHabitsDateSelect}
+              mirror={calendar.mirror}
+              selectedDate={nav.selectedDate}
+              weekOpen={weekOpen}
+              onWeekOpenChange={setWeekOpen}
+              onPreviousWeek={nav.goToPreviousWeek}
+              onNextWeek={nav.goToNextWeek}
+            />
+          </Records>
         );
       case 'read':
         return (
@@ -225,12 +238,7 @@ function AppContent() {
   };
 
   return (
-    <Layout
-      currentView={nav.view}
-      selectedDate={nav.selectedDate}
-      onViewChange={changeView}
-      onTodayClick={nav.goToToday}
-    >
+    <Layout currentView={nav.view} onViewChange={changeView} onCapture={capture}>
       {/* Keyed on the view, so changing tab clears a caught error. Without the
           key the fallback latches and the app is stuck on it for the session. */}
       <ViewBoundary key={nav.view} view={nav.view}>

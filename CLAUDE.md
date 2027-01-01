@@ -19,15 +19,17 @@ One JSON object per line. Seven fields:
 | `seq` | number | per-device monotonic counter, committed before it is handed out |
 | `ts` | number | epoch ms at write time (`Date.now()`) |
 | `type` | `'upsert' \| 'delete'` | discriminant |
-| `entity` | string | one of twelve, see `ENTITY` |
+| `entity` | string | one of nineteen, see `ENTITY` |
 | `entityId` | string | |
 | `fields` | object | **required on an upsert, forbidden on a delete** |
 
 `JournalEvent` is discriminated on `type`: an upsert without `fields` is a compile error, not a runtime drop. In `fields`, an explicit `undefined` means **no write** (skipped — `JSON.stringify` erases it, so the record would not round-trip); `null` is a real value meaning **clear**.
 
-Eighteen entities. The original twelve: profile · habit · dailyEntry · habitCompletion · task · yearTheme · towerItem · pack · packSession · readItem · pulse · pulseVocab — the last three grown here, with no export behind them: `readItem` is read-state, its entity id **being** the natural key `<surface>:<itemKey>`; `pulse` is the capture primitive, one utterance; `pulseVocab` is the coder's vocabulary, a singleton under one fixed id. No `user_id` — no owner concept locally. Three were keyed in Postgres by a composite unique constraint, so locally the entity id **is** that natural key (dailyEntry: date; habitCompletion: habit+date; yearTheme: year); `resolveEntityId` adopts a seeded row's id when one already holds the key.
+Nineteen entities. The original twelve: profile · habit · dailyEntry · habitCompletion · task · yearTheme · towerItem · pack · packSession · readItem · pulse · pulseVocab — the last three grown here, with no export behind them: `readItem` is read-state, its entity id **being** the natural key `<surface>:<itemKey>`; `pulse` is the capture primitive, one utterance; `pulseVocab` is the coder's vocabulary, a singleton under one fixed id. No `user_id` — no owner concept locally. Three were keyed in Postgres by a composite unique constraint, so locally the entity id **is** that natural key (dailyEntry: date; habitCompletion: habit+date; yearTheme: year); `resolveEntityId` adopts a seeded row's id when one already holds the key.
 
 Six more arrived with Meridian 2027, all additive, shapes and readers in `src/lib/directionRows.ts`: **directionPrefs** (singleton, fixed id `direction`: area labels, machine-label → area mappings, the work-morning lens) · **goal** (what "enough" means for an area) · **context** (an editable, time-bounded influence) · **areaLink** (areas — and for a commitment an explicit due time and estimate — attached to another record; its id **is** that record's ref, `tower:<id>` / `pulse:<id>`) · **areaReport** (one explicit report from the owner) · **exchange** (the receipt for one item accepted or declined from an external assistant; id `<origin>:<originId>`, which is what makes a replay a no-op). camelCase fields, ISO instants, explicit `null` for a cleared optional.
+
+A nineteenth arrived with the compass build, `observation`: one assertion about one goal on one local day. Its id is its identity — `m:<goalId>:<day>` a tap, `p:<pulseId>:<goalId>:<day>` a note, `l:<habitId>:<day>` an old checklist tick (stored only when the owner said it is wrong) — so a retry, a replay and two devices are one record. `n:<pulseId>` in the same bucket says a note has been read. Written only by `src/services/habits.ts`. Old builds ignore it, and `meridian` stays at v3.
 
 ## Fold rule
 
@@ -125,7 +127,13 @@ First paint reads IndexedDB and never awaits the network. `navigator.storage.per
 
 ## Meridian 2027
 
-**Routes.** No hash is Now. `#view=tower|pulse|habits|year|settings|direction&date=…&year=…` and the Read paths (`#/read/<surface>/…`) name what they always named. `0` returns to Now; `n` Now, `d` Direction, the rest as before.
+**Routes.** No hash is Now. What every other address means, old or new, is written in one place, `src/lib/routes.ts`, and asked as a table in its test: an address is never refused, keeps its day, year and item, and a Read item is never looked for on another surface. Go through it; never read or write a hash anywhere else.
+
+**One navigation.** Now · Direction · Pulse · Read · Year (`src/components/Destinations.tsx`): the Field Journal's own dock, and the same one at the foot of every page. Pulse is the capture sheet over wherever the owner is, opened inside the tap, and its history is a link in that sheet. Settings hangs off Direction. Tower and Habits are older records: readable by address, on no menu and with no key. The lake at rest has no navigation on it. Keys: `n` `d` `p` `r` `y`, `s` Settings, `w` the week in Year, `0` back to Now.
+
+**An empty list of habits is empty.** `LEGACY_HABITS` holds the names of the ten the app used to come with, for ticks that were never stored with one. Nothing may offer them, and nothing may fill a list with them: an empty list is a new device or a decision (`habitList` in `AppContext`), and a store that could not be read is neither (`components/Records`).
+
+**A day's note is replaced only by somebody who has seen it.** Every editor of one goes through `src/services/dayNote.ts`: no field until the day has been read, one field to a day, and a write that lands only over the words that were on the screen. Without that a note has been replaced by a blank one, and by another day's.
 
 **Layers, not routes.** The Field Journal, a light's sheet, "Why now?", the Pulse capture sheet are *positions* of a view. `history.state.layers` records what is open (`src/lib/layers.ts`, `useLayer`): opening pushes exactly one entry — never one per gesture frame — Back closes the top one, closing from the interface is `history.back()`, and a reload or a Back-return finds the layer open. Never hold an overlay's open state in component state alone; never write `history.replaceState(null, …)` (it erases the layers).
 
@@ -151,9 +159,29 @@ First paint reads IndexedDB and never awaits the network. `navigator.storage.per
 
 **The assistant exchange is manual.** `src/exchange/` is the contract; `src/services/exchangeBridge.ts` is the whole translation to the Direction screen. The owner pastes in and shares or copies out. Nothing inbound applies itself; acceptance is checked twice and is all-or-nothing before any write. `CloudflareAdapter` and `worker/` are a disabled proof: nothing in the app imports them (a test holds that), nothing is deployed, and no assistant has ever been spoken to.
 
-**The coder is untouched.** `CODER_REV`, the model, the prompt, `SWEEP_MIN_INTERVAL_MS` and the backfill are exactly as before. Capture offers structured chips derived from *state*; it never derives an action from a note's words.
+**The coder is untouched.** `CODER_REV`, the model, the prompt, `SWEEP_MIN_INTERVAL_MS` and the backfill are exactly as before. Capture offers structured chips derived from *state*. What a note's words mean is decided only by a reader the owner has switched on (see Compass), and never by a rule in this code.
 
 **A recording leaves the device only on the owner's stop or tap.** Voice has three providers (`src/pulse/transcription.ts`): none (the default), the browser's own recogniser, and OpenAI (`openaiSpeech.ts`, model `gpt-transcribe`, the owner's own key) — off until switched on in Settings, one at a time, and the third cannot be switched on without a key. Sending is charged by the minute, so what may call `transcribe` is fixed: `capture.ts` when the owner stops a recording with the sheet still open on it (or it runs to its limit under their hand), and the "turn into words" control in the sheet and on a waiting recording (`KeptRecordings.tsx`). Never on a timer, on opening the app, on a sync, for a recording that ended by itself (interrupted, hidden, closed), or after the owner turned to the keyboard. One request per tap and **no automatic retry** — not for a timeout, a busy service or a lost connection. The single exception costs nothing: a file the service *refused as sound* (400/415/422) was not charged for and is offered once more as 16 kHz mono WAV (`wav.ts`). What comes back is a draft beside its recording, labelled "Heard by OpenAI", and is a note only when the owner saves it; a recording is never removed for having been sent. A failure names its kind (offline, key, credit, busy, failed) and keeps the recording; no words are ever made up. Tests count `fetch`; nothing in any test has ever spoken to the real service, and none may.
+
+## Compass
+
+`docs/meridian-2027/NEXT.md` is the brief; this is what it added to the rules above.
+
+**Habits.** A habit is a `Goal`; `isHabit` and `sourcesOf` (`src/direction/habits.ts`) are the one definition and everything else derives from them — rows, circles, what a note may be read for. Observations decide days, and nothing else does: area-wide evidence never makes a day, a month or a run. Unknown is not a miss, breaks no run and is never bridged; only an explicit "no" breaks one. Taking one assertion back leaves every other. A goal with no number is counted and ticked and never weighed. Old habits reach a light or a goal only through an explicit mapping, never through their category.
+
+**Levels** (`src/direction/levels.ts`) are for drawing. Carry and drift are display only: never stored, never a fact, never part of a run. Nothing compares or sums two lights, `select.ts` never reads a level, and no level is shown as a number.
+
+**The ports.** What is drawn is handed a `HabitsPort`, and a note's facts go through a `NoteFactsPort` (`src/now/habitPorts.ts`); the live pair is `liveHabits()` in `src/services/habits.ts`. A write resolves only once its event is in the outbox and the reads show it, and a rejected one has changed nothing.
+
+**A circle says done only after the write has landed.** On the tap it looks pressed and says nothing new. The word, the count, the run, the month and the ring on the water wait for the port's promise; a rejection lets go and says so. The same for a line of a note's receipt.
+
+**A ceiling's circle asks whether the day was clear.** The tap records an express none (`markMissed`) and shows the day kept; a second tap takes the owner's own word back. "It happened" is a separate, deliberate control. Nothing ever sets a count beside the limit or says what is left of it.
+
+**The ring is asked for, never worked out.** `rippleArea` (`src/now/ripple.ts`) is called by the command that newly confirmed something, once it has landed: not on a sync, a remount, a replay or an undo, and not for an occurrence a ceiling counts.
+
+**A note is read only when the owner saves it, and only if a reader is switched on.** `src/interpret/` is the contract (pure: no DOM, storage, network or clock, and no rule over natural language); `src/services/interpretation.ts` sends a saved wording once, never by itself, validates the answer, and records what it clearly says under that note's own identity, so correcting or deleting the note takes back exactly that. Which goals may be sent goes by `hearsNotes`. Nothing is on by default, and no test has ever spoken to a real service.
+
+**Everything in this repository is made up.** Fixtures, examples, screenshots and comments are fictional and stay away from health specifics and named people. The owner's configuration arrives as a settings file and never as a default.
 
 ## Hard fences
 

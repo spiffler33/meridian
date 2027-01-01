@@ -1,6 +1,6 @@
 /**
- * Renders its children into the Layout's dock — the strip directly above the
- * backup-status line. See `useDock` for why that beats a `fixed` bar.
+ * Renders its children into the Layout's slot for them — the strip directly
+ * above the destinations. See `useDock` for why that beats a `fixed` bar.
  */
 
 import { createPortal } from 'react-dom';

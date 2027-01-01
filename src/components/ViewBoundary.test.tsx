@@ -11,7 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 
 import { useNavigation } from '../hooks/useNavigation';
-import { ViewBoundary } from './ViewBoundary';
+import { parseAddress } from '../lib/routes';
+import type { ViewType } from '../types';
+import { ViewBoundary, WAYS_OUT } from './ViewBoundary';
 
 const SECRET = 'github_pat_11ABCDEFG_this_should_never_be_rendered';
 
@@ -36,22 +38,26 @@ describe('a view that throws while rendering', () => {
     quietly(() => {
       render(
         <div>
-          <nav>the nav rail</nav>
-          <ViewBoundary view="tower">
+          <nav>the five destinations</nav>
+          <ViewBoundary view="year">
             <Boom />
           </ViewBoundary>
         </div>
       );
     });
 
-    expect(screen.getByText('the tower view stopped working')).toBeInTheDocument();
-    expect(screen.getByText('the nav rail')).toBeInTheDocument();
+    expect(screen.getByText('the year view stopped working')).toBeInTheDocument();
+    expect(screen.getByText('the five destinations')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'reload' })).toBeInTheDocument();
   });
 
-  it('offers a way out by itself, because Now has no rail around it', () => {
-    // Now and Direction draw their own frame. With nothing but "reload" here a
-    // crash on the view a plain launch opens would be a phone with no way out.
+  // The old list was the six-item rail's, and so did not have Direction or Read
+  // on it at all. This one is the five destinations and Settings, written out in
+  // full, because on the day it is needed there is nothing else on the screen.
+  it('offers a way out by itself, because Now has no shell around it', () => {
+    // Now draws its own frame, with the navigation inside it. With nothing but
+    // "reload" here a crash on the view a plain launch opens would be a phone
+    // with no way out.
     quietly(() => {
       render(
         <ViewBoundary view="now">
@@ -63,26 +69,39 @@ describe('a view that throws while rendering', () => {
     const ways = screen.getByRole('navigation', { name: 'other views' });
     const links = Array.from(ways.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]);
     expect(links).toEqual([
-      ['tower', '#view=tower'],
-      ['pulse', '#view=pulse'],
-      ['habits', '#view=habits'],
+      ['direction', '#view=direction'],
+      ['pulse history', '#view=pulse'],
+      ['read', '#/read'],
       ['year', '#view=year'],
       ['settings', '#view=settings'],
     ]);
   });
 
-  it('does not offer the view that just died, and home is the clean address', () => {
+  it.each(WAYS_OUT.map(({ view }) => view))('from a dead %s, offers every other way and not that one', (dead) => {
     quietly(() => {
       render(
-        <ViewBoundary view="tower">
+        <ViewBoundary view={dead}>
           <Boom />
         </ViewBoundary>
       );
     });
 
     const ways = screen.getByRole('navigation', { name: 'other views' });
-    expect(ways.querySelector('a[href="#view=tower"]')).toBeNull();
-    expect(ways.querySelector('a[href="#"]')?.textContent).toBe('now');
+    const hrefs = Array.from(ways.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(WAYS_OUT.filter(({ view }) => view !== dead).map(({ href }) => href));
+  });
+
+  it.each(['tower', 'habits'] as const)('calls a dead %s what the page itself is called, and leads to all six', (view) => {
+    quietly(() => {
+      render(
+        <ViewBoundary view={view}>
+          <Boom />
+        </ViewBoundary>
+      );
+    });
+
+    expect(screen.getByText('the older records view stopped working')).toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(WAYS_OUT.length);
   });
 
   it('never puts the error on screen', () => {
@@ -104,19 +123,19 @@ describe('a view that throws while rendering', () => {
     // The key is what does this: without it the fallback outlives the view it
     // was raised for and every other tab is dead too.
     const { rerender } = render(
-      <ViewBoundary key="tower" view="tower">
+      <ViewBoundary key="year" view="year">
         <div>a view that works</div>
       </ViewBoundary>
     );
 
     quietly(() => {
       rerender(
-        <ViewBoundary key="tower" view="tower">
+        <ViewBoundary key="year" view="year">
           <Boom />
         </ViewBoundary>
       );
     });
-    expect(screen.getByText('the tower view stopped working')).toBeInTheDocument();
+    expect(screen.getByText('the year view stopped working')).toBeInTheDocument();
 
     rerender(
       <ViewBoundary key="read" view="read">
@@ -124,7 +143,7 @@ describe('a view that throws while rendering', () => {
       </ViewBoundary>
     );
     expect(screen.getByText('the read view')).toBeInTheDocument();
-    expect(screen.queryByText('the tower view stopped working')).not.toBeInTheDocument();
+    expect(screen.queryByText('the year view stopped working')).not.toBeInTheDocument();
   });
 
   it('renders the view untouched when nothing throws', () => {
@@ -139,12 +158,12 @@ describe('a view that throws while rendering', () => {
 });
 
 describe('the way out, through the real router', () => {
-  /** The shell in miniature: no rail, exactly as Layout leaves Now. */
-  function BareShell() {
+  /** The shell in miniature: nothing around the view, exactly as Layout leaves Now. */
+  function BareShell({ dead }: { dead: ViewType }) {
     const nav = useNavigation();
     return (
       <ViewBoundary key={nav.view} view={nav.view}>
-        {nav.view === 'now' ? <Boom /> : <p>the {nav.view} view, alive</p>}
+        {nav.view === dead ? <Boom /> : <p>the {nav.view} view, alive</p>}
       </ViewBoundary>
     );
   }
@@ -153,21 +172,30 @@ describe('the way out, through the real router', () => {
     window.location.hash = '';
   });
 
-  it('a link in the fallback leaves a dead Now for a living view', async () => {
-    window.location.hash = '';
-    quietly(() => {
-      render(<BareShell />);
-    });
-    expect(screen.getByText('the now view stopped working')).toBeInTheDocument();
-
-    // What a tap on the link does: the address changes, and the router hears it.
-    const link = screen.getByRole('link', { name: 'tower' });
-    await act(async () => {
-      window.location.hash = link.getAttribute('href') ?? '';
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-
-    await waitFor(() => expect(screen.getByText('the tower view, alive')).toBeInTheDocument());
-    expect(screen.queryByText('the now view stopped working')).toBeNull();
+  // Every one of them, not one for all: a way out that leads somewhere else is
+  // only found out on the day the app is broken.
+  it.each(WAYS_OUT)('$name is an address the app answers with that view', ({ view, href }) => {
+    expect(parseAddress(href).view).toBe(view);
   });
+
+  it.each(WAYS_OUT.filter(({ view }) => view !== 'now'))(
+    'the link to $name leaves a dead Now for a living view',
+    async ({ view, name }) => {
+      window.location.hash = '';
+      quietly(() => {
+        render(<BareShell dead="now" />);
+      });
+      expect(screen.getByText('the now view stopped working')).toBeInTheDocument();
+
+      // What a tap on the link does: the address changes, and the router hears it.
+      const link = screen.getByRole('link', { name });
+      await act(async () => {
+        window.location.hash = link.getAttribute('href') ?? '';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+
+      await waitFor(() => expect(screen.getByText(`the ${view} view, alive`)).toBeInTheDocument());
+      expect(screen.queryByText('the now view stopped working')).toBeNull();
+    }
+  );
 });

@@ -16,6 +16,7 @@ import { getWeekDates, formatShortDate, getDayOfWeek, isToday, getWeekNumber, ge
 import { AllDayChip, Dot } from '../components/calendarUi';
 import { deviceTimeZone, eventsForDays, timeLabel } from '../lib/calendar';
 import type { CalendarEvent, CalendarMirror } from '../lib/calendar';
+import { tickedOfList } from '../utils/habitStats';
 import { weekTotals } from '../utils/weekTotals';
 
 /**
@@ -87,7 +88,7 @@ function DayCard({
         <div className="flex justify-between">
           <span>habits</span>
           <span className={habitCount.completed > 0 ? 'text-text-secondary' : ''}>
-            {habitCount.completed}/{habitCount.total}
+            {tickedOfList(habitCount.completed, habitCount.total) ?? '—'}
           </span>
         </div>
         <div className="flex justify-between">

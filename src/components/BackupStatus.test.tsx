@@ -440,3 +440,110 @@ describe('BackupStatus', () => {
     expect(await db.getMeta<string>('lastBackupError')).toBeUndefined();
   });
 });
+
+/**
+ * Whether the line is pinned on the screen is the shell's to draw and this
+ * file's to answer. A failure that is not counted here is one the owner has to
+ * scroll to the end of a page to find out about, which is the same as hiding it.
+ */
+describe('whether there is something to be told', () => {
+  async function mountTrouble() {
+    const { BackupStatus, useBackupTrouble } = await import('./BackupStatus');
+    const said: boolean[] = [];
+    function Shell() {
+      said.push(useBackupTrouble());
+      return <BackupStatus />;
+    }
+    const view = render(<Shell />);
+    await waitFor(() => expect(view.container.textContent).not.toBe(''));
+    return { view, trouble: () => said.at(-1) };
+  }
+
+  it.each(['auth', 'ratelimit', 'conflict', 'network', 'http', undefined])(
+    'there is after a push that failed, whatever the reason: %s',
+    async (kind) => {
+      const db = await freshDb();
+      await seedFailure(db, kind);
+      const { trouble } = await mountTrouble();
+      await waitFor(() => expect(trouble()).toBe(true));
+    }
+  );
+
+  // The line moves to where it can be seen the moment a push fails, which mounts
+  // it again, and mounting reads a store that has not been told yet. It said
+  // "not backed up yet" over a failure, for as long as the next poll took.
+  it('there still is when the line is drawn again before the store has been told', async () => {
+    const db = await freshDb();
+    await db.setToken(TOKEN);
+    const { view, trouble } = await mountTrouble();
+    await waitFor(() => expect(statusSentence(view)).toBe(LINE.healthyNothingYet));
+    reportPushFailure('auth');
+
+    const { BackupStatus } = await import('./BackupStatus');
+    const moved = render(<BackupStatus />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(statusSentence(moved)).toBe(LINE.auth);
+    expect(trouble()).toBe(true);
+
+    // Told, and then put right by a push that worked. Neither is held against it.
+    await db.setMeta('lastBackupError', 'the push failed');
+    await db.setMeta('lastBackupErrorKind', 'auth');
+    moved.rerender(<BackupStatus key="told" />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    await db.deleteMeta('lastBackupError');
+    await db.setMeta('lastBackupAt', Date.now());
+    moved.rerender(<BackupStatus key="landed" />);
+    await waitFor(() => expect(trouble()).toBe(false));
+  });
+
+  it('there is when this browser could not keep its own copy', async () => {
+    const db = await freshDb();
+    await db.setToken(TOKEN);
+    await db.setMeta('lastStateError', 'the cached state could not be saved: the quota is exhausted');
+    const { trouble } = await mountTrouble();
+    await waitFor(() => expect(trouble()).toBe(true));
+  });
+
+  it('there is from the moment a push fails, and no longer once one has worked', async () => {
+    const db = await freshDb();
+    await db.setToken(TOKEN);
+    await db.setMeta('lastBackupAt', Date.now() - FIVE_MINUTES_MS);
+    const { view, trouble } = await mountTrouble();
+    await waitFor(() => expect(statusSentence(view)).toBe(LINE.healthyFive));
+    expect(trouble()).toBe(false);
+
+    reportPushFailure('http');
+    expect(trouble()).toBe(true);
+
+    mocks.flushOutbox.mockResolvedValue({ pushed: 0, remaining: 0, error: null });
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(trouble()).toBe(false));
+  });
+
+  it('there is not on a device that was never set up, which has nothing to fail', async () => {
+    await freshDb();
+    const { view, trouble } = await mountTrouble();
+    await waitFor(() => expect(statusSentence(view)).toBe(LINE.unconfigured));
+    expect(trouble()).toBe(false);
+  });
+});
+
+/** Settings is on no menu, so a line that asks for something there leads there. */
+describe('the way to settings', () => {
+  it.each([
+    ['a device with no token', undefined, true],
+    ['a token that was refused', 'auth', true],
+    ['a rate limit, where the token is fine', 'ratelimit', false],
+    ['no connection', 'network', false],
+    ['anything else', 'http', false],
+  ] as const)('on %s', async (_what, kind, leads) => {
+    const db = await freshDb();
+    if (kind !== undefined) await seedFailure(db, kind);
+    const view = await mountStatus();
+    await waitFor(() => expect(statusSentence(view)).not.toBe(''));
+    if (kind !== undefined) await waitFor(() => expect(screen.getByRole('button', { name: 'retry' })).toBeInTheDocument());
+
+    const link = screen.queryByRole('link', { name: 'settings' });
+    expect(link?.getAttribute('href') ?? null).toBe(leads ? '#view=settings' : null);
+  });
+});

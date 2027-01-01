@@ -11,7 +11,7 @@ export type HabitId = string;
 // Categories for organizing habits
 export type HabitCategory = 'health' | 'work' | 'family' | 'learning' | 'other';
 
-// Definition of a trackable habit
+// Definition of a trackable habit, as the old checklist kept them
 export interface HabitDefinition {
   id: HabitId;
   label: string;
@@ -68,11 +68,12 @@ export interface AppState {
 }
 
 /**
- * View types for navigation.
+ * What the app can show. Which address opens which is `lib/routes`.
  *
- * `now` is where a plain launch lands: Lakeside and the Field Journal, one view
- * in two positions. `direction` is its companion. The six that were here before
- * keep their routes, their shortcuts and their data.
+ * Five of them are destinations, or the page behind one: `now`, `direction`,
+ * `read`, `year`, and Pulse, which is a sheet rather than a page — `pulse` here
+ * is its history. `settings` is reached from Direction. `tower` and `habits` are
+ * older records: kept, readable, and on no menu.
  */
 export type ViewType =
   | 'now'
@@ -132,68 +133,27 @@ export interface PackWithCount extends Pack {
   used: number;
 }
 
-// Default habit definitions - easily customizable
-export const DEFAULT_HABITS: HabitDefinition[] = [
-  {
-    id: 'smoke-free',
-    label: 'Smoke-free',
-    description: 'No smoking today',
-    category: 'health',
-  },
-  {
-    id: 'no-salt',
-    label: 'No salt',
-    description: 'Avoided added salt',
-    category: 'health',
-  },
-  {
-    id: 'no-bread',
-    label: 'No bread',
-    description: 'No bread or refined carbs',
-    category: 'health',
-  },
-  {
-    id: 'no-sugar',
-    label: 'No sugar',
-    description: 'No added sugar',
-    category: 'health',
-  },
-  {
-    id: 'protein',
-    label: 'Protein',
-    description: 'High protein meals',
-    category: 'health',
-  },
-  {
-    id: 'greens',
-    label: 'Greens',
-    description: 'Ate vegetables/greens',
-    category: 'health',
-  },
-  {
-    id: 'sleep',
-    label: 'Slept 7+',
-    description: '7+ hours of sleep',
-    category: 'health',
-  },
-  {
-    id: 'strength',
-    label: 'Strength',
-    description: 'Strength workout (6-pack goal)',
-    category: 'health',
-  },
-  {
-    id: 'read',
-    label: 'Read',
-    description: 'Read a book today',
-    category: 'learning',
-  },
-  {
-    id: 'shipped',
-    label: 'Shipped',
-    description: 'Made progress on Rubic',
-    category: 'work',
-  },
+/**
+ * What the ten habits Meridian used to come with were called.
+ *
+ * Not a default. Nothing may put these in front of the owner as a list: an
+ * empty list is a fresh device or a decision, and neither is a reason to hand
+ * somebody ten obligations. They are here because a device whose owner never
+ * changed them ticked them without ever storing them, so for those ticks this is
+ * the only thing that still knows what they were for. It is read for a name and
+ * a kind, and for nothing else.
+ */
+export const LEGACY_HABITS: readonly HabitDefinition[] = [
+  { id: 'smoke-free', label: 'Smoke-free', category: 'health' },
+  { id: 'no-salt', label: 'No salt', category: 'health' },
+  { id: 'no-bread', label: 'No bread', category: 'health' },
+  { id: 'no-sugar', label: 'No sugar', category: 'health' },
+  { id: 'protein', label: 'Protein', category: 'health' },
+  { id: 'greens', label: 'Greens', category: 'health' },
+  { id: 'sleep', label: 'Slept 7+', category: 'health' },
+  { id: 'strength', label: 'Strength', category: 'health' },
+  { id: 'read', label: 'Read', category: 'learning' },
+  { id: 'shipped', label: 'Shipped', category: 'work' },
 ];
 
 // Create an empty day's data structure

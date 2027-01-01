@@ -1,15 +1,14 @@
 /**
- * Pulse — the capture page.
+ * Pulse history — the day's notes, and a box to add to them.
  *
- * Its own place on the rail, because on a talkative day the stream fills a
- * screen and pushed everything Tower is for below the fold. Gate 1's verdict,
- * on the first morning of real use.
+ * Pulse in the navigation is the capture sheet, over whatever page it is opened
+ * from. This is the page behind it: a link in that sheet, and an address.
  *
  * The shape is a conversation: the day reads downward, oldest at the top, the
  * box docked at the foot of the screen, and the newest line landing directly
- * above it. Arriving puts the cursor in the box — the tab IS the gesture, so
- * there is nothing to tap before typing. Escape gives the keyboard back to the
- * rest of the app, which is otherwise unreachable while a field has focus.
+ * above it. Arriving puts the cursor in the box, so there is nothing to tap
+ * before typing. Escape gives the keyboard back to the rest of the app, which is
+ * otherwise unreachable while a field has focus.
  *
  * Today only. Yesterday belongs to the year and to the ledger phase 3 builds.
  *

@@ -15,6 +15,7 @@ import { WeekView } from './WeekView';
 import { EnergySection } from '../components/EnergySection';
 import { Section } from '../components/Section';
 import { StepNav } from '../components/StepNav';
+import { tickedOfList } from '../utils/habitStats';
 import { weekTotals } from '../utils/weekTotals';
 import type { CalendarMirror } from '../lib/calendar';
 import { getYearCalendarGrid, formatShortDate, getMonthAbbr, getWeekDates, getWeekNumber, isToday, isFuture, parseDate } from '../utils/dates';
@@ -34,6 +35,9 @@ interface YearViewProps {
 
 function getHeatLevel(habitCount: number, totalHabits: number): number {
   if (habitCount === 0) return 0;
+  // With nothing on the list there is nothing for this to be a share of. The
+  // day is marked as one with something on it, and no more is made of it.
+  if (totalHabits === 0) return 1;
   const pct = habitCount / totalHabits;
   if (pct >= 1) return 5;
   if (pct >= 0.7) return 4;
@@ -60,6 +64,7 @@ function DayCell({ date, habitCount, totalHabits, didRead, onClick }: DayCellPro
   const heatLevel = Math.max(getHeatLevel(habitCount, totalHabits), didRead ? 1 : 0);
   const today = isToday(date);
   const future = isFuture(date);
+  const ticked = tickedOfList(habitCount, totalHabits);
 
   return (
     <button
@@ -70,7 +75,7 @@ function DayCell({ date, habitCount, totalHabits, didRead, onClick }: DayCellPro
         ${today ? 'ring-1 ring-accent' : ''}
         ${future ? 'opacity-30' : ''}
       `}
-      title={`${formatShortDate(date)}: ${habitCount}/${totalHabits}${didRead ? ' · read' : ''}`}
+      title={`${formatShortDate(date)}${ticked === null ? '' : `: ${ticked}`}${didRead ? ' · read' : ''}`}
     />
   );
 }

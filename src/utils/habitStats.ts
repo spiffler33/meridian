@@ -34,6 +34,23 @@ interface MonthCalendarDay {
 }
 
 // ============================================================================
+// A day against the list
+// ============================================================================
+
+/**
+ * What a day's ticks come to beside the list as it stands now, or null when
+ * there is no list and nothing was ticked, which is not a zero.
+ *
+ * A share is only said while the list can carry one. It can be empty, and an old
+ * day can hold ticks for habits that have since been put away: `0/0` and `3/1`
+ * are not true of anything.
+ */
+export function tickedOfList(ticked: number, listed: number): string | null {
+  if (listed === 0 && ticked === 0) return null;
+  return ticked <= listed ? `${ticked}/${listed}` : String(ticked);
+}
+
+// ============================================================================
 // Streak Calculations
 // ============================================================================
 

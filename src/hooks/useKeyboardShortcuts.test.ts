@@ -1,18 +1,16 @@
 /**
- * useKeyboardShortcuts: the Read key, the Week key that is no longer one, and
- * the Pulse key.
+ * useKeyboardShortcuts: one letter for each of the five destinations, and the
+ * few things beside them.
  *
- * R joins the view keys. The one thing worth holding down is that it stays a
- * view key and not a stray letter: typing the word "read" into a task field
- * must not throw the owner out of the field and into the pane.
+ * The one thing worth holding down for every letter is that it stays a shortcut
+ * and not a stray letter: typing the word "read" into a field must not throw the
+ * owner out of the field and into the pane.
  *
- * W is the odd one now. The week stopped being a view, so the key has to reach
- * the lens rather than ask the router for a view that no longer exists.
- *
- * P is a plain view key too, now that Pulse has its own place on the rail: it
- * asks for the pulse view exactly as `r` asks for read. Arriving there is what
- * puts the cursor in the capture box — a job the box does for itself on mount,
- * not one this hook knows about.
+ * Three of these letters have changed what they do, and the tests that held the
+ * old meaning are replaced here by ones that hold the new. `p` opened the Pulse
+ * page; Pulse is a sheet now, over wherever the owner is, so `p` opens that.
+ * `t` and `h` opened Tower and Habits; those are older records on no menu, so
+ * the two letters do nothing, and say so by leaving the key to the browser.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,166 +18,114 @@ import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 
-function mount() {
-  const onViewChange = vi.fn();
-  const onOpenWeek = vi.fn();
+function mount({ dated = true }: { dated?: boolean } = {}) {
+  const called = {
+    onViewChange: vi.fn(),
+    onCapture: vi.fn(),
+    onGoToToday: vi.fn(),
+    onPreviousDay: vi.fn(),
+    onNextDay: vi.fn(),
+    onOpenWeek: vi.fn(),
+  };
   renderHook(() =>
     useKeyboardShortcuts({
-      onViewChange,
-      onGoToToday: vi.fn(),
-      onPreviousDay: vi.fn(),
-      onNextDay: vi.fn(),
-      onOpenWeek,
+      ...called,
+      onPreviousDay: dated ? called.onPreviousDay : null,
+      onNextDay: dated ? called.onNextDay : null,
     })
   );
-  return { onViewChange, onOpenWeek };
+  return called;
 }
 
-afterEach(cleanup);
+/** What was asked for, by any of them. */
+const asked = (called: ReturnType<typeof mount>): string[] =>
+  Object.entries(called).flatMap(([name, spy]) => spy.mock.calls.map((args) => [name, ...args].join(' ')));
 
-describe('the read key', () => {
-  it('opens the read view', () => {
-    const { onViewChange } = mount();
+/** Presses a key and says whether the app took it, which is whether the browser still gets to. */
+function press(key: string, init: KeyboardEventInit = {}, on: Window | Element = window): 'taken' | 'left' {
+  return fireEvent.keyDown(on, { key, ...init }) ? 'left' : 'taken';
+}
 
-    fireEvent.keyDown(window, { key: 'r' });
+afterEach(() => {
+  cleanup();
+  document.body.replaceChildren();
+});
 
-    expect(onViewChange).toHaveBeenCalledWith('read');
+describe('the letters', () => {
+  it.each([
+    ['n', 'onViewChange now'],
+    ['d', 'onViewChange direction'],
+    ['r', 'onViewChange read'],
+    ['y', 'onViewChange year'],
+    ['s', 'onViewChange settings'],
+    ['0', 'onGoToToday'],
+    ['ArrowLeft', 'onPreviousDay'],
+    ['ArrowRight', 'onNextDay'],
+  ])('%s is %s', (key, meaning) => {
+    const called = mount();
+    expect(press(key)).toBe('taken');
+    expect(asked(called)).toEqual([meaning]);
   });
 
-  it('answers to a shifted key too', () => {
-    const { onViewChange } = mount();
-
-    fireEvent.keyDown(window, { key: 'R' });
-
-    expect(onViewChange).toHaveBeenCalledWith('read');
+  it('p opens capture where the owner is, and goes nowhere', () => {
+    const called = mount();
+    // Taken, or the same press could also type a p into the sheet.
+    expect(press('p')).toBe('taken');
+    expect(asked(called)).toEqual(['onCapture']);
   });
 
-  it('stays out of the way while the owner is typing', () => {
-    const { onViewChange } = mount();
-    const input = document.createElement('input');
-    document.body.appendChild(input);
-
-    fireEvent.keyDown(input, { key: 'r' });
-
-    expect(onViewChange).not.toHaveBeenCalled();
-    input.remove();
+  it('w opens the week as a look at the year, not as a view of its own', () => {
+    const called = mount();
+    expect(press('w')).toBe('taken');
+    expect(asked(called)).toEqual(['onOpenWeek']);
   });
 
-  it('stays out of the way in a drop-down, where a letter chooses an option', () => {
-    const { onViewChange } = mount();
-    const select = document.createElement('select');
-    document.body.appendChild(select);
-
-    for (const key of ['r', 'w', 't', 'n', 'd', '0']) fireEvent.keyDown(select, { key });
-
-    expect(onViewChange).not.toHaveBeenCalled();
-    select.remove();
+  it.each(['t', 'h'])('%s opens nothing any more, and is left to the browser', (key) => {
+    const called = mount();
+    expect(press(key)).toBe('left');
+    expect(asked(called)).toEqual([]);
   });
 
-  it('leaves the browser its own ctrl-R', () => {
-    const { onViewChange } = mount();
-
-    fireEvent.keyDown(window, { key: 'r', metaKey: true });
-
-    expect(onViewChange).not.toHaveBeenCalled();
+  it('answer to a shifted key too', () => {
+    const called = mount();
+    press('R');
+    press('P');
+    expect(asked(called)).toEqual(['onViewChange read', 'onCapture']);
   });
 });
 
-describe('the pulse key', () => {
-  it('opens the pulse view', () => {
-    const { onViewChange } = mount();
+describe('where they are only letters', () => {
+  const EVERY = ['n', 'd', 'p', 'r', 'y', 's', 'w', 't', 'h', '0', 'ArrowLeft', 'ArrowRight'];
 
-    fireEvent.keyDown(window, { key: 'p' });
+  // A drop-down is in the list because a letter in one chooses an option: `w`
+  // in a habit's category list used to change the view instead.
+  it.each(['input', 'textarea', 'select'])('in a %s', (tag) => {
+    const called = mount();
+    const field = document.createElement(tag);
+    document.body.append(field);
 
-    expect(onViewChange).toHaveBeenCalledWith('pulse');
+    for (const key of EVERY) expect(press(key, {}, field), key).toBe('left');
+
+    expect(asked(called)).toEqual([]);
   });
 
-  it('stays out of the way while the owner is typing', () => {
-    const { onViewChange } = mount();
-    const input = document.createElement('input');
-    document.body.appendChild(input);
-
-    fireEvent.keyDown(input, { key: 'p' });
-
-    expect(onViewChange).not.toHaveBeenCalled();
-    input.remove();
-  });
-});
-
-describe('the week key', () => {
-  it('opens the lens rather than a view of its own', () => {
-    const { onViewChange, onOpenWeek } = mount();
-
-    fireEvent.keyDown(window, { key: 'w' });
-
-    expect(onOpenWeek).toHaveBeenCalled();
-    expect(onViewChange).not.toHaveBeenCalled();
-  });
-
-  it('stays out of the way while the owner is typing', () => {
-    const { onOpenWeek } = mount();
-    const input = document.createElement('input');
-    document.body.appendChild(input);
-
-    fireEvent.keyDown(input, { key: 'w' });
-
-    expect(onOpenWeek).not.toHaveBeenCalled();
-    input.remove();
+  it.each(['metaKey', 'ctrlKey', 'altKey'])("with %s held, which makes them the browser's own", (held) => {
+    const called = mount();
+    for (const key of EVERY) expect(press(key, { [held]: true }), key).toBe('left');
+    expect(asked(called)).toEqual([]);
   });
 });
 
 /**
- * Now and Direction join the view keys, and the arrows learn where they apply.
- *
  * The arrows step the selected day. On a view with no date on it that moved a
- * date nobody could see — one history entry per press — and Habits then opened
- * on the wrong day. So a caller hands `null` for them there, and the keys are
- * not even claimed.
+ * date nobody could see — one history entry per press — and the next dated view
+ * then opened on the wrong day. So a caller hands `null` for them there.
  */
-describe('the keys Meridian 2027 added', () => {
-  it('n opens Now and d opens Direction', () => {
-    const { onViewChange } = mount();
-
-    fireEvent.keyDown(window, { key: 'n' });
-    fireEvent.keyDown(window, { key: 'd' });
-
-    expect(onViewChange).toHaveBeenNthCalledWith(1, 'now');
-    expect(onViewChange).toHaveBeenNthCalledWith(2, 'direction');
-  });
-
-  it('steps the day where a handler is given', () => {
-    const onPreviousDay = vi.fn();
-    const onNextDay = vi.fn();
-    renderHook(() =>
-      useKeyboardShortcuts({
-        onViewChange: vi.fn(),
-        onGoToToday: vi.fn(),
-        onPreviousDay,
-        onNextDay,
-        onOpenWeek: vi.fn(),
-      })
-    );
-
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-
-    expect(onPreviousDay).toHaveBeenCalledTimes(1);
-    expect(onNextDay).toHaveBeenCalledTimes(1);
-  });
-
-  it('leaves the arrows entirely alone where there is no date to step', () => {
-    renderHook(() =>
-      useKeyboardShortcuts({
-        onViewChange: vi.fn(),
-        onGoToToday: vi.fn(),
-        onPreviousDay: null,
-        onNextDay: null,
-        onOpenWeek: vi.fn(),
-      })
-    );
-
-    // Not claimed: the event is not cancelled, so the browser keeps its own use of the key.
-    expect(fireEvent.keyDown(window, { key: 'ArrowLeft' })).toBe(true);
-    expect(fireEvent.keyDown(window, { key: 'ArrowRight' })).toBe(true);
+describe('the arrows, where there is no date to step', () => {
+  it('are left entirely alone', () => {
+    const called = mount({ dated: false });
+    expect(press('ArrowLeft')).toBe('left');
+    expect(press('ArrowRight')).toBe('left');
+    expect(asked(called)).toEqual([]);
   });
 });

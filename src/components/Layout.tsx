@@ -1,174 +1,183 @@
 /**
  * Layout
  *
- * The shell for the views that existed before Now: a rail across the top, the
- * view in the middle, and a sticky foot that holds whatever the view docks
- * there plus the backup line.
+ * The one shell around every page that is not Now: a line at the top saying
+ * where this is, the page, and at the foot the same five destinations the Field
+ * Journal has. There is no other menu.
  *
- * Now and Direction are Lakeside surfaces and draw their own frame — the
- * painting fills the screen, and a rail across the top of it would be a
- * dashboard's header on a landscape. For those two this renders the view and
- * nothing around it. Each keeps the backup line reachable itself.
+ * Now draws its own frame. The painting fills the screen, the lake at rest has
+ * no navigation on it, and the journal carries its own dock, which is this one.
+ * So for Now this renders the view and nothing around it.
  */
 
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ViewType } from '../types';
 import { DockContext } from '../hooks/useDock';
-import { isToday } from '../utils/dates';
-import { BackupStatus } from './BackupStatus';
+import { BackupStatus, useBackupTrouble } from './BackupStatus';
+import { Destinations } from './Destinations';
+import type { Destination } from './Destinations';
+import { Icon } from './lake/icons';
+import './shell.css';
+
+interface Page {
+  /** What the line at the top calls it. */
+  title: string;
+  /** Which of the five it is. Left out on a page none of them leads to. */
+  here?: Destination;
+  /** The way back, on a page that hangs off another. */
+  back?: { view: ViewType; label: string };
+  /** A page that hangs off this one and is on no menu. */
+  more?: { view: ViewType; label: string };
+  /** The page has a headline of its own, so the line at the top is only a label. */
+  headed?: true;
+  /** Lakeside paper: always daylight, as Now is, and in a phone's column of its own. */
+  paper?: true;
+}
+
+const PAGES: Readonly<Record<Exclude<ViewType, 'now'>, Page>> = {
+  direction: {
+    title: 'Direction',
+    here: 'direction',
+    more: { view: 'settings', label: 'Settings' },
+    headed: true,
+    paper: true,
+  },
+  read: { title: 'Read', here: 'read' },
+  year: { title: 'Year', here: 'year' },
+  settings: { title: 'Settings', back: { view: 'direction', label: 'Direction' } },
+  pulse: { title: 'Pulse history', back: { view: 'now', label: 'Lakeside' } },
+  // Kept, readable, and on no menu. Each hangs off what took its place.
+  tower: { title: 'Older records / Tower', back: { view: 'now', label: 'Lakeside' } },
+  habits: { title: 'Older records / Habits', back: { view: 'year', label: 'Year' } },
+};
 
 interface LayoutProps {
   currentView: ViewType;
-  selectedDate: string;
   onViewChange: (view: ViewType) => void;
-  onTodayClick: () => void;
+  /** Opens the capture sheet. Called from inside the tap. */
+  onCapture: () => void;
   children: React.ReactNode;
 }
 
-/** The Lakeside surfaces: full-bleed, with no rail and no footer of this shell's. */
-const BARE: readonly ViewType[] = ['now', 'direction'];
-
-const RAIL: { view: ViewType; label: string; shortcut: string }[] = [
-  // First, because it is home: the way back to the lake from any older view.
-  { view: 'now', label: 'now', shortcut: 'n' },
-  { view: 'tower', label: 'tower', shortcut: 't' },
-  { view: 'pulse', label: 'pulse', shortcut: 'p' },
-  { view: 'habits', label: 'habits', shortcut: 'h' },
-  { view: 'year', label: 'year', shortcut: 'y' },
-  { view: 'read', label: 'read', shortcut: 'r' },
-];
-
-function NavItem({
-  label,
-  shortcut,
-  isActive,
-  onClick,
-}: {
-  label: string;
-  shortcut: string;
-  isActive: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      aria-current={isActive ? 'page' : undefined}
-      className={`px-2 py-2 text-sm transition-colors sm:px-3 ${
-        isActive ? 'text-accent' : 'text-text-muted hover:text-text'
-      }`}
-    >
-      <span>{label}</span>
-      <span className="ml-1 hidden text-2xs text-text-faint sm:inline">[{shortcut}]</span>
-    </button>
-  );
+/**
+ * Whether the backup line is pinned: while something is wrong, and from then
+ * until the owner goes to another page. A retry that works has to say so, and
+ * the place to say it is where it was pressed, not several screens further down.
+ */
+function usePinned(view: ViewType): boolean {
+  const trouble = useBackupTrouble();
+  const [pinnedOn, setPinnedOn] = useState<ViewType | null>(null);
+  const next = trouble ? view : pinnedOn === view ? pinnedOn : null;
+  if (next !== pinnedOn) setPinnedOn(next);
+  return next !== null;
 }
 
-export function Layout({
-  currentView,
-  selectedDate,
-  onViewChange,
-  onTodayClick,
-  children,
-}: LayoutProps) {
+/**
+ * Coming from the lake, the control that was pressed is gone with the lake, and
+ * a keyboard or a screen reader is left nowhere. It is put on the name of the
+ * page that opened instead. Only ever rescued: focus that is somewhere — in the
+ * dock, which stays, or in a field the page opened with — is left there.
+ */
+function useArrival(view: ViewType): React.RefObject<HTMLHeadingElement | null> {
+  const title = useRef<HTMLHeadingElement>(null);
+  const last = useRef(view);
+  useLayoutEffect(() => {
+    if (last.current === view) return;
+    last.current = view;
+    const at = document.activeElement;
+    if (at === null || at === document.body) title.current?.focus({ preventScroll: true });
+  }, [view]);
+  return title;
+}
+
+export function Layout({ currentView, onViewChange, onCapture, children }: LayoutProps) {
   // The slot a view docks its capture bar into. See `useDock`.
   const [dock, setDock] = useState<HTMLElement | null>(null);
+  const pinned = usePinned(currentView);
+  const title = useArrival(currentView);
+  const titleId = useId();
 
-  // Show "back to today" when viewing a past date on the day view
-  const showTodayButton = currentView === 'habits' && !isToday(selectedDate);
+  // No dock slot here, so `useDock` answers `undefined` and a docked bar
+  // renders in place — which is what a surface drawing its own frame wants.
+  if (currentView === 'now') return <>{children}</>;
 
-  if (BARE.includes(currentView)) {
-    // No dock slot here, so `useDock` answers `undefined` and a docked bar
-    // renders in place — which is what a surface drawing its own frame wants.
-    return <>{children}</>;
-  }
+  const { title: name, here, back, more, headed, paper } = PAGES[currentView];
+  const Title = headed ? 'p' : 'h1';
 
   return (
-    <div className="flex min-h-screen flex-col bg-bg text-text">
-      <header className="border-b border-border">
-        <div className="mx-auto max-w-content px-4">
-          <div className="flex h-12 items-center justify-between">
-            {/*
-              The mark is the way into settings. A tab called "settings" sits
-              in the rail claiming to be a place you go, when it is a drawer
-              you open twice a year — and the rail is for the places the day
-              actually runs through.
-
-              One glyph, always the same one. It used to cycle through five on
-              a sixty-second timer: motion in the corner of every screen,
-              carrying no information, in an app whose whole job is to not be
-              the thing that annoys you. A mark you cannot recognise is not a
-              mark.
-            */}
+    // The older views still wear the palette this device keeps, and the shell
+    // around them wears it too.
+    <div className={paper ? 'shell daylight' : 'shell'}>
+      <header className="lk shell-bar">
+        <div className="shell-column shell-bar-row">
+          {back ? (
             <button
-              onClick={() => onViewChange('settings')}
-              aria-label="Settings"
-              aria-current={currentView === 'settings' ? 'page' : undefined}
-              className={`text-lg transition-colors ${
-                currentView === 'settings'
-                  ? 'text-accent'
-                  : 'text-text-muted hover:text-text'
-              }`}
+              type="button"
+              className="lk-link shell-back"
+              aria-label={`Back to ${back.label}`}
+              onClick={() => onViewChange(back.view)}
             >
-              ◐
+              <Icon name="chevron-left" />
+              {back.label}
             </button>
-
-            <nav className="flex items-center">
-              {RAIL.map(item => (
-                <NavItem
-                  key={item.view}
-                  label={item.label}
-                  shortcut={item.shortcut}
-                  isActive={currentView === item.view}
-                  onClick={() => onViewChange(item.view)}
-                />
-              ))}
-            </nav>
-          </div>
+          ) : null}
+          <Title id={titleId} ref={title} tabIndex={-1} className="lk-kicker shell-title">
+            {name}
+          </Title>
+          {more ? (
+            <button type="button" className="lk-link shell-more" onClick={() => onViewChange(more.view)}>
+              {more.label}
+              <Icon name="settings" />
+            </button>
+          ) : null}
         </div>
       </header>
 
-      {showTodayButton && (
-        <div className="border-b border-border">
-          <div className="mx-auto max-w-content px-4 py-2">
-            <button
-              onClick={onTodayClick}
-              className="text-xs text-text-muted transition-colors hover:text-accent"
-            >
-              ← today
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main. The dock provider wraps the views, so a view can render its
-          capture bar into the footer below rather than over it. */}
-      <main className="flex-1">
-        <div className="mx-auto max-w-content px-4 py-6">
-          <DockContext.Provider value={dock}>{children}</DockContext.Provider>
-        </div>
+      {/* The dock provider wraps the views, so a view can render its capture bar
+          into the foot below rather than over it. */}
+      <main className="shell-main" aria-labelledby={titleId}>
+        <DockContext.Provider value={dock}>
+          {paper ? children : <div className="shell-column shell-page">{children}</div>}
+        </DockContext.Provider>
       </main>
 
-      {/*
-        Backup status. Sticky rather than static: as a plain footer at the end
-        of a min-h-screen column it sits at the bottom of the year and tower
-        views' documents, which on a phone is several screens below the fold —
-        the one window into whether the data is safe, permanently off-screen.
-        Sticky keeps its own space in the flow, so it still never covers
-        content, and the safe-area padding keeps it clear of the iPhone home
-        indicator in the installed app.
-      */}
-      <footer
-        className="sticky bottom-0 border-t border-border bg-bg"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
-      >
-        {/* The view's own bar, above the backup line and never over it. Empty
-            and zero-height on every view that docks nothing. */}
-        <div ref={setDock} className="mx-auto max-w-content px-4" />
-        <div className="mx-auto max-w-content px-4 py-2">
+      {/* On an ordinary day the backup is the last quiet line of the page. */}
+      {pinned ? null : (
+        <footer className="shell-column shell-backup">
           <BackupStatus />
+        </footer>
+      )}
+
+      {/*
+        What stays put while the page moves: the view's own bar, then the backup
+        line when it has failed, then the five destinations. Sticky rather than
+        fixed, so it keeps its own space in the flow and never covers the last of
+        the page; in this order, so that nothing ever lies under anything else.
+
+        A failure is pinned because the end of the page is, on a phone, several
+        screens below the fold, and that line is the one window into whether the
+        data is safe.
+      */}
+      <div className="shell-foot">
+        <div ref={setDock} className="shell-column" />
+        {pinned ? (
+          <footer className="shell-column shell-backup shell-trouble">
+            <BackupStatus />
+          </footer>
+        ) : null}
+        <div className="lk shell-dock">
+          <div className="shell-dock-width">
+            <Destinations
+              current={here ?? null}
+              onNow={() => onViewChange('now')}
+              onDirection={() => onViewChange('direction')}
+              onCapture={onCapture}
+              onRead={() => onViewChange('read')}
+              onYear={() => onViewChange('year')}
+            />
+          </div>
         </div>
-      </footer>
+      </div>
     </div>
   );
 }

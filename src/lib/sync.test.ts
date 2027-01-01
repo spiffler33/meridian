@@ -854,17 +854,16 @@ describe('one edit, one event', () => {
 
     const today = '2026-08-24'
 
+    // Ready when the store has been read. It used to wait for the first of the
+    // ten habits an empty device was given, and there are none now.
     function Probe() {
-      const { state, toggleHabit } = useApp()
-      const first = state.settings.habits[0]
+      const { records, toggleHabit } = useApp()
       return createElement(
         'button',
         {
           'data-testid': 'toggle',
-          disabled: first === undefined,
-          onClick: () => {
-            if (first !== undefined) void toggleHabit(today, first.id)
-          },
+          disabled: records !== 'ready',
+          onClick: () => void toggleHabit(today, 'habit-1'),
         },
         'toggle'
       )

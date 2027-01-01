@@ -1,10 +1,10 @@
 /**
  * The one thing standing between a render-time throw and a blank app.
  *
- * Without it a throw anywhere inside a view unmounts the whole tree — nav rail,
- * backup line and all — and the owner is left with a white screen on the site
- * that runs their day. With it the shell survives, the dead view says it is
- * dead, and every other view is one tap away.
+ * Without it a throw anywhere inside a view unmounts the whole tree — the
+ * destinations, the backup line and all — and the owner is left with a white
+ * screen on the site that runs their day. With it the shell survives, the dead
+ * view says it is dead, and every other view is one tap away.
  *
  * A class, because only a class can catch a render error; a plain constructor,
  * because `erasableSyntaxOnly` forbids parameter properties.
@@ -17,26 +17,38 @@
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+import type { ViewType } from '../types';
+
 /**
- * The ways out of a dead view, as addresses the router already answers.
+ * The ways out of a dead view, as addresses the router already answers
+ * (`lib/routes`).
  *
  * Links rather than calls into the shell, because the shell may not be there:
- * Now and Direction draw their own frame, with no rail around them, and Now is
- * what a plain launch opens. A fallback that only offered "reload" there would
- * reload into the same crash, with every other view out of reach of a thumb.
+ * Now draws its own frame, with the destinations inside it, and Now is what a
+ * plain launch opens. A fallback that only offered "reload" there would reload
+ * into the same crash, with every other view out of reach of a thumb.
+ *
+ * So these are the destinations, and the two things that must be reachable when
+ * home is not: the notes, where one can still be written, and Settings, where
+ * the backup is.
  */
-const WAYS_OUT: readonly { view: string; href: string }[] = [
-  { view: 'now', href: '#' },
-  { view: 'tower', href: '#view=tower' },
-  { view: 'pulse', href: '#view=pulse' },
-  { view: 'habits', href: '#view=habits' },
-  { view: 'year', href: '#view=year' },
-  { view: 'settings', href: '#view=settings' },
+export const WAYS_OUT: readonly { view: ViewType; name: string; href: string }[] = [
+  { view: 'now', name: 'now', href: '#' },
+  { view: 'direction', name: 'direction', href: '#view=direction' },
+  { view: 'pulse', name: 'pulse history', href: '#view=pulse' },
+  { view: 'read', name: 'read', href: '#/read' },
+  { view: 'year', name: 'year', href: '#view=year' },
+  { view: 'settings', name: 'settings', href: '#view=settings' },
 ];
 
+/** What died, in the owner's words. A page on no menu is called what its own top line calls it. */
+function nameOf(view: ViewType): string {
+  return WAYS_OUT.find(way => way.view === view)?.name ?? 'older records';
+}
+
 interface ViewBoundaryProps {
-  /** What died, in the owner's words — the nav label of the view. */
-  view: string;
+  /** The view this stands around. */
+  view: ViewType;
   children: ReactNode;
 }
 
@@ -67,7 +79,7 @@ export class ViewBoundary extends Component<ViewBoundaryProps, ViewBoundaryState
         // Clear of the status bar when this is all there is on the screen.
         style={{ marginTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
       >
-        <div className="text-error">the {this.props.view} view stopped working</div>
+        <div className="text-error">the {nameOf(this.props.view)} view stopped working</div>
         <div className="mt-1 text-text-muted">
           nothing was lost — every change is already in the journal. another view is one tap away.
         </div>
@@ -78,7 +90,7 @@ export class ViewBoundary extends Component<ViewBoundaryProps, ViewBoundaryState
               href={way.href}
               className="py-1 text-accent underline underline-offset-2"
             >
-              {way.view}
+              {way.name}
             </a>
           ))}
         </nav>

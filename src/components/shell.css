@@ -1,0 +1,200 @@
+/*
+ * The shell around every page that is not Now.
+ *
+ * The same paper as the Field Journal, with the journal's own dock at the foot
+ * of it. On a phone the two stand on the same pixels, so going from the journal
+ * to a page changes what is above the dock and not the dock. (On the shortest
+ * screens the journal's paper is shorter, and its dock a few pixels with it.)
+ *
+ * Its colours are the app's tokens, which on the default palette ARE the
+ * Lakeside paper and ink (index.css). A device that deliberately keeps the day
+ * or the night palette for the older views gets a shell in that palette around
+ * them, rather than a strip of cream above and below a dark page.
+ */
+
+.shell {
+  /* The older views' measure. Direction keeps to a phone's. */
+  --shell-width: var(--max-width);
+  /* The Field Journal's gutter, and no wider on a wide page. */
+  --shell-gutter: clamp(20px, 6.4vw, 31px);
+
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-direction: column;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.shell.daylight {
+  --shell-width: 480px;
+}
+
+/* One column, the same for everything that stands in the shell, clear of a
+   notch when the phone is on its side. */
+.shell-column {
+  width: 100%;
+  max-width: var(--shell-width);
+  margin-inline: auto;
+  padding-right: max(var(--shell-gutter), env(safe-area-inset-right, 0px));
+  padding-left: max(var(--shell-gutter), env(safe-area-inset-left, 0px));
+}
+
+/* ── Where this is ────────────────────────────────────────────────────────── */
+
+.shell-bar-row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: calc(4px + env(safe-area-inset-top, 0px));
+}
+
+/* The kit sizes its type by the width it stands in. This bar can be a laptop
+   wide, so here it stops growing where a phone does. */
+.shell-bar .lk-kicker {
+  margin: 0;
+  color: var(--shell-kicker, #3b6270);
+  font-size: calc(var(--lk-scale) * clamp(11px, 2.93cqw, 14px));
+}
+
+.shell-bar .lk-link {
+  min-width: 44px;
+  flex: none;
+  gap: 6px;
+  padding: 0;
+  font-size: calc(var(--lk-scale) * clamp(12px, 3.4cqw, 16px));
+}
+
+.shell-back > svg {
+  width: 20px;
+  height: 20px;
+  margin-left: -6px;
+}
+
+.shell-more {
+  justify-content: flex-end;
+}
+
+.shell-more > svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+.shell-main {
+  flex: 1;
+}
+
+.shell-page {
+  padding-top: 12px;
+  padding-bottom: 24px;
+}
+
+/* A page waiting on the store says so only if it is made to wait. */
+.shell-wait {
+  animation: shell-wait 1ms 400ms both;
+}
+
+@keyframes shell-wait {
+  from {
+    visibility: hidden;
+  }
+}
+
+.shell-backup {
+  padding-bottom: 12px;
+}
+
+/* ── What stays put ───────────────────────────────────────────────────────── */
+
+.shell-foot {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  background: var(--color-bg);
+}
+
+.shell-trouble {
+  border-top: 1px solid var(--color-border);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* A finger's reach for the two small controls in that line, without the line
+   growing for them. */
+.shell-backup :is(a, button) {
+  position: relative;
+}
+
+.shell-backup :is(a, button)::after {
+  position: absolute;
+  inset: -12px -10px;
+  content: '';
+}
+
+/* `--u` is one hundredth of the width the dock stands in: this box's own, which
+   is why it is said here and not on the surface around it. */
+.shell-dock-width {
+  --u: min(1cqw, 4.8px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+
+  max-width: 480px;
+  margin-inline: auto;
+}
+
+/* Nothing that is scrolled or tabbed to should come to rest underneath it. */
+:root:has(.shell) {
+  scroll-padding-bottom: 180px;
+}
+
+/* Wider than a phone: the same bar at a phone's size in the middle, and its
+   hairline from edge to edge. */
+@media (min-width: 481px) {
+  .shell-dock {
+    border-top: 1px solid var(--lk-line);
+  }
+
+  .shell-dock .now-dock {
+    border-top: none;
+  }
+}
+
+@media (min-width: 600px) {
+  .shell-dock-width {
+    --u: 3.7px;
+  }
+}
+
+/* A phone on its side has little height to give, as in the journal. */
+@media (max-height: 539.98px) {
+  .shell-dock-width {
+    --u: 3.2px;
+  }
+
+  .shell-dock .now-dock {
+    height: 62px;
+    min-height: 60px;
+    padding-bottom: max(3px, var(--inset-bottom) - 12px);
+  }
+}
+
+/* ── The older views' other two palettes ──────────────────────────────────── */
+
+/* The Lakeside names, pointed at the palette the page is wearing. Sheets draw
+   outside the shell, and so are daylight whatever this device keeps. */
+:root[data-theme='day'] .shell:not(.daylight),
+:root[data-theme='night'] .shell:not(.daylight) {
+  --lk-ink: var(--color-text);
+  --lk-copy: var(--color-text-secondary);
+  --lk-quiet: var(--color-text-muted);
+  --lk-line: var(--color-border);
+  --lk-blue: var(--color-accent);
+  --shell-kicker: var(--color-text-secondary);
+  --dock-here: var(--color-accent);
+  --dock-mic: var(--color-accent);
+  --dock-mic-ink: var(--color-bg);
+  --dock-ring: var(--color-accent-rim);
+}

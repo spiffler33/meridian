@@ -1,0 +1,93 @@
+/*
+ * The five destinations, wherever they stand.
+ *
+ * This is the Field Journal's dock. It was drawn there, and it is measured there
+ * against the approved specimen (scripts/reference/compare.mjs), so the numbers
+ * and the class names are the scene's own. A length is in the scene's unit,
+ * `--u`: one hundredth of the width the dock is standing in. The journal has one
+ * already, and any other page is given one by its shell (shell.css).
+ *
+ * What only the journal does with it — a share of the paper's height, and its
+ * arrangement beside the painting on a phone held sideways — is in now.css.
+ *
+ * The `--dock-*` names exist for one reason: the older views can still wear the
+ * day and night palettes, and there the shell fills them in. Where nobody does,
+ * they are the Lakeside colours written beside them.
+ */
+
+.now-dock {
+  display: grid;
+  height: calc(24.405 * var(--u));
+  min-height: 68px;
+  flex: none;
+  align-items: center;
+  border-top: 1px solid var(--lk-line);
+  /* The specimen's own allowance already clears a home indicator. */
+  padding: 0 4.6% max(4 * var(--u), var(--inset-bottom, 0px) - 19px);
+  grid-template-columns: 1fr 1fr 1.17fr 1fr 1fr;
+}
+
+.now-dock button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+  text-align: inherit;
+}
+
+.now-dock button:active {
+  opacity: 0.75;
+}
+
+.now-dock .now-dock-item {
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: calc(0.9 * var(--u));
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(11px, 2.96 * var(--u))) / 1.05 var(--lk-sans);
+}
+
+/* Here is a weight as well as a colour, so it does not rest on colour alone. */
+.now-dock .now-dock-item[aria-current] {
+  color: var(--dock-here, #175f89);
+  font-weight: 700;
+}
+
+.now-dock .now-dock-item:focus-visible {
+  outline-offset: -4px;
+}
+
+/* Sized here, not on the icon: an SVG's own width attribute knows no `--u`. */
+.now-dock .now-dock-item svg {
+  width: calc(5.5 * var(--u));
+  height: calc(5.5 * var(--u));
+}
+
+/* The lake's microphone, in lake blue on paper. `nav` outranks the one on the
+   water, which now.css places by the same class. */
+nav.now-dock .now-pulse {
+  position: relative;
+  inset: auto;
+  width: calc(14.5 * var(--u));
+  min-width: 44px;
+  aspect-ratio: 1;
+  justify-self: center;
+  border-radius: 50%;
+  background: var(--dock-mic, var(--lk-blue-deep));
+  box-shadow: 0 2px 6px #00345320, 0 0 0 calc(1.05 * var(--u)) var(--dock-ring, #d2e7ef);
+  color: var(--dock-mic-ink, #fffdf5);
+}
+
+nav.now-dock .now-pulse svg {
+  width: calc(7.1 * var(--u));
+  height: calc(7.1 * var(--u));
+}
+
+nav.now-dock .now-pulse:focus-visible {
+  outline-offset: calc(1.45 * var(--u) + 2px);
+}
