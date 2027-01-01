@@ -12,15 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/sync', () => ({ scheduleFlush: vi.fn() }));
 
+import { dayAfter } from '../interpret/days';
 import type { Effects } from '../interpret/effects';
 import {
-  AT, did, didNot, DID_NEITHER, didNeither, FIVE_FACTS, fiveFacts, GOALS, MONDAY, on, profile,
-  SWAM_WALKED_MIGHT, swamWalkedMight, TODAY, TOMORROW, YESTERDAY,
+  AT, did, didNot, DID_NEITHER, didNeither, each, FIVE_FACTS, fiveFacts, GOALS, MONDAY, on, profile,
+  SWAM_WALKED_MIGHT, swamWalkedMight, TODAY, TOMORROW, unstated, YESTERDAY,
 } from '../interpret/fixtures';
 import { closeDb, outboxSize } from '../lib/db';
 import { newId, resetSession } from '../lib/entities';
 import type { CapturedNote } from '../pulse/contract';
 import { PulseSheet } from '../pulse/PulseSheet';
+import { answersTo, questionWords } from '../pulse/receiptCopy';
 import { correctPulse, createPulse, deletePulse } from './data';
 import { saveGoal, savePreferences } from './direction';
 import { createHabitPorts } from './habits';
@@ -116,6 +118,54 @@ describe('the notes the brief is about', () => {
     const { marks } = await readAs('five hours so far', { observations: [did('sleep', on(TODAY), 'five hours so far', { amount })] });
     expect(marks).toEqual({ sleep: 'noted' });
     expect(ports.day('sleep', TODAY)).toMatchObject({ status: 'unknown', partial: { have: 5, of: 7 } });
+  });
+});
+
+describe('what the words make of a day, and of a run', () => {
+  let minute = 0;
+  /** Each a minute after the last, as things said one after another are. */
+  const night = (value: number, quality: string, text: string) => {
+    minute += 1;
+    const at = new Date(Date.parse(AT) + minute * 60_000).toISOString();
+    return readAs(text, { observations: [did('sleep', on(TODAY), text, { amount: { value, unit: 'hours', quality, total: true } })] }, at);
+  };
+
+  it('a guess is shown and settles nothing, a stated figure settles it, and a corrected one settles it again', async () => {
+    await night(9, 'estimated', 'a long night');
+    expect(ports.day('sleep', TODAY)).toMatchObject({ status: 'unknown', amount: { value: 9, quality: 'estimated' } });
+    await night(5, 'stated', 'five hours');
+    expect(ports.day('sleep', TODAY)).toMatchObject({ status: 'missed', amount: { value: 5, quality: 'stated' } });
+    await night(8, 'corrected', 'eight, not five');
+    expect(ports.day('sleep', TODAY)).toMatchObject({ status: 'confirmed', amount: { value: 8, quality: 'corrected' } });
+  });
+
+  it('a figure put right without saying of what is asked about, and one yes puts it right', async () => {
+    await night(9, 'stated', 'slept nine hours');
+    expect(status('sleep')).toBe('confirmed');
+    minute += 1;
+    const at = new Date(Date.parse(AT) + minute * 60_000).toISOString();
+    const amount = { value: 6, unit: 'hours', quality: 'corrected', total: true };
+    const text = 'I said nine hours last night but it was six';
+    const { note, effects } = await readAs(text, { observations: [did('sleep', on(TODAY), text, { basis: 'implied', amount })] }, at);
+    expect(effects.recorded).toEqual([]);
+    expect(ports.day('sleep', TODAY)?.amount?.value).toBe(9);
+    if (effects.question?.kind !== 'which') throw new Error('nothing was asked');
+    expect([questionWords(effects.question, TODAY), answersTo(effects.question, TODAY).map((one) => one.label)]).toEqual(['Was that Sleep?', ['Yes, 6 hours · today']]);
+    await reader.keep(note, effects.question.choices[0]);
+    // Seven is what is asked of a night here.
+    expect(ports.day('sleep', TODAY)).toMatchObject({ status: 'missed', amount: { value: 6, quality: 'corrected' } });
+    await reader.drop(note, effects.question.choices[0]);
+    expect(ports.day('sleep', TODAY)).toMatchObject({ status: 'confirmed', amount: { value: 9 } });
+  });
+
+  it('days said to have been done every one join the run they touch, and "lately" joins nothing', async () => {
+    for (let back = 25; back >= 3; back -= 1) await ports.habits.check('walk', dayAfter(TODAY, -back));
+    const run = () => ports.habits.summaries('health').find((one) => one.goalId === 'walk')!.streak;
+    expect(run()).toMatchObject({ current: 0, last: { length: 23, endedBy: 'unknown' } });
+    await readAs('walking a lot lately', { observations: [did('walk', unstated, 'walking a lot lately')] });
+    expect(run()).toMatchObject({ current: 0, last: { length: 23 } });
+    await readAs('walked every day since Tuesday', { observations: [did('walk', each(dayAfter(TODAY, -2), TODAY), 'walked every day since Tuesday')] });
+    expect(run().current).toBe(26);
   });
 });
 

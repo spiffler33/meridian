@@ -14,7 +14,8 @@
  * denied.
  *
  * Opened by a tap, it goes straight to the microphone: one tap starts, one tap
- * stops, and the keyboard is one tap away throughout. Opened any other way — a
+ * stops, and the keyboard is one tap away throughout. Opened by its shortcut it
+ * puts the keyboard in the field. Opened any other way — a
  * reload that kept the owner's place, the browser's Back or Forward — it waits
  * at the field, because nobody asked for a microphone. It has to have been on
  * the page, closed, to have seen the tap: mount it with the view, and open the
@@ -48,7 +49,7 @@ import './capture.css';
 const LAYER = 'pulse';
 
 /**
- * Whether the owner's own tap is what opened the sheet.
+ * What opened the sheet: the owner's own tap, a key of theirs, or nobody here.
  *
  * A microphone is opened because somebody tapped one and for no other reason,
  * so this goes by what caused the opening and never by how lately anything was
@@ -63,9 +64,14 @@ const LAYER = 'pulse';
  * an opening the store had to put off until the last one had closed is made in
  * the browser's event and not in the owner's. Record is one tap away in all of
  * them.
+ *
+ * A shortcut is a key and not a tap. It opens no microphone, and puts the
+ * keyboard in the field and not on Record, where a stray Enter would ask for one.
  */
-function useOpenedByTap(): () => boolean {
-  const byTap = useRef(false);
+type OpenedBy = 'tap' | 'key' | null;
+
+function useOpenedBy(): () => OpenedBy {
+  const by = useRef<OpenedBy>(null);
 
   // A layout effect, so that it is listening before there is a microphone on
   // the screen to tap.
@@ -73,15 +79,18 @@ function useOpenedByTap(): () => boolean {
     let wasOpen = isLayerOpen(LAYER);
     return subscribeLayers(() => {
       const isOpen = isLayerOpen(LAYER);
-      if (isOpen !== wasOpen) byTap.current = isOpen && window.event?.type === 'click';
+      if (isOpen !== wasOpen) {
+        const type = isOpen ? window.event?.type : undefined;
+        by.current = type === 'click' ? 'tap' : type === 'keydown' ? 'key' : null;
+      }
       wasOpen = isOpen;
     });
   }, []);
 
   return useCallback(() => {
     // Asked for once is asked for once.
-    const asked = byTap.current;
-    byTap.current = false;
+    const asked = by.current;
+    by.current = null;
     return asked;
   }, []);
 }
@@ -100,16 +109,20 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
   const field = useRef<HTMLTextAreaElement>(null);
   /** Whatever the owner would press next in the current phase. */
   const next = useRef<HTMLButtonElement>(null);
-  const openedByTap = useOpenedByTap();
+  const openedBy = useOpenedBy();
+  /** Opened from a key: whoever did it has a keyboard under their hands, and the field is where it types. */
+  const keyed = useRef(false);
 
   // Whoever closes the sheet — its own controls, Back, or the shell — it closes
   // here, so there is one place unfinished work is put away and one place the
   // microphone is let go.
   useEffect(() => {
     if (!open) return;
-    capture.open({ tapped: openedByTap() });
+    const by = openedBy();
+    keyed.current = by === 'key';
+    capture.open({ tapped: by === 'tap' });
     return () => capture.close();
-  }, [open, capture, openedByTap]);
+  }, [open, capture, openedBy]);
 
   // The shell's single-letter shortcuts belong to the views, and the views are
   // behind this. Without it a stray key on a laptop leaves the page in the
@@ -139,7 +152,8 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
     // Read afresh: on the way up, the effect above has already moved on from
     // the state this render was made of.
     const now = capture.getState();
-    if (now.phase === 'ready' && now.notice !== null) {
+    if (now.phase === 'ready' && (now.notice !== null || keyed.current)) {
+      keyed.current = false;
       field.current?.focus({ preventScroll: true });
       return;
     }

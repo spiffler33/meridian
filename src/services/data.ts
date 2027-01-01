@@ -1562,7 +1562,7 @@ export async function updateTowerItem(
 ): Promise<TowerItem> {
   await hydrate();
 
-  required(
+  const held = required(
     readTowerItemRows().find((row) => row.id === id),
     'update tower item'
   );
@@ -1570,7 +1570,11 @@ export async function updateTowerItem(
   // Any touch counts as attention: the surfacing order depends on it.
   const fields: Record<string, unknown> = { last_touched: nowIso() };
   if (updates.text !== undefined) fields.text = updates.text;
-  if (updates.status !== undefined) fields.status = updates.status;
+  if (updates.status !== undefined) {
+    fields.status = updates.status;
+    // Brought back, it was not finished then after all.
+    if (updates.status !== 'done' && held.done_at !== null) fields.done_at = null;
+  }
   if (updates.waitingOn !== undefined) fields.waiting_on = updates.waitingOn;
   if (updates.expectsBy !== undefined) fields.expects_by = updates.expectsBy;
   if (updates.effort !== undefined) fields.effort = updates.effort;

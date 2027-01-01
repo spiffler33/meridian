@@ -181,8 +181,8 @@ describe('two accounts of one day in one note', () => {
     const amount = (...observations: unknown[]) => effectsOf('slept', { observations }).recorded[0].facts[0].amount;
     expect(amount(slept(6, 'stated', false, 'six'), slept(1, 'estimated', false, 'and a nap'))).toEqual({ value: 7, unit: 'hours', quality: 'estimated' });
     expect(amount(slept(6, 'stated', false, 'six'), slept(1, 'corrected', false, 'and a nap'))).toEqual({ value: 7, unit: 'hours', quality: 'corrected' });
-    expect(amount(slept(6, 'stated', false, 'six'), slept(8, 'stated', true, 'eight in all'))).toEqual({ value: 8, unit: 'hours', quality: 'stated', total: true });
-    expect(amount(slept(8, 'stated', true, 'eight in all'), slept(6, 'stated', false, 'six'))).toEqual({ value: 8, unit: 'hours', quality: 'stated', total: true });
+    expect(amount(slept(6, 'stated', false, 'six'), slept(9, 'stated', true, 'nine in all'))).toEqual({ value: 9, unit: 'hours', quality: 'stated', total: true });
+    expect(amount(slept(9, 'stated', true, 'nine in all'), slept(6, 'stated', false, 'six'))).toEqual({ value: 9, unit: 'hours', quality: 'stated', total: true });
   });
 });
 
@@ -248,7 +248,7 @@ const fiveFactsSweets = { observations: [didNot('sweets', each(MONDAY, TODAY), '
 
 describe('the one question', () => {
   const which = (goalId: string, others: string[], wording: string) => did(goalId, on(TODAY), wording, { alsoPossible: others });
-  const implied = (goalId: string, wording: string) => did(goalId, on(TODAY), wording, { basis: 'implied' });
+  const implied = (goalId: string, wording: string, over: Parameters<typeof did>[3] = {}) => did(goalId, on(TODAY), wording, { basis: 'implied', ...over });
 
   it('is a yes or no for something likely and not said, even where habits are checked off directly', () => {
     const effects = effectsOf('arms like rope', { observations: [implied('row', 'arms like rope')] });
@@ -282,6 +282,22 @@ describe('the one question', () => {
     expect(effects.question).toBeNull();
     expect(effects.recorded).toHaveLength(1);
     expect(isEmpty(effectsOf('arms like rope', { observations: [implied('row', 'arms like rope')] }, { standing: [checkedByHand('row', TODAY)] }))).toBe(true);
+  });
+
+  it('is still asked of a day that is checked off when there is another figure in it, sure of its habit or not', () => {
+    const six = { amount: { value: 6, unit: 'hours', quality: 'corrected', total: true } };
+    const held = (value: number): EffectsInput['standing'] => {
+      const { goalId, day } = checkedByHand('sleep', TODAY);
+      return [{ goalId, day: { ...day, amount: { value, unit: 'hours', quality: 'stated' } } }];
+    };
+    const unsure = { observations: [implied('sleep', 'it was six', six)] };
+    expect(effectsOf('it was six', unsure, { standing: held(9) }).question).toMatchObject({ kind: 'which', choices: [{ goalId: 'sleep', facts: [six] }] });
+    expect(isEmpty(effectsOf('it was six', unsure, { standing: held(6) }))).toBe(true);
+
+    const goals = GOALS.map((one) => (one.id === 'sleep' ? { ...one, sources: { manual: true, pulse: 'ask' as const } } : one));
+    const sure = { observations: [did('sleep', on(TODAY), 'slept six', six)] };
+    expect(effectsOf('slept six', sure, { goals, standing: held(9) }).offered).toMatchObject([{ goalId: 'sleep', facts: [six] }]);
+    expect(effectsOf('slept six', sure, { goals, standing: held(6) })).toMatchObject({ offered: [], asides: [{ kind: 'already' }] });
   });
 
   it('is not whether something was missed, when nobody said so', () => {

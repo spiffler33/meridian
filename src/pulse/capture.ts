@@ -17,7 +17,7 @@
 
 import { newId } from '../lib/entities';
 import { announceCaptureChanged, onCaptureChanged } from './changes';
-import type { CapturedNote, NoteReader, Undo } from './contract';
+import type { CapturedNote, NoteReader } from './contract';
 import { MAX_KEPT_RECORDINGS, MIN_RECORDING_MS, WORDS_DELAY_MS } from './limits';
 import { holdLive } from './live';
 import { canAskForWords, canRecord, canSave, INITIAL, isBlank, reduce } from './machine';
@@ -35,16 +35,15 @@ import {
 import type { PendingCapture, RecordingKeeper } from './pending';
 import { recordingSupport, startRecorder } from './recorder';
 import type { Recorder } from './recorder';
-import { MISSED } from './receiptCopy';
 import { saveNote } from './save';
+import { createReadingActs } from './readingActs';
+import type { ReadingActs } from './readingActs';
 import { recordingReader } from './reader';
 import { chosenProvider } from './settings';
 import { readsRecordings } from './transcription';
 import type { RecordedSound, RecordingReader, TranscriptionSession } from './transcription';
-import { habitLines, lineOf, QUESTION } from './understood';
-import type { LineChange, ReadingEvent } from './understood';
 
-export interface Capture {
+export interface Capture extends ReadingActs {
   getState: () => CaptureState;
   /** How many captures from before are waiting on this device, not counting the one in the sheet. */
   getWaiting: () => number;
@@ -74,20 +73,6 @@ export interface Capture {
   hear: () => void;
   /** The sound of the recording in the sheet, for playing it back. */
   loadClip: () => Promise<ArrayBuffer>;
-
-  // What can be done once the saved note has been read. Each does nothing when
-  // there is no such line, and nothing while that line is busy.
-
-  /** Ask again about a note that came back unread. The owner's tap, and one request. */
-  readAgain: () => void;
-  /** Record what one line offers, or take back what it recorded. */
-  toggle: (line: string) => void;
-  /** Answer the one question: with one of its answers, or with null to leave things as they are. */
-  answer: (choice: string | null) => void;
-  /** Carry out one proposal. `ref` is which open commitment it is about, where there is a choice. */
-  accept: (line: string, ref: string | null) => void;
-  /** Take back an answer, or a proposal that was carried out. */
-  undo: (line: string) => void;
 }
 
 /** A recording under way, from the tap that asked for it. */
@@ -161,8 +146,6 @@ export function createCapture(notes?: NoteReader): Capture {
    */
   let reads = false;
   let asksWhether: Promise<boolean> = Promise.resolve(false);
-  /** The way back from whatever a line has carried out. */
-  const undos = new Map<string, Undo>();
 
   const holds = new Map<string, () => void>();
   let stopWatching: () => void = () => undefined;
@@ -512,104 +495,14 @@ export function createCapture(notes?: NoteReader): Capture {
     });
   }
 
-  const aboutNote = (id: string, event: ReadingEvent): void => send({ type: 'reading', id, event });
-
-  /**
-   * Have the note that has just been saved read, once.
-   *
-   * It is the save that leads here, or the owner's own "try again", and nothing
-   * else does. The sheet may be closed long before the answer comes: what is
-   * clear in it is recorded all the same, because that is what was switched on,
-   * and it is then on the habit's own sheet with a way to correct it.
-   */
-  async function understand(id: string, note: CapturedNote): Promise<void> {
-    if (notes === undefined) return;
-    try {
-      const came = await notes.read(note);
-      aboutNote(id, came.read ? { type: 'understood', came } : { type: 'unread', why: came.why });
-    } catch (error) {
-      // A reader is asked never to reject. One that does has still not read it.
-      if (import.meta.env.DEV) console.error('Failed to have a note read:', error);
-      aboutNote(id, { type: 'unread', why: 'failed' });
-    }
-  }
-
-  /** One control on one line. The line is busy from the tap, and ends where the work left it. */
-  async function act(line: string, work: (reader: NoteReader, note: CapturedNote) => Promise<LineChange>): Promise<void> {
-    const { capture, note } = state;
-    const now = lineOf(state.reading, line);
-    if (notes === undefined || capture === null || note === null || now === null || now.busy) return;
-    const { id } = capture;
-    aboutNote(id, { type: 'acting', line });
-    try {
-      const change = await work(notes, note);
-      aboutNote(id, { type: 'acted', line, change });
-    } catch (error) {
-      if (import.meta.env.DEV) console.error('Failed to act on what a note said:', error);
-      aboutNote(id, { type: 'notActed', line });
-    }
-  }
-
-  /** What was understood, while it is on the sheet. */
-  const understood = () => (state.reading?.phase === 'back' ? state.reading.came.effects : null);
-
-  function toggle(line: string): void {
-    const effects = understood();
-    const effect = effects === null ? undefined : habitLines(effects).find((one) => one.id === line);
-    if (effect === undefined) return;
-    void act(line, async (reader, note) => {
-      if (lineOf(state.reading, line)?.standing === 'done') {
-        await reader.drop(note, effect);
-        return { standing: 'offered' };
-      }
-      return { standing: 'done', mark: await reader.keep(note, effect), undoable: true };
-    });
-  }
-
-  function answer(choice: string | null): void {
-    const question = understood()?.question ?? null;
-    if (question === null) return;
-    if (choice === null) {
-      void act(QUESTION, async () => ({ standing: 'declined' }));
-      return;
-    }
-    if (question.kind === 'contradiction') {
-      if (choice !== MISSED) return;
-      void act(QUESTION, async (reader, note) => {
-        const undo = await reader.overrule(note, question);
-        if (undo !== null) undos.set(QUESTION, undo);
-        const clear = question.claims.every((claim) => claim.counted === 'ceiling');
-        return { standing: 'done', mark: clear ? 'check' : 'miss', chose: choice, undoable: undo !== null };
-      });
-      return;
-    }
-    const picked = question.choices.find((one) => one.id === choice);
-    if (picked === undefined) return;
-    void act(QUESTION, async (reader, note) => {
-      const mark = await reader.keep(note, picked);
-      undos.set(QUESTION, () => reader.drop(note, picked));
-      return { standing: 'done', mark, chose: choice, undoable: true };
-    });
-  }
-
-  function accept(line: string, ref: string | null): void {
-    const proposal = understood()?.proposals.find((one) => one.id === line);
-    if (proposal === undefined || lineOf(state.reading, line)?.standing === 'done') return;
-    void act(line, async (reader, note) => {
-      undos.set(line, await reader.carryOut(note, proposal, ref));
-      return { standing: 'done', chose: ref, undoable: true };
-    });
-  }
-
-  function undo(line: string): void {
-    const back = undos.get(line);
-    if (back === undefined || lineOf(state.reading, line)?.undoable !== true) return;
-    void act(line, async () => {
-      await back();
-      undos.delete(line);
-      return { standing: 'offered' };
-    });
-  }
+  const acts = createReadingActs({
+    notes,
+    now: () => {
+      const { capture, note, reading: read } = state;
+      return capture === null || note === null ? null : { id: capture.id, note, reading: read };
+    },
+    tell: (id, event) => send({ type: 'reading', id, event }),
+  });
 
   // ── Coming and going ─────────────────────────────────────────────────────
 
@@ -689,7 +582,7 @@ export function createCapture(notes?: NoteReader): Capture {
     send({ type: 'opened' });
     updateHolds();
     watchPage();
-    undos.clear();
+    acts.forget();
     void findReader();
     findWhetherRead();
     if (left !== null) {
@@ -736,12 +629,11 @@ export function createCapture(notes?: NoteReader): Capture {
       if (heldSound?.id === id) heldSound = null;
       void settle(id).catch(() => undefined);
       // Saved, and said to be. Only now is anybody asked what it says.
-      if (known) void understand(id, note);
+      if (known) void acts.read(id, note);
       else {
         void whether.then((on) => {
           if (!on) return;
-          aboutNote(id, { type: 'reading' });
-          void understand(id, note);
+          acts.begin(id, note);
         });
       }
       return note;
@@ -821,16 +713,11 @@ export function createCapture(notes?: NoteReader): Capture {
     discard,
     getCanHear: () => reader !== null && isOpen && canAskForWords(state),
     hear,
-    readAgain: () => {
-      const { capture, note, reading } = state;
-      if (capture === null || note === null || reading?.phase !== 'unread') return;
-      aboutNote(capture.id, { type: 'reading' });
-      void understand(capture.id, note);
-    },
-    toggle,
-    answer,
-    accept,
-    undo,
+    readAgain: acts.readAgain,
+    toggle: acts.toggle,
+    answer: acts.answer,
+    accept: acts.accept,
+    undo: acts.undo,
     loadClip: async () => {
       const id = state.capture?.id;
       if (id === undefined) throw new Error('there is no recording here');

@@ -21,6 +21,7 @@ import {
   each,
   FIVE_FACTS,
   fiveFacts,
+  GOALS,
   MONDAY,
   on,
   reading,
@@ -33,11 +34,14 @@ import {
   YESTERDAY,
 } from './fixtures';
 import type { ReadingOnWire } from './fixtures';
+import type { Goal } from '../direction/types';
 import { revisionOf } from './revision';
 import { validateReply } from './validate';
 import type { StatementRefusal, Validated } from './validate';
 
 const WORDS = 'something was said';
+
+const goalNamed = (id: string): Goal => ({ ...GOALS[0], id });
 
 function request(text = WORDS): InterpretationRequest {
   return asked(text).request;
@@ -149,6 +153,26 @@ describe('whose words they are', () => {
 });
 
 describe('a statement that cannot be used', () => {
+  /*
+   * A service that holds a model to a list of ids can still hand one back in
+   * other capitals. It is then no id of ours. It is not matched to the nearest
+   * one, which could be another goal altogether.
+   */
+  it('is refused for an id that differs only in its capitals, and is given to no other goal', () => {
+    const about = asked(WORDS, [goalNamed('swim'), goalNamed('SWIM'), goalNamed('sleep')]).request;
+    const said = [did('Swim', on(TODAY), 'swam'), did('SWIM', on(TODAY), 'the other one'), did('sleep', on(TODAY), 'slept')];
+    const answer = validateReply(reply(about, { observations: said }), about, about.revision);
+    if (!answer.ok) throw new Error(answer.why);
+    expect(answer.interpretation.observations.map((one) => one.goalId)).toEqual(['SWIM', 'sleep']);
+    expect(answer.refused).toEqual([{ list: 'observations', at: 0, why: 'unknown-goal' }]);
+
+    expect(whyNot(did('Walk', on(TODAY), 'walked'))).toEqual(['unknown-goal']);
+    expect(whyNot(did('swim', on(TODAY), 'swam', { alsoPossible: ['Walk'] }))).toEqual(['unknown-goal']);
+    expect(whyNot(did('swim', on(TODAY), 'swam', { state: 'Done' }))).toEqual(['malformed']);
+    const { interpretation, refused } = accepted({ morning: [{ partIds: ['Orders'], day: TODAY, wording: 'orders done' }] });
+    expect([interpretation.morning, refused.map((one) => one.why)]).toEqual([[], ['unknown-part']]);
+  });
+
   it('is refused for naming a goal nobody mentioned, as its first guess or its second', () => {
     expect(whyNot(did('skydiving', on(TODAY), 'jumped'))).toEqual(['unknown-goal']);
     expect(whyNot(did('swim', on(TODAY), 'jumped', { alsoPossible: ['skydiving'] }))).toEqual(['unknown-goal']);
@@ -199,11 +223,11 @@ describe('a statement that cannot be used', () => {
 
   it('is refused for an amount in another unit, or that is not one', () => {
     const slept = (amount: unknown) => whyNotSleep({ ...did('sleep', on(TODAY), 'slept'), amount });
-    expect(slept({ value: 480, unit: 'minutes', quality: 'stated', total: true })).toEqual(['wrong-unit']);
-    for (const value of [0, -2, Number.NaN, Number.POSITIVE_INFINITY, '8']) {
+    expect(slept({ value: 360, unit: 'minutes', quality: 'stated', total: true })).toEqual(['wrong-unit']);
+    for (const value of [0, -2, Number.NaN, Number.POSITIVE_INFINITY, '6']) {
       expect(slept({ value, unit: 'hours', quality: 'stated', total: true })).toEqual(['malformed']);
     }
-    expect(slept({ value: 8, unit: 'hours', quality: 'roughly', total: true })).toEqual(['malformed']);
+    expect(slept({ value: 6, unit: 'hours', quality: 'roughly', total: true })).toEqual(['malformed']);
   });
 
   it('is refused for counting something that did not happen', () => {

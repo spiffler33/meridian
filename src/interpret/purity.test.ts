@@ -30,7 +30,16 @@ const ALLOWED = [
 ];
 
 /** The ones a service outside the app would have to carry too, so they bring as little as they can. */
-const PORTABLE = ['./contract.ts', './days.ts', './revision.ts', './schema.ts', './validate.ts'];
+const PORTABLE = [
+  './accept.ts',
+  './contract.ts',
+  './days.ts',
+  './fits.ts',
+  './instructions.ts',
+  './revision.ts',
+  './schema.ts',
+  './validate.ts',
+];
 const PORTABLE_IMPORTS = ['../direction/types', '../exchange/reading'];
 
 /** The module names in a file's import and export statements. */

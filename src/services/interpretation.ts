@@ -13,11 +13,14 @@
  *
  *   1. Off until the owner switches a provider on. With none chosen nothing is
  *      sent, and not even a key is looked at.
- *   2. Only for a note the owner has just saved on this device, and only for
- *      their own tap on "try again". `read` is called from exactly one place,
- *      the sheet that saved it. Not on opening the app, not on a reload, not on
- *      a sync, not for a note another device made, and never for history: there
- *      is no loop over stored notes anywhere in this file.
+ *   2. Only for a note the owner has just saved on this device with their own
+ *      hand, and for their own tap: on "try again", or on one line of the Pulse
+ *      page to have that line read. That is in the capture sheet, and on the
+ *      Pulse page, where a line can also be typed or corrected
+ *      (`pulse/readingActs.ts`, and nothing else calls `read`). Not on opening
+ *      the app, not on a reload, not on a sync, not for a note another device
+ *      made, and never over history: there is no loop over stored notes anywhere
+ *      in this file.
  *   3. One request for one wording. A second call while the first is out joins
  *      it, and a second call after it has answered gets the same answer.
  *   4. No automatic retry, of anything, for any reason. A failure says which

@@ -41,13 +41,28 @@ export type NoAnswer = 'offline' | 'key' | 'credit' | 'busy' | 'failed' | 'aband
 /** What came of asking. `reply` is exactly what arrived: nothing in it has been checked. */
 export type Answer = { answered: true; reply: unknown } | { answered: false; why: NoAnswer };
 
+/**
+ * What a look at a provider found, without a note and without a charge.
+ *
+ *  - `ok`          it is there, and would take a note
+ *  - `refused`     the key is not one it knows
+ *  - `closed`      it is there, and has not been switched on
+ *  - `absent`      what was asked for is not there
+ *  - `unconfirmed` could not be told just now
+ */
+export type Checked = 'ok' | 'refused' | 'closed' | 'absent' | 'unconfirmed';
+
 export interface Interpreter {
   id: string;
   /** Names who read a note, on its receipt: "Read by <label>". */
   label: string;
   /** Where the words go, in words the owner can act on. Shown before it can be switched on. */
   privacy: string;
+  /** Who is charged and for what, in the provider's own terms. No price: none has been measured. */
+  cost: string;
   availability: () => Promise<Availability>;
+  /** Look whether it would work, at no charge. Never rejects. Absent where there is nothing to look at. */
+  check?: () => Promise<Checked>;
   /** Read one note. Never rejects. Absent on a provider that reads nothing. */
   read?: (request: InterpretationRequest, signal: AbortSignal) => Promise<Answer>;
 }

@@ -204,6 +204,10 @@ export function planEffects(input: EffectsInput): Effects {
   /** A day it was not asked for. Saying it was not done then says nothing. */
   const isDayOff = (goalId: string, day: string): boolean => standing.get(keyOf(goalId, day))?.status === 'excused';
 
+  /** A figure the day does not have yet. A day that is checked off can still have the wrong one. */
+  const bringsFigure = ({ amount }: SaidObservation, goal: HeardGoal, day: string): boolean =>
+    amount !== null && amount.unit === goal.unit && standing.get(keyOf(goal.id, day))?.amount?.value !== amount.value;
+
   const effectOf = (said: SaidObservation, goal: HeardGoal, days: readonly string[]): HabitEffect => ({
     id: `habit:${goal.id}:${days[0]}`,
     goalId: goal.id,
@@ -265,7 +269,7 @@ export function planEffects(input: EffectsInput): Effects {
     const effect = effectOf(said, goal, days);
     for (const day of days) placed.set(keyOf(goal.id, day), effect);
     if (goal.pulse === 'direct') effects.recorded.push(effect);
-    else if (effect.already) effects.asides.push({ kind: 'already', title: goal.title, days });
+    else if (effect.already && !days.some((day) => bringsFigure(said, goal, day))) effects.asides.push({ kind: 'already', title: goal.title, days });
     else effects.offered.push(effect);
   }
 
@@ -286,10 +290,12 @@ export function planEffects(input: EffectsInput): Effects {
       // Nobody is asked to confirm a miss they did not mention.
       if (said.basis === 'implied' && said.state === 'not-done' && goal.counted !== 'ceiling') continue;
       // Only the days this could still add something to. One the note has
-      // already spoken for, or that is checked off, is not worth a question.
+      // already spoken for, or that is checked off, is not worth a question,
+      // unless there is a figure in it: "it was six, not nine" is about a day
+      // that the nine had checked off.
       const open = daysOf(said).filter((day) => {
         if (placed.has(keyOf(id, day))) return false;
-        return confirmedBy(id, day).length === 0 && !(said.state === 'not-done' && isDayOff(id, day));
+        return (confirmedBy(id, day).length === 0 || bringsFigure(said, goal, day)) && !(said.state === 'not-done' && isDayOff(id, day));
       });
       if (open.length > 0) choices.push(effectOf(said, goal, open));
     }

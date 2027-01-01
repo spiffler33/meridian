@@ -115,7 +115,8 @@ export function detailWords(effect: HabitEffect, today: string): string {
     if (counted === 'ceiling' && parts.length === 0) parts.push('it happened');
   }
   parts.push(daysWords(days, today));
-  if (already) parts.push('already checked, counted once');
+  // Not beside a figure: that can be another one than the day was checked off with.
+  if (already && amount === undefined) parts.push('already checked, counted once');
   return parts.join(' · ');
 }
 
@@ -158,7 +159,8 @@ export function answersTo(question: Question, today: string): { id: string; labe
     return [{ id: MISSED, label: question.claims.length > 1 ? 'They did not happen' : 'It did not happen' }];
   }
   const [only, ...others] = question.choices;
-  if (others.length === 0) return [{ id: only.id, label: `Yes, ${daysWords(only.days, today)}` }];
+  // With its figure, where there is one: a yes is to that as well.
+  if (others.length === 0) return [{ id: only.id, label: `Yes, ${only.state === 'done' ? detailWords(only, today) : daysWords(only.days, today)}` }];
   const sameDays = question.choices.every((one) => one.days.join() === only.days.join());
   return question.choices.map((one) => ({ id: one.id, label: sameDays ? one.title : `${one.title}, ${daysWords(one.days, today)}` }));
 }

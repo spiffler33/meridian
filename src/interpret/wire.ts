@@ -11,6 +11,12 @@
  *     200  { "noteId": …, "revision": …, "reading": … }
  *     4xx/5xx  { "error": "<one word from REFUSALS>" }
  *
+ *     GET <the same>, with the same key
+ *     200  { "ready": true }   it is there, switched on, and this is its key
+ *
+ * The second reads no note and costs nothing. It is what the check in Settings
+ * asks.
+ *
  * One request, one answer, nothing kept by the service and nothing to poll. The
  * key is the app's key to that service and to nothing else. Whatever the
  * service itself uses to get a note read stays on its side.

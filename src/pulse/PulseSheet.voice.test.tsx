@@ -469,6 +469,14 @@ describe('nobody asked for a microphone', () => {
     expect(microphone.asked()).toBe(1);
   });
 
+  it('when it is opened by its key, which puts the keyboard in the field and not on Record', async () => {
+    mount();
+    window.addEventListener('keydown', () => openLayer('pulse'), { once: true });
+    fireEvent.keyDown(document.body, { key: 'p' });
+    await waitsAtTheField();
+    expect(field()).toHaveFocus();
+  });
+
   it('when it is opened by anything that is not a tap', async () => {
     mount();
     act(() => openLayer('pulse'));
