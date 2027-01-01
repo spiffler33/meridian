@@ -7,17 +7,20 @@
  * and it is not made. A plan stays a plan until somebody says it happened.
  */
 
+import { compareCodeUnits } from '../lib/order';
 import { dueLabel, isPast } from './commitments';
 import { comparisonFor } from './compare';
 import { headingOf } from './contexts';
 import { compareGoals, inForce, yearOf } from './goals';
+import { factsIn, habitSummaries } from './habitView';
+import { isHabit } from './habits';
 import { dueIn, lightOf, morningCoverage, standingStance } from './lights';
 import { labelOf, observedIn, readMoment } from './moment';
 import type { DatedFact, DatedReport, Moment } from './moment';
 import { compareNewestFirst } from './normalise';
 import { STANCE_WORDS, explainRef, fromCommitment, fromFact } from './refs';
 import { dayLabel, midSentence, titleOf } from './text';
-import { addDays, clockLabel, startOfDayMs } from './time';
+import { addDays, clockLabel, newestFirst, startOfDayMs } from './time';
 import type { Area, Commitment, DayCell, ExplainedRef, Goal, LightDetail, LightState, ProjectionInput } from './types';
 
 export function lightDetail(input: ProjectionInput, area: Area): LightDetail {
@@ -44,6 +47,10 @@ export function lightDetail(input: ProjectionInput, area: Area): LightDetail {
     comparison: comparisonFor(moment, area),
     ...(intention === undefined ? {} : { intention }),
     sources: sourcesOf(moment, due, [...plans, ...observed]),
+    habits: habitSummaries(moment.habits, area),
+    sentences: sentencesOf(moment, area),
+    // Said however little there is to say. A comparison waits for more.
+    facts: factsIn(moment.habits, area),
   };
 }
 
@@ -161,6 +168,14 @@ function directionFor(moment: Moment, area: Area): LightDetail['direction'] {
 }
 
 const GOAL_ORDER: Readonly<Record<Goal['kind'], number>> = { commitment: 0, wish: 1, limit: 2 };
+
+/** What they wrote that is not a habit, in the order it was written. Nothing is counted for it and nothing is said about it. */
+function sentencesOf(moment: Moment, area: Area): { goalId: string; text: string }[] {
+  return moment.profile.goals
+    .filter(goal => goal.area === area && inForce(goal, moment.today) && !isHabit(goal))
+    .sort((a, b) => newestFirst(b.provenance.atMs, a.provenance.atMs) || compareCodeUnits(a.id, b.id))
+    .map(goal => ({ goalId: goal.id, text: goal.text.trim() }));
+}
 
 /** The area's intention for the local year it is now. */
 function intentionFor(moment: Moment, area: Area): LightDetail['intention'] {

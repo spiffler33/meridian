@@ -37,22 +37,16 @@ import { dayKey, daysTouched, parseCalendar } from '../lib/calendar';
 import type { CalendarEvent, CalendarMirror } from '../lib/calendar';
 import { isLocalDay, readAreaLinkRows, readAreaReportRows, readExchangeRows } from '../lib/directionRows';
 import type { AreaLinkRow, AreaReportRow, ExchangeRow } from '../lib/directionRows';
-import {
-  hydrate,
-  readHabits,
-  readMergedHabitCompletions,
-  readPulseRows,
-  readTowerItemRows,
-} from '../lib/entities';
+import { hydrate, readHabits, readTowerItemRows } from '../lib/entities';
 import type { Habit, HabitCompletion, PulseCorrection, PulseRow, TowerItemRow } from '../lib/entities';
 import { closeSpans, dayNutrition, startOfLocalDayMs } from '../lib/ledger';
 import type { ClosedSpan } from '../lib/ledger';
 import { compareCodeUnits } from '../lib/order';
 import { compareOldestFirst } from '../lib/pulse';
-import { DEFAULT_HABITS } from '../types';
-import type { HabitCategory } from '../types';
+import { LEGACY_HABITS } from '../types';
 import { addDays } from '../utils/dates';
 import { COMMITMENT_STATUS, exchangeRev, getLastCommand, profileFrom, readDeviceTier, towerRev } from './direction';
+import { observationsOf, readHabitRecords } from './habitsRead';
 
 const MS_PER_MINUTE = 60_000;
 
@@ -184,15 +178,6 @@ export function pulseAreas(pulse: PulseRow, mappings: AreaMappings, link: AreaLi
   if (link?.hasAreas) return link.areas;
   return lookup(mappings.activities, pulse.activity) ?? lookup(mappings.domains, pulse.domain) ?? [];
 }
-
-/** What an existing habit category supports, when the owner has not mapped the habit itself. */
-const CATEGORY_AREAS: Readonly<Record<HabitCategory, readonly Area[]>> = {
-  health: ['health'],
-  work: ['work'],
-  family: ['family'],
-  learning: ['self'],
-  other: [],
-};
 
 function eventAreas(event: CalendarEvent, mappings: AreaMappings, links: Links): Area[] {
   const link = links.get(calendarRef(event.id));
@@ -451,11 +436,14 @@ export function pulseEvidence(
 // ============================================================================
 
 /**
- * A tick is the owner saying so: `confirmed`, on the local day it was ticked for.
+ * A tick in the old checklist is the owner saying so: `confirmed`, on the local
+ * day it was ticked for.
  *
- * A habit nothing here knows still counts as a tick, supporting no area. The
- * built-in list is consulted because a device that never customised its habits
- * ticks those without ever having stored them.
+ * It supports the areas the owner mapped that habit to, and none until they
+ * have. The category an old habit was filed under is not such a mapping: the app
+ * came with ten of them already filed, and nobody chose where. The old list is
+ * consulted for what a habit was CALLED and for nothing else, because a device
+ * that never changed it ticked those ten without ever storing one.
  */
 export function habitEvidence(
   completions: readonly HabitCompletion[],
@@ -464,22 +452,20 @@ export function habitEvidence(
   window: EvidenceWindow
 ): Evidence[] {
   const days = new Set(window.days);
-  const known = new Map<string, { label: string; category: HabitCategory }>();
-  for (const habit of [...DEFAULT_HABITS, ...habits]) known.set(habit.id, habit);
+  const names = new Map([...LEGACY_HABITS, ...habits].map(({ id, label }) => [id, label]));
 
   const evidence: Evidence[] = [];
   for (const { habit_id: habitId, date, created_at: createdAt } of completions) {
     if (habitId.length === 0 || !days.has(date)) continue;
-    const habit = known.get(habitId);
-    const areas = lookup(mappings.habits, habitId) ?? (habit === undefined ? [] : [...CATEGORY_AREAS[habit.category]]);
+    const label = names.get(habitId) ?? '';
     const fact: Evidence = {
       ref: `habit:${habitId}:${date}`,
-      areas,
+      areas: lookup(mappings.habits, habitId) ?? [],
       observedAt: instantOn(date, createdAt, window.timeZone),
       kind: 'confirmed',
       tags: { habit: habitId },
     };
-    if (habit !== undefined && habit.label.length > 0) fact.label = habit.label;
+    if (label.length > 0) fact.label = label;
     evidence.push(fact);
   }
   return evidence.sort(byInstant);
@@ -835,6 +821,7 @@ export async function buildProjectionInput(args: {
   const links: Links = new Map(readAreaLinkRows().map((row) => [row.id, row]));
   const tower = readTowerItemRows();
   const accepted = readExchangeRows();
+  const records = readHabitRecords();
 
   const mirrored = calendarInput(calendar, mappings, links, window);
   const onCalendar = new Set(mirrored.events.map((event) => event.ref));
@@ -844,8 +831,8 @@ export async function buildProjectionInput(args: {
     nowMs,
     profile,
     evidence: [
-      ...pulseEvidence(readPulseRows(), mappings, links, window),
-      ...habitEvidence(readMergedHabitCompletions(), readHabits(), mappings, window),
+      ...pulseEvidence(records.pulses, mappings, links, window),
+      ...habitEvidence(records.completions, readHabits(), mappings, window),
       ...towerEvidence(tower, links, window),
       ...calendarEvidence(calendar.mirror, mappings, links, window),
       ...reportEvidence(readAreaReportRows(), window),
@@ -857,5 +844,6 @@ export async function buildProjectionInput(args: {
     // unavailable one stays unavailable.
     calendar: { ...mirrored, events: [...mirrored.events, ...anchors].sort(byStart) },
     lastCommand,
+    observations: observationsOf(records, profile, nowMs),
   };
 }

@@ -35,6 +35,8 @@ export type Fact = {
    * other figures it already includes is then unknown, and must not be guessed.
    */
   looseCorrection: boolean;
+  /** The goal it was said about, for what comes from a habit's own record (`moment.ts`). */
+  goalId?: string;
 };
 
 /** An explicit report from the owner: how areas are going, or that part of a work morning is covered. */

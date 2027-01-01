@@ -72,6 +72,11 @@ export type Unit = string;
 export const UNIT_DAYS = 'days';
 export const UNIT_TIMES = 'times';
 
+/** Whether a unit is a quantity of something, rather than days or occurrences. */
+export function isQuantity(unit: Unit | null | undefined): unit is Unit {
+  return unit !== null && unit !== undefined && unit !== UNIT_DAYS && unit !== UNIT_TIMES;
+}
+
 /** How a goal is fed. */
 export type HabitSources = {
   /** A circle the owner can tap. */
@@ -104,6 +109,13 @@ export type HabitFields = {
    * hours", "under 2,200 kcal". Only amounts in this exact unit are compared.
    */
   measure?: { unit: Unit; atLeast?: number; atMost?: number };
+  /**
+   * The owner has said that doing it is the whole of it: an explicit outcome,
+   * asked once, or on each of `days` where it has them. Nothing becomes one by
+   * being something that can be ticked: a habit with no number and without this
+   * is counted when it happens, and is never weighed.
+   */
+  outcome?: boolean;
   sources?: HabitSources;
   /** The local day it starts being asked. Earlier days are not asked at all. */
   startDay?: string;
@@ -210,9 +222,24 @@ export type HabitDay = {
   times: number;
   /** The day's amount in the goal's own unit, when it has one and a source gave it. */
   amount?: { value: number; unit: Unit; quality: 'stated' | 'estimated' | 'corrected' };
-  /** Every standing assertion behind the status, newest first. Empty when `unknown`, `future` or excused by schedule. */
+  /**
+   * Something was recorded and it does not reach what the day asks: one of two
+   * walks, two hours of eight. Only on a day that is otherwise `unknown`, which
+   * it stays: nothing says the rest was not done. `of` is left out when what
+   * the day asks is to stay under something.
+   */
+  partial?: { have: number; of?: number; unit: Unit };
+  /**
+   * Every standing assertion behind the status, newest first. On an `unknown`
+   * day, whatever was said and does not settle it (see `partial`), which is
+   * usually nothing. Empty when `future` or excused by schedule.
+   */
   sources: HabitSourceNote[];
-  /** True when the owner's own tap is among them, so a tap on the circle takes exactly that back. */
+  /**
+   * True when the owner's own tap is among them, so a tap on the circle takes
+   * exactly that back. For a ceiling, whichever of the two they said: its circle
+   * is an express "none today".
+   */
   checkedByHand: boolean;
 };
 
@@ -254,9 +281,13 @@ export type HabitKind =
   | 'target'
   /** A ceiling. Never a number to reach; compliance only with explicit coverage. */
   | 'ceiling'
-  /** An explicit outcome the owner checks, with no number behind it. */
+  /** An explicit outcome (`HabitFields.outcome`), with no number behind it. */
   | 'outcome'
-  /** The owner's sentence and nothing to count. Shown in its own words; never weighted. */
+  /**
+   * Nobody has said what enough would be. Where its sources allow it can still
+   * be checked, counted, and have runs, like any other; it is never weighted,
+   * and no number of checks makes it "enough".
+   */
   | 'qualitative';
 
 export type HabitSummary = {
@@ -268,18 +299,36 @@ export type HabitSummary = {
   importance: Importance;
   /** "3 a week", "Every weekday", "At most 2 days a week", or null when there is nothing to state. */
   cadenceWords: string | null;
-  /** Whether a circle is offered today: fed by hand, asked today, and not a qualitative sentence. */
+  /** Whether a circle is offered today: fed by hand and asked today, whatever its kind. */
   checkable: boolean;
+  /**
+   * Whether the owner's own taps feed it at all. `checkable` is about today; a
+   * day in its month can be tapped on a day it is not asked. Absent = yes.
+   */
+  byHand?: boolean;
   today: HabitDay;
-  /** This local calendar month: distinct confirmed days, and occurrences. */
-  month: { month: string; days: number; times: number };
+  /**
+   * This local calendar month: distinct confirmed days, and occurrences.
+   * `missed` is the days expressly said to have had none, which for a ceiling
+   * are its clear days and what there is to be glad of.
+   */
+  month: { month: string; days: number; times: number; missed?: number };
   streak: Streak;
   /**
    * The present period against its target, in real units, when there is a
    * target: `{ have: 2, of: 3, per: 'week', unit: 'times' }`. Never a percentage.
    * For a ceiling: what has been recorded, with no `of` to invite using the rest.
    */
-  period?: { have: number; of?: number; per: Per; unit: Unit; covered: boolean };
+  period?: {
+    have: number;
+    of?: number;
+    per: Per;
+    unit: Unit;
+    /** Every day of the period that has gone by was spoken for, and at least one was. Without it, "none" is not known. */
+    covered: boolean;
+    /** Some of `have` is somebody's estimate, so it is said with an "about". */
+    estimated?: boolean;
+  };
 };
 
 /** One real local calendar month of one habit. */
@@ -292,8 +341,26 @@ export type HabitMonth = {
   days: HabitDay[];
   /** ISO weekday of the 1st, 1 = Monday … 7 = Sunday, so a grid can be laid out under the configured start of week. */
   firstWeekday: number;
+  /**
+   * ISO weekday the owner's week starts on, which is the grid's first column.
+   * It is given with the month so that the grid and a weekly run cannot be
+   * counting two different weeks. Absent = Monday.
+   */
+  weekStart?: number;
   counts: { days: number; times: number; missed: number };
+  /**
+   * What the month came to in the habit's own unit, where adding its days up
+   * means anything: ten hours a week does, eight hours a night does not.
+   */
+  amount?: { value: number; unit: Unit; estimated?: boolean };
   streak: Streak;
+  /**
+   * Every run that touches this month, oldest first, as the local days it
+   * spans: both inclusive, and free to begin before the month or end after it.
+   * They are the runs `streak` counts, for a grid to draw; what joins two days
+   * is decided where the run is counted, never again where it is drawn.
+   */
+  runs?: { from: string; to: string }[];
   /** Sparse, honest sentences: "Three walks recorded this month." Never a judgement of a blank. */
   facts: string[];
   /** Whether there is a month before and after this one worth offering. */

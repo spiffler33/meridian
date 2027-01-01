@@ -1,5 +1,6 @@
 /**
- * Direction rows — the journal shapes of Meridian 2027's six entities.
+ * Direction rows — the journal shapes of Meridian 2027's entities: the six it
+ * began with, and `observation`, which is what was said about a goal on a day.
  *
  * These are what `fields` holds on an upsert, exactly as it sits in the
  * journal. They are deliberately plainer than the domain types in
@@ -17,6 +18,23 @@
  * not as a crash on the path that paints the day.
  */
 
+import {
+  BRIGHTNESS_FLOOR,
+  DEFAULT_SOURCES,
+  isQuantity,
+  manualObservationId,
+  pulseObservationId,
+} from '../direction/habitTypes';
+import type {
+  HabitFields,
+  HabitSources,
+  Importance,
+  Observation,
+  ObservationSource,
+  ObservationState,
+  Per,
+  Unit,
+} from '../direction/habitTypes';
 import { isArea } from '../direction/types';
 import type { Area, DayWindow, Goal, Provenance, Stance } from '../direction/types';
 import { canonicalAreas, isFields, isLocalDay, isTimeZone, oneOf } from '../exchange/reading';
@@ -48,6 +66,14 @@ export type DirectionPrefsRow = {
   } | null;
   /** Null = the documented default (`DEFAULT_OPEN_CONTEXT_FADE_DAYS`). */
   openContextFadeDays: number | null;
+  /*
+   * Two that came later, and are here only when they were recorded. A row from
+   * before them reads exactly as it did.
+   */
+  /** ISO weekday the owner's week starts on. Null or absent = Monday. */
+  weekStart?: number | null;
+  /** What an importance counts for, where the owner's profile says so. Null or absent = the app's own values. */
+  weights?: Partial<Record<Importance, number>> | null;
 };
 
 export type GoalRow = {
@@ -55,8 +81,8 @@ export type GoalRow = {
   area: Area;
   kind: 'commitment' | 'wish' | 'limit';
   text: string;
-  cadence: { count: number; per: 'day' | 'week' } | null;
-  limit: { max: number; per: 'day' | 'week' } | null;
+  cadence: { count: number; per: Per; unit?: Unit } | null;
+  limit: { max: number; per: Per; unit?: Unit; cap?: number } | null;
   window: DayWindow | null;
   counts: { activities?: string[]; habits?: string[]; domains?: string[] } | null;
   intentionYear: number | null;
@@ -65,7 +91,56 @@ export type GoalRow = {
   sourceRef: string | null;
   /** ISO instant: created, or last explicitly affirmed. */
   at: string;
+} & HabitFields;
+/*
+ * ^ What makes a goal a habit (`direction/habitTypes.ts`). Each of those is on
+ * the row only when something readable was recorded: a goal written before they
+ * existed comes back exactly as it always did, and one written here is still a
+ * goal to the build before, which looks at none of them. Cleared is `null` in
+ * the journal, like every other optional, and absent once it is read.
+ */
+
+/**
+ * One assertion about one goal on one local day, as it is kept.
+ *
+ * The id IS the identity (`habitTypes.ts`), so the same fact written twice — by
+ * a retry, by a second tap, by two devices — is one record wherever it is
+ * folded.
+ */
+export type ObservationRow = {
+  id: string;
+  goalId: string;
+  /** The local day it is about, `YYYY-MM-DD`. */
+  day: string;
+  state: ObservationState;
+  /** Null when it speaks for the day and not for a number. */
+  times: number | null;
+  amount: { value: number; unit: Unit; quality: 'stated' | 'estimated' | 'corrected'; total: boolean } | null;
+  source: ObservationSource;
+  sourceRef: string | null;
+  /** The token of the words it was read from, for one that came from a note. */
+  revision: string | null;
+  /** The words themselves. Shown, never parsed. */
+  wording: string | null;
+  sameAs: string | null;
+  /**
+   * The owner has said this one is wrong. The record stays, because what said
+   * it may say it again — the same note read twice, the old checklist, which is
+   * read afresh every time — and it counts for nothing.
+   */
+  withdrawn: boolean;
+  /** ISO instant it was said. */
+  at: string;
 };
+
+/**
+ * That a note has been read for what it says about habits, and nothing in it
+ * was left to record. Kept in the same bucket under an id no observation can
+ * have. Without it there would be no telling "read, and it says nothing" from
+ * "not read yet", and the older coder's tags on that note would go on speaking
+ * for it.
+ */
+export type NoteReadRow = { id: string; sourceRef: string; revision: string };
 
 export type ContextRow = {
   id: string;
@@ -183,8 +258,15 @@ const DAYS_PER_WEEK = 7;
 
 /** The longest a soft context may be asked to linger. A year is already "never fades". */
 export const MAX_FADE_DAYS = 366;
-/** No cadence or limit a person means is larger than this per day or week. */
+/** No number of days or occurrences a person means is larger than this, whatever it is counted over. */
 export const MAX_RATE = 1000;
+/** A quantity in the owner's own unit can be: two thousand kcal, ten thousand steps. */
+export const MAX_AMOUNT = 1_000_000;
+/** What a quantity is counted in: `hours`, `kcal`, `pages`. */
+export const MAX_UNIT = 24;
+export const MAX_ALIASES = 12;
+/** The largest an importance can be made to count for. Only the proportions inside one area matter. */
+export const MAX_WEIGHT = 100;
 export const MIN_YEAR = 1900;
 export const MAX_YEAR = 2200;
 /** An area's name, a context's label or heading, a part of a morning. */
@@ -237,13 +319,18 @@ export function exchangeRowId(origin: string, originId: string): string {
 const EPOCH_FLOOR = new Date(0).toISOString();
 
 /* The closed sets. Exported because a value is checked against the same set on its way in. */
-export const PER: readonly ('day' | 'week')[] = ['day', 'week'];
+export const PER: readonly Per[] = ['day', 'week', 'month'];
+export const IMPORTANCES: readonly Importance[] = ['essential', 'important', 'nice'];
+export const PULSE_FEEDS: readonly HabitSources['pulse'][] = ['off', 'ask', 'direct'];
 export const GOAL_KINDS: readonly GoalRow['kind'][] = ['commitment', 'wish', 'limit'];
 export const SOURCES: readonly Provenance['source'][] = ['direction', 'pulse', 'import', 'exchange', 'demo'];
 export const EFFECTS: readonly ContextRow['effect'][] = ['protect', 'emphasise', 'ease'];
 export const STRENGTHS: readonly ContextRow['strength'][] = ['soft', 'commitment'];
 export const STANCES: readonly Stance[] = ['ease', 'strain', 'attention', 'enough', 'rest'];
 const EXCHANGE_STATUSES: readonly ExchangeRow['status'][] = ['applied', 'dismissed', 'cancelled'];
+const OBSERVATION_STATES: readonly ObservationState[] = ['done', 'missed', 'excused'];
+const OBSERVATION_SOURCES: readonly ObservationSource[] = ['manual', 'pulse', 'connected', 'legacy'];
+const QUALITIES: readonly NonNullable<Observation['amount']>['quality'][] = ['stated', 'estimated', 'corrected'];
 
 function text(fields: Fields, key: string): string | null {
   const value = fields[key];
@@ -310,18 +397,111 @@ function workMorningOf(value: unknown): DirectionPrefsRow['workMorning'] {
   return { enabled: value.enabled === true, window, parts };
 }
 
-/** "At least this many." Whole and at least one: at least nothing is not a cadence. */
+/** What a count is of, or null when nothing readable says. Compared whole, so nothing here tidies it. */
+export function toUnit(value: unknown): Unit | null {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= MAX_UNIT ? value : null;
+}
+
+/** A number in some unit. Days and occurrences come whole; a quantity need not, and seven and a half hours is one. */
+function isNumberOf(unit: Unit | null, value: unknown, least: number): value is number {
+  if (!isQuantity(unit)) return isWhole(value, least, MAX_RATE);
+  return typeof value === 'number' && Number.isFinite(value) && value <= MAX_AMOUNT && (least === 0 ? value >= 0 : value > 0);
+}
+
+/**
+ * "At least this many." More than none: at least nothing is not a cadence.
+ *
+ * A unit that cannot be read is left off and the rest stands, which is also
+ * what the build before makes of one that can.
+ */
 export function toCadence(value: unknown): GoalRow['cadence'] {
   if (!isFields(value)) return null;
   const per = oneOf(value.per, PER);
-  return per === undefined || !isWhole(value.count, 1, MAX_RATE) ? null : { count: value.count, per };
+  const unit = toUnit(value.unit);
+  if (per === undefined || !isNumberOf(unit, value.count, 1)) return null;
+  return { count: value.count, per, ...(unit === null ? {} : { unit }) };
 }
 
-/** "At most this many." Zero is a real ceiling. */
+/** Whether a number can be the brightness a broken ceiling holds its light to. Outside the range it is no cap at all. */
+export function isCap(value: unknown): value is number {
+  return typeof value === 'number' && value >= BRIGHTNESS_FLOOR && value <= 1;
+}
+
+/** "At most this many." Zero is a real ceiling. A cap out of range is dropped, never the ceiling it was on. */
 export function toLimit(value: unknown): GoalRow['limit'] {
   if (!isFields(value)) return null;
   const per = oneOf(value.per, PER);
-  return per === undefined || !isWhole(value.max, 0, MAX_RATE) ? null : { max: value.max, per };
+  const unit = toUnit(value.unit);
+  if (per === undefined || !isNumberOf(unit, value.max, 0)) return null;
+  return { max: value.max, per, ...(unit === null ? {} : { unit }), ...(isCap(value.cap) ? { cap: value.cap } : {}) };
+}
+
+/**
+ * What a day's amount has to be for the day to qualify.
+ *
+ * In a quantity: days and occurrences are what a cadence counts. With neither
+ * bound it asks nothing, and with the two the wrong way round no day could
+ * answer it.
+ */
+export function toMeasure(value: unknown): NonNullable<Goal['measure']> | null {
+  if (!isFields(value)) return null;
+  const unit = toUnit(value.unit);
+  if (!isQuantity(unit)) return null;
+  const measure: NonNullable<Goal['measure']> = { unit };
+  if (isNumberOf(unit, value.atLeast, 1)) measure.atLeast = value.atLeast;
+  if (isNumberOf(unit, value.atMost, 0)) measure.atMost = value.atMost;
+  const { atLeast, atMost } = measure;
+  if (atLeast === undefined && atMost === undefined) return null;
+  return atLeast !== undefined && atMost !== undefined && atLeast > atMost ? null : measure;
+}
+
+/** The ISO weekdays named, once each, Monday first, or null for none. All seven is every day, which is what naming none means. */
+export function toWeekdays(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const days: number[] = [];
+  for (let day = 1; day <= DAYS_PER_WEEK; day += 1) if (value.includes(day)) days.push(day);
+  return days.length === 0 || days.length === DAYS_PER_WEEK ? null : days;
+}
+
+/** Each a name somebody could say, once, and no more than a goal needs. */
+export function toAliases(value: unknown): string[] | null {
+  const aliases: string[] = [];
+  for (const item of strings(value)) {
+    const name = item.trim();
+    if (name.length > 0 && !aliases.includes(name) && aliases.length < MAX_ALIASES) aliases.push(name);
+  }
+  return aliases.length > 0 ? aliases : null;
+}
+
+/**
+ * How a goal is fed, or null when neither half can be read. One that can brings
+ * the other's default with it. An unknown word for what a note may do falls to
+ * asking, and never to doing.
+ */
+export function toSources(value: unknown): HabitSources | null {
+  if (!isFields(value)) return null;
+  const pulse = oneOf(value.pulse, PULSE_FEEDS);
+  if (typeof value.manual !== 'boolean' && pulse === undefined) return null;
+  return {
+    manual: typeof value.manual === 'boolean' ? value.manual : DEFAULT_SOURCES.manual,
+    pulse: pulse ?? DEFAULT_SOURCES.pulse,
+  };
+}
+
+/** An ISO weekday, or null. */
+export function toWeekday(value: unknown): number | null {
+  return isWhole(value, 1, DAYS_PER_WEEK) ? value : null;
+}
+
+/** What an importance counts for, entry by entry. Nothing and less than nothing are not weights. */
+export function toWeights(value: unknown): Partial<Record<Importance, number>> | null {
+  if (!isFields(value)) return null;
+  const weights: Partial<Record<Importance, number>> = {};
+  for (const importance of IMPORTANCES) {
+    const weight = value[importance];
+    if (typeof weight === 'number' && weight > 0 && weight <= MAX_WEIGHT) weights[importance] = weight;
+  }
+  return Object.keys(weights).length > 0 ? weights : null;
 }
 
 /** Which machine tags count toward a goal. All lists empty is the same as none given. */
@@ -376,6 +556,10 @@ export function prefsFieldsOf(record: Fields): Partial<Omit<DirectionPrefsRow, '
     const days = toFadeDays(record.openContextFadeDays);
     if (days !== null) fields.openContextFadeDays = days;
   }
+  const weekStart = toWeekday(record.weekStart);
+  if (record.weekStart === null || weekStart !== null) fields.weekStart = weekStart;
+  const weights = toWeights(record.weights);
+  if (record.weights === null || weights !== null) fields.weights = weights;
   return fields;
 }
 
@@ -425,7 +609,32 @@ export function toGoalRow(id: string, record: Fields): GoalRow | null {
     source: oneOf(record.source, SOURCES) ?? 'direction',
     sourceRef: text(record, 'sourceRef'),
     at: instant(record, 'at') ?? EPOCH_FLOOR,
+    ...habitFieldsOf(record),
   };
+}
+
+/**
+ * What makes a goal a habit, one field at a time. One that cannot be read is
+ * not there, and takes neither its neighbours nor the goal with it.
+ */
+function habitFieldsOf(record: Fields): HabitFields {
+  const fields: HabitFields = {};
+  const name = words(record, 'name');
+  if (name !== null) fields.name = name;
+  const aliases = toAliases(record.aliases);
+  if (aliases !== null) fields.aliases = aliases;
+  const importance = oneOf(record.importance, IMPORTANCES);
+  if (importance !== undefined) fields.importance = importance;
+  const days = toWeekdays(record.days);
+  if (days !== null) fields.days = days;
+  const measure = toMeasure(record.measure);
+  if (measure !== null) fields.measure = measure;
+  // Only ever because the owner said so. Anything else there says nothing.
+  if (record.outcome === true) fields.outcome = true;
+  const sources = toSources(record.sources);
+  if (sources !== null) fields.sources = sources;
+  if (isLocalDay(record.startDay)) fields.startDay = record.startDay;
+  return fields;
 }
 
 /**
@@ -535,6 +744,85 @@ export function toExchangeRow(id: string, record: Fields): ExchangeRow | null {
   };
 }
 
+function amountOf(value: unknown): ObservationRow['amount'] {
+  if (!isFields(value)) return null;
+  const unit = toUnit(value.unit);
+  if (unit === null || typeof value.value !== 'number') return null;
+  if (!Number.isFinite(value.value) || value.value < 0 || value.value > MAX_AMOUNT) return null;
+  return {
+    value: value.value,
+    unit,
+    // A figure whose standing was lost is still a figure. Calling it a guess
+    // claims the least for it.
+    quality: oneOf(value.quality, QUALITIES) ?? 'estimated',
+    total: value.total === true,
+  };
+}
+
+/** The ref of the note behind an observation, and back again. */
+const NOTE_REF = 'pulse:';
+
+export function noteRef(pulseId: string): string {
+  return `${NOTE_REF}${pulseId}`;
+}
+
+/** The note a ref names, or null when it names something else. */
+export function noteIdOf(ref: string | null | undefined): string | null {
+  return ref !== null && ref !== undefined && ref.startsWith(NOTE_REF) && ref.length > NOTE_REF.length
+    ? ref.slice(NOTE_REF.length)
+    : null;
+}
+
+/**
+ * An observation, or null when the record is not one.
+ *
+ * Which goal, which day and what is said of it are all essential, and so is
+ * the name it is filed under. A tap and a fact from a note are recognised when
+ * they arrive again by looking that id up, so one kept under any other would
+ * count a day twice while appearing to be on record — the rule `toExchangeRow`
+ * holds a receipt to, for the same reason.
+ */
+export function toObservationRow(id: string, record: Fields): ObservationRow | null {
+  const goalId = words(record, 'goalId');
+  const state = oneOf(record.state, OBSERVATION_STATES);
+  const source = oneOf(record.source, OBSERVATION_SOURCES);
+  const { day } = record;
+  if (goalId === null || !isLocalDay(day) || state === undefined || source === undefined) return null;
+  const sourceRef = text(record, 'sourceRef');
+  if (source === 'manual' && id !== manualObservationId(goalId, day)) return null;
+  if (source === 'pulse') {
+    const pulseId = noteIdOf(sourceRef);
+    if (pulseId === null || id !== pulseObservationId(pulseId, goalId, day)) return null;
+  }
+  return {
+    id,
+    goalId,
+    day,
+    state,
+    times: isWhole(record.times, 1, MAX_RATE) ? record.times : null,
+    amount: amountOf(record.amount),
+    source,
+    sourceRef,
+    revision: words(record, 'revision'),
+    wording: words(record, 'wording'),
+    sameAs: words(record, 'sameAs'),
+    withdrawn: record.withdrawn === true,
+    at: instant(record, 'at') ?? EPOCH_FLOOR,
+  };
+}
+
+/** What a note that has been read is filed under. No observation begins this way. */
+export function noteReadId(pulseId: string): string {
+  return `n:${pulseId}`;
+}
+
+export function toNoteReadRow(id: string, record: Fields): NoteReadRow | null {
+  const pulseId = noteIdOf(text(record, 'sourceRef'));
+  const revision = words(record, 'revision');
+  if (pulseId === null || revision === null || id !== noteReadId(pulseId)) return null;
+  return { id, sourceRef: noteRef(pulseId), revision };
+}
+
 // ============================================================================
 // Journal readers
 // ============================================================================
@@ -574,4 +862,13 @@ export function readAreaReportRows(): AreaReportRow[] {
 
 export function readExchangeRows(): ExchangeRow[] {
   return rowsOf(ENTITY.exchange, toExchangeRow);
+}
+
+/** Everything ever said about a goal on a day, the withdrawn among them and marked as such. */
+export function readObservationRows(): ObservationRow[] {
+  return rowsOf(ENTITY.observation, toObservationRow);
+}
+
+export function readNoteReadRows(): NoteReadRow[] {
+  return rowsOf(ENTITY.observation, toNoteReadRow);
 }

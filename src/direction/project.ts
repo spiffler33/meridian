@@ -7,6 +7,7 @@
  */
 
 import { openContextLastDay } from './contexts';
+import { levelsOf } from './levels';
 import { lightsOf } from './lights';
 import { readMoment } from './moment';
 import type { Moment } from './moment';
@@ -27,6 +28,7 @@ export function project(input: ProjectionInput): NowProjection {
     allDay,
     calendar: input.calendar.status,
     lights: lightsOf(moment),
+    levels: levelsOf(moment),
     influences: moment.contexts.map(active => active.context.id),
     undo,
     reevaluateAtMs: nextChange(moment, input),

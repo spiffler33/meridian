@@ -95,6 +95,14 @@ export const ENTITY = {
   areaLink: 'areaLink',
   areaReport: 'areaReport',
   exchange: 'exchange',
+  /*
+   * Habits inside the lights — one more, on the same terms: what was said about
+   * one goal on one local day, whatever said it. Shape and reader in
+   * `directionRows.ts` with the other six. Its id IS its identity (a tap is
+   * `m:<goalId>:<day>`, a fact from a note `p:<pulseId>:<goalId>:<day>`), which
+   * is what makes a retry, a replay and two devices one counted day.
+   */
+  observation: 'observation',
 } as const;
 
 // ============================================================================

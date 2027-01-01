@@ -141,7 +141,7 @@ describe('reading a file', () => {
     ['goals[0].id', { goals: [{ ...GOAL, id: undefined }] }],
     ['goals[0].area', { goals: [{ ...GOAL, area: 'garden' }] }],
     ['goals[0].cadence.count', { goals: [{ ...GOAL, cadence: { count: 0, per: 'week' } }] }],
-    ['goals[0].cadence.per', { goals: [{ ...GOAL, cadence: { count: 1, per: 'month' } }] }],
+    ['goals[0].cadence.per', { goals: [{ ...GOAL, cadence: { count: 1, per: 'year' } }] }],
     ['goals[0].cadence', { goals: [{ ...GOAL, kind: 'limit' }] }],
     ['goals[0].limit', { goals: [{ ...GOAL, limit: { max: 2, per: 'week' } }] }],
     ['goals[0].intentionYear', { goals: [{ ...GOAL, intentionYear: 27 }] }],

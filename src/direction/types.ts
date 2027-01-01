@@ -24,7 +24,7 @@
  * active zone. Times of day are minutes from local midnight (0–1440).
  */
 
-import type { HabitFields, HabitSummary, LightLevel, Observation, Per, Unit } from './habitTypes';
+import type { HabitFields, HabitSummary, Importance, LightLevel, Observation, Per, Unit } from './habitTypes';
 
 // ============================================================================
 // Areas
@@ -100,7 +100,7 @@ export type AreaMappings = {
   activities: Record<string, Area[]>;
   /** Calendar name (the mirror's `calendar` field) → areas. */
   calendars: Record<string, Area[]>;
-  /** Habit id → areas. Wins over the habit's category. */
+  /** Old checklist habit id → areas. One with no entry here supports none, whatever it was filed under. */
   habits: Record<string, Area[]>;
 };
 
@@ -130,6 +130,17 @@ export type Preferences = {
    * last explicit affirmation. A tuning choice, documented and editable.
    */
   openContextFadeDays: number;
+  /**
+   * The ISO weekday the owner's week starts on, 1 = Monday … 7 = Sunday.
+   * Weekly targets, weekly ceilings and weekly runs are counted in these weeks.
+   * Absent = Monday.
+   */
+  weekStart?: number;
+  /**
+   * How much each importance counts for inside one area, where the owner's
+   * profile says something other than the app does (`IMPORTANCE_WEIGHT`).
+   */
+  weights?: Partial<Record<Importance, number>>;
 };
 
 export const DEFAULT_OPEN_CONTEXT_FADE_DAYS = 7;
@@ -485,4 +496,15 @@ export type LightDetail = {
    * Optional while the build that introduces it is in flight.
    */
   habits?: HabitSummary[];
+  /**
+   * The area's goals in force that are not habits: the owner's own sentences,
+   * as they wrote them, in the order they were written. Words, and never a row.
+   */
+  sentences?: { goalId: string; text: string }[];
+  /**
+   * Sparse, honest sentences about this month, one habit at a time, said as
+   * soon as there is anything to say and however little that is. They are what
+   * there is to read where `comparison` has too little to compare.
+   */
+  facts?: string[];
 };

@@ -27,6 +27,7 @@
  * save the private tier waits for.
  */
 
+import type { Per } from '../direction/habitTypes';
 import { DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, AREAS, isArea } from '../direction/types';
 import type { Area, AreaMappings, Context, DayWindow, Goal, Scope } from '../direction/types';
 import { canonicalAreas, complete, isFields, Reading, within } from '../exchange/reading';
@@ -147,13 +148,13 @@ function readRate<K extends 'count' | 'max'>(
   path: string,
   key: K,
   min: number
-): (Record<K, number> & { per: 'day' | 'week' }) | undefined {
+): (Record<K, number> & { per: Per }) | undefined {
   const fields = reading.object(value, path, [key, 'per']);
   if (fields === undefined) return undefined;
   const amount = reading.whole(fields[key], within(path, key), min, MAX_RATE);
   const per = reading.choice(fields.per, within(path, 'per'), PER);
   if (amount === undefined || per === undefined) return undefined;
-  return { [key]: amount, per } as Record<K, number> & { per: 'day' | 'week' };
+  return { [key]: amount, per } as Record<K, number> & { per: Per };
 }
 
 function readCounts(reading: Reading, value: unknown, path: string): SettingsGoal['counts'] | undefined {

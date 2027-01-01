@@ -5,7 +5,9 @@
  *
  *  1. `attention` — the owner said so and has not said otherwise since, or
  *     something in the area is due. Never from silence, never from a low count.
- *  2. `enough`    — the owner said so, or what they called enough was met.
+ *  2. `enough`    — the owner said so, or what they called enough was met. Of
+ *     several habits that is all of them that matter: one vitamin is not a week
+ *     of training, and "nice to have" is exactly that.
  *  3. `some`      — something is known to have happened this week.
  *  4. `unknown`   — nothing is recorded, which says nothing about the days.
  *
@@ -15,11 +17,12 @@
 
 import { isDue } from './commitments';
 import { isEased } from './contexts';
-import { cadenceMetBy, compareGoals, inForce } from './goals';
+import { compareGoals, inForce, metBy } from './goals';
+import { isOlder } from './habits';
 import { observedIn } from './moment';
-import type { DatedReport, Moment } from './moment';
+import type { DatedFact, DatedReport, Moment } from './moment';
 import { AREAS } from './types';
-import type { Area, Commitment, Light, MorningPart, Stance } from './types';
+import type { Area, Commitment, Goal, Light, MorningPart, Stance } from './types';
 
 const NEEDS: readonly Stance[] = ['attention', 'strain'];
 const SETTLED: readonly Stance[] = ['enough', 'rest'];
@@ -97,12 +100,46 @@ function enoughIn(moment: Moment, area: Area): string[] {
     const morning = morningCoverage(moment);
     if (morning.covered) return morning.refs;
   }
-  for (const goal of [...moment.profile.goals].sort(compareGoals)) {
-    if (goal.area !== area || !inForce(goal, moment.today)) continue;
-    const met = cadenceMetBy(moment, goal);
-    if (met !== null) return met.map(fact => fact.ref);
+  const goals = moment.profile.goals
+    .filter(goal => goal.area === area && inForce(goal, moment.today))
+    .sort(compareGoals)
+    .map(goal => ({ goal, met: metBy(moment, goal) }));
+  // A goal from before goals could be habits says it for its area alone, as it always did.
+  const older = goals.find(({ goal, met }) => met !== null && isOlder(goal));
+  const behind = older?.met ?? allThatMatters(moment, goals);
+  const refs = new Set(behind.map(fact => fact.ref));
+  return moment.facts.filter(fact => refs.has(fact.ref)).map(fact => fact.ref);
+}
+
+/**
+ * What met every habit in an area that matters to it, or nothing while one of
+ * them is not met. What is not waited for: whatever asks nothing that could be
+ * met (a ceiling, a sentence, something counted only when it happens), what
+ * today is not a day for, an outcome, which has no day of its own to be reached
+ * by, and "nice to have" wherever there is anything that is more.
+ */
+function allThatMatters(moment: Moment, goals: readonly { goal: Goal; met: DatedFact[] | null }[]): DatedFact[] {
+  const asked = goals.filter(({ goal, met }) => met !== null || asksToday(moment, goal));
+  const matter = asked.filter(({ goal }) => goal.importance !== 'nice');
+  const needed = matter.length > 0 ? matter : asked;
+  return needed.every(({ met }) => met !== null) ? needed.flatMap(({ met }) => met ?? []) : [];
+}
+
+/** Whether there is something a goal has to come to by now, and nobody has suspended it. */
+function asksToday(moment: Moment, goal: Goal): boolean {
+  const habit = moment.habits.of(goal.id);
+  if (habit === undefined || (goal.startDay !== undefined && goal.startDay > moment.today)) return false;
+  const { eased, asked } = habit.on(moment.today);
+  if (eased) return false;
+  switch (habit.ask.kind) {
+    case 'target':
+      return habit.ask.per !== 'day' || asked;
+    case 'outcome':
+      return goal.days !== undefined && asked;
+    case 'ceiling':
+    case 'qualitative':
+      return false;
   }
-  return [];
 }
 
 // ============================================================================

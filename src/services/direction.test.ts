@@ -285,6 +285,29 @@ describe('goals', () => {
     expect((await getProfile()).goals).toEqual([{ ...goal, text: 'move every day' }]);
   });
 
+  it('keeps what a habit says of itself when a save does not mention it, and clears it when told to', async () => {
+    const goal = await saveGoal(
+      { area: 'build', kind: 'wish', text: 'deep work', name: 'Deep', importance: 'essential', cadence: { count: 10, per: 'week', unit: 'hours' }, sources: { manual: true, pulse: 'direct' } },
+      'journal'
+    );
+    // What a form from before there were units would send.
+    const edited = await saveGoal({ id: goal.id, cadence: { count: 12, per: 'week' } }, 'journal');
+    expect(edited).toMatchObject({ name: 'Deep', importance: 'essential', cadence: { count: 12, per: 'week', unit: 'hours' } });
+    const cleared = await saveGoal({ id: goal.id, importance: null, cadence: { count: 3, per: 'week', unit: null } }, 'journal');
+    expect(cleared.cadence).toEqual({ count: 3, per: 'week' });
+    expect((await getProfile()).goals.find(({ id }) => id === goal.id)).not.toHaveProperty('importance');
+    for (const bad of [{ days: [] }, { measure: { unit: 'hours' } }, { startDay: 'soon' }, { importance: 'vital' as never }]) {
+      expect((await refusal(saveGoal({ id: goal.id, ...bad }, 'journal'))).kind).toBe('invalid');
+    }
+  });
+
+  it('keeps the start of the week, and gives Monday back', async () => {
+    await savePreferences({ weekStart: 7 }, 'journal');
+    expect((await getProfile()).preferences.weekStart).toBe(7);
+    await savePreferences({ weekStart: null }, 'journal');
+    expect((await getProfile()).preferences.weekStart).toBeUndefined();
+  });
+
   it('never lets a ceiling carry a target, or a target a ceiling', async () => {
     const goal = await saveGoal({ area: 'self', kind: 'wish', text: 'late screens', cadence: { count: 2, per: 'week' } }, 'journal');
     const limit = await saveGoal({ id: goal.id, kind: 'limit', limit: { max: 2, per: 'week' } }, 'journal');

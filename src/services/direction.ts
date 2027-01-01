@@ -28,6 +28,7 @@
  * that changes nothing writes nothing at all — no event, no backup, no noise.
  */
 
+import type { HabitFields, HabitSources, Importance, Per, Unit } from '../direction/habitTypes';
 import { DEFAULT_AREA_LABELS, DEFAULT_OPEN_CONTEXT_FADE_DAYS, AREAS, isArea } from '../direction/types';
 import type {
   Area,
@@ -53,11 +54,15 @@ import {
   DIRECTION_PREFS_ID,
   EFFECTS,
   GOAL_KINDS,
+  IMPORTANCES,
+  isCap,
   isFields,
   isLocalDay,
   isTimeZone,
+  MAX_ALIASES,
   MAX_MORNING_PARTS,
   MAX_NAME,
+  MAX_UNIT,
   MAX_WORDS,
   MAX_YEAR,
   MIN_YEAR,
@@ -78,6 +83,11 @@ import {
   toFadeDays,
   toGoalRow,
   toLimit,
+  toMeasure,
+  toSources,
+  toWeekday,
+  toWeekdays,
+  toWeights,
 } from '../lib/directionRows';
 import type {
   AreaLinkRow,
@@ -147,24 +157,48 @@ export type PreferencesPatch = {
   workMorning?: WorkMorning | null;
   /** Null returns to the documented default. */
   openContextFadeDays?: number | null;
+  /** ISO weekday the owner's week starts on, 1 = Monday … 7 = Sunday. Null returns to Monday. */
+  weekStart?: number | null;
+  /** What each importance counts for inside an area: the whole table, or null for the app's own values. */
+  weights?: Partial<Record<Importance, number>> | null;
 };
 
 /** Where a record came from. `atMs` defaults to now. */
 export type ProvenanceInput = { source?: Provenance['source']; ref?: string | null; atMs?: number };
 
-/** `area`, `kind` and `text` are required to create a goal, and optional when `id` names one that exists. */
+/**
+ * `area`, `kind` and `text` are required to create a goal, and optional when `id` names one that exists.
+ *
+ * A cadence and a limit are given whole, with one exception: a `unit` or a
+ * `cap` left out is not being changed, like any other field here, and `null`
+ * takes it off. A form or a file from before there were units says "3 a week"
+ * about a goal that counts hours, and that must not turn hours into times.
+ */
 export type GoalInput = {
   id?: string;
   area?: Area;
   kind?: Goal['kind'];
   text?: string;
-  cadence?: Goal['cadence'] | null;
-  limit?: Goal['limit'] | null;
+  cadence?: { count: number; per: Per; unit?: Unit | null } | null;
+  limit?: { max: number; per: Per; unit?: Unit | null; cap?: number | null } | null;
   window?: DayWindow | null;
   counts?: Goal['counts'] | null;
   intentionYear?: number | null;
   active?: boolean;
   provenance?: ProvenanceInput;
+  /** A short name for a row. Blank is none. */
+  name?: string | null;
+  /** The whole list as it should now read. */
+  aliases?: string[] | null;
+  importance?: Importance | null;
+  /** ISO weekdays it is asked on. All seven, or null, is every day. */
+  days?: number[] | null;
+  measure?: Goal['measure'] | null;
+  /** True: doing it is the whole of it. False, or null, takes that back. */
+  outcome?: boolean | null;
+  sources?: HabitSources | null;
+  /** The first local day it is asked. */
+  startDay?: string | null;
 };
 
 /** `label`, `startDay` and `effect` are required to create a context. Local days in; instants are computed. */
@@ -269,6 +303,26 @@ function isEmptyTier(tier: ProfileTier): boolean {
 async function writeDeviceTier(tier: ProfileTier): Promise<void> {
   if (isEmptyTier(tier)) await deleteMeta(DEVICE_PROFILE);
   else await setMeta(DEVICE_PROFILE, { version: DEVICE_PROFILE_VERSION, ...tier });
+  for (const listener of Array.from(deviceTierListeners)) {
+    try {
+      listener();
+    } catch {
+      // The write has happened. A listener's failure is the listener's.
+    }
+  }
+}
+
+const deviceTierListeners = new Set<() => void>();
+
+/**
+ * Be told whenever the device-only tier has been written. The session announces
+ * what the journal holds (`subscribeSession`), and this tier is in no journal.
+ */
+export function subscribeDeviceTier(listener: () => void): () => void {
+  deviceTierListeners.add(listener);
+  return () => {
+    deviceTierListeners.delete(listener);
+  };
 }
 
 /** The journal's tier, read off the session. Only meaningful straight after `hydrate`. */
@@ -444,7 +498,17 @@ export function toGoal(row: GoalRow, scope: Scope): Goal {
   if (row.window !== null) goal.window = row.window;
   if (row.counts !== null) goal.counts = row.counts;
   if (row.intentionYear !== null) goal.intentionYear = row.intentionYear;
-  return goal;
+  return Object.assign(goal, habitFieldsOf(row));
+}
+
+/** Everything `HabitFields` can hold, so that one place says which fields those are. */
+const HABIT_FIELDS: readonly (keyof HabitFields)[] = [
+  'name', 'aliases', 'importance', 'days', 'measure', 'outcome', 'sources', 'startDay',
+];
+
+/** The habit fields a row or a goal carries. None that it does not. */
+function habitFieldsOf(from: HabitFields): HabitFields {
+  return Object.fromEntries(HABIT_FIELDS.flatMap((key) => (from[key] === undefined ? [] : [[key, from[key]]])));
 }
 
 export function toContext(row: ContextRow, scope: Scope): Context {
@@ -477,7 +541,7 @@ function provenanceOf(source: Provenance['source'], ref: string | null, at: stri
 }
 
 function toPreferences(row: DirectionPrefsRow): Preferences {
-  return {
+  const preferences: Preferences = {
     timeZone: row.timeZone ?? deviceTimeZone(),
     labels: { ...DEFAULT_AREA_LABELS, ...row.labels },
     mappings: {
@@ -489,6 +553,9 @@ function toPreferences(row: DirectionPrefsRow): Preferences {
     workMorning: row.workMorning,
     openContextFadeDays: row.openContextFadeDays ?? DEFAULT_OPEN_CONTEXT_FADE_DAYS,
   };
+  if (typeof row.weekStart === 'number') preferences.weekStart = row.weekStart;
+  if (row.weights !== undefined && row.weights !== null) preferences.weights = row.weights;
+  return preferences;
 }
 
 /** The four mapping tables: where each lives on a row, and what the domain calls it. */
@@ -593,6 +660,14 @@ function checkedWorkMorning(lens: WorkMorning): NonNullable<DirectionPrefsRow['w
   return { enabled: lens.enabled, window, parts };
 }
 
+function checkedWeights(weights: PreferencesPatch['weights']): DirectionPrefsRow['weights'] {
+  if (weights === null || weights === undefined || Object.keys(weights).length === 0) return null;
+  const read = toWeights(weights);
+  // Entry by entry, so one that did not read must not pass for one that was not given.
+  if (read === null || !sameValue(read, weights)) throw invalid('the weights are not valid');
+  return read;
+}
+
 /** `record` without one key. */
 export function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([known]) => known !== key));
@@ -628,13 +703,17 @@ function planPreferences(patch: PreferencesPatch, tiers: Tiers, scope: Scope): P
   const seen = overlaidPrefs(tiers);
   const plan: PrefsPlan = { journal: {}, device: {} };
 
-  const scalar = <K extends 'timeZone' | 'workMorning' | 'openContextFadeDays'>(key: K, value: DirectionPrefsRow[K]) => {
-    if (sameValue(value, seen[key])) return;
+  type Scalar = 'timeZone' | 'workMorning' | 'openContextFadeDays' | 'weekStart' | 'weights';
+  const scalar = <K extends Scalar>(key: K, value: DirectionPrefsRow[K]) => {
+    // A field nobody ever recorded and one that was cleared both mean the
+    // default, and saving the default over either is saving nothing.
+    const recorded = (row: DirectionPrefsRow) => row[key] ?? null;
+    if (sameValue(value, recorded(seen))) return;
     if (scope === 'device') {
-      plan.device[key] = sameValue(value, base[key]) ? undefined : value;
+      plan.device[key] = sameValue(value, recorded(base)) ? undefined : value;
       return;
     }
-    if (!sameValue(value, base[key])) Object.assign(plan.journal, { [key]: value });
+    if (!sameValue(value, recorded(base))) Object.assign(plan.journal, { [key]: value });
     if (local[key] !== undefined) plan.device[key] = undefined;
   };
 
@@ -648,6 +727,8 @@ function planPreferences(patch: PreferencesPatch, tiers: Tiers, scope: Scope): P
   if (patch.openContextFadeDays !== undefined) {
     scalar('openContextFadeDays', checked(patch.openContextFadeDays, toFadeDays, 'the fade length'));
   }
+  if (patch.weekStart !== undefined) scalar('weekStart', checked(patch.weekStart, toWeekday, 'the start of the week'));
+  if (patch.weights !== undefined) scalar('weights', checkedWeights(patch.weights));
 
   if (patch.labels !== undefined) {
     let journalLabels: Record<string, string> = base.labels;
@@ -816,6 +897,83 @@ function provenanceFields(
   };
 }
 
+/**
+ * A cadence or a limit as it should now read.
+ *
+ * Its number and period are the caller's. A unit or a cap the caller says
+ * nothing about is the goal's own still (see `GoalInput`). Anything said that
+ * does not read is refused: the reader is lenient about what is already stored,
+ * and a save is the one moment somebody is there to be told.
+ */
+function nextRate<T extends { unit?: Unit; cap?: number }>(
+  given: { unit?: Unit | null; cap?: number | null } | null | undefined,
+  existing: T | null,
+  read: (value: unknown) => T | null,
+  what: string
+): T | null {
+  if (given === undefined) return existing;
+  if (given === null) return null;
+  const unit = given.unit === undefined ? existing?.unit : (given.unit ?? undefined);
+  const cap = given.cap === undefined ? existing?.cap : (given.cap ?? undefined);
+  if (unit !== undefined && (typeof unit !== 'string' || unit.trim().length === 0 || unit.trim().length > MAX_UNIT)) {
+    throw invalid(`the unit of ${what} is not valid`);
+  }
+  if (cap !== undefined && !isCap(cap)) throw invalid(`the cap on ${what} is not a brightness it could hold`);
+  return checked({ ...given, unit: unit?.trim(), cap }, read, what);
+}
+
+/** What makes a goal a habit, as a save would leave it. Left out is unchanged; null and blank are none. */
+function nextHabitFields(input: GoalInput, existing: HabitFields): HabitFields {
+  const fields: HabitFields = {};
+  const keep = <K extends keyof HabitFields>(key: K, value: HabitFields[K] | null) => {
+    if (value !== null && value !== undefined) fields[key] = value;
+  };
+  const settle = <K extends keyof HabitFields>(key: K, read: (given: NonNullable<GoalInput[K]>) => HabitFields[K] | null) => {
+    const given = input[key];
+    if (given === undefined) keep(key, existing[key]);
+    else if (given !== null) keep(key, read(given as NonNullable<GoalInput[K]>));
+  };
+
+  settle('name', (given) => checkedWords(given, MAX_NAME, 'a short name') || null);
+  settle('aliases', (given) => {
+    if (!Array.isArray(given)) throw invalid('the other names are not a list');
+    const names = [...new Set(given.map((alias) => checkedWords(alias, MAX_NAME, 'another name')))].filter(
+      (alias) => alias.length > 0
+    );
+    if (names.length > MAX_ALIASES) throw invalid(`a goal has at most ${MAX_ALIASES} other names`);
+    return names.length === 0 ? null : names;
+  });
+  settle('importance', (given) => {
+    if (oneOf(given, IMPORTANCES) === undefined) throw invalid('the importance is not one the app knows');
+    return given;
+  });
+  settle('days', (given) => {
+    if (!Array.isArray(given) || given.length === 0 || !given.every((day) => toWeekday(day) !== null)) {
+      throw invalid('the days it is asked on name no day of the week');
+    }
+    return toWeekdays(given);
+  });
+  settle('measure', (given) => {
+    const unit = typeof given.unit === 'string' ? given.unit.trim() : given.unit;
+    const read = toMeasure({ ...given, unit });
+    // Bound by bound, so one that did not read must not pass for one that was not given.
+    if (read === null || read.atLeast !== given.atLeast || read.atMost !== given.atMost) {
+      throw invalid('what a day has to measure is not valid');
+    }
+    return read;
+  });
+  settle('outcome', (given) => {
+    if (typeof given !== 'boolean') throw invalid('whether it is an outcome is a yes or a no');
+    return given || null;
+  });
+  settle('sources', (given) => checked(given, toSources, 'how it is fed'));
+  settle('startDay', (given) => {
+    if (!isLocalDay(given)) throw invalid('the day it starts is not a calendar date');
+    return given;
+  });
+  return fields;
+}
+
 /** The whole goal a save would leave behind, or a refusal. */
 export function nextGoalRow(id: string, input: GoalInput, existing: GoalRow | null, nowIso: string): GoalRow {
   const area = given(input.area, existing?.area);
@@ -838,14 +996,25 @@ export function nextGoalRow(id: string, input: GoalInput, existing: GoalRow | nu
     kind,
     text: words,
     // Turning a wish into a limit drops the target it had, and the reverse.
-    cadence: kind === 'limit' ? null : checked(given(input.cadence, existing?.cadence ?? null), toCadence, 'the cadence'),
-    limit: kind === 'limit' ? checked(given(input.limit, existing?.limit ?? null), toLimit, 'the limit') : null,
+    cadence: kind === 'limit' ? null : nextRate(input.cadence, existing?.cadence ?? null, toCadence, 'the cadence'),
+    limit: kind === 'limit' ? nextRate(input.limit, existing?.limit ?? null, toLimit, 'the limit') : null,
     window: checkedWindow(given(input.window, existing?.window ?? null), 'the goal window'),
     counts: toCounts(given(input.counts, existing?.counts ?? null)),
     intentionYear,
     active: given(input.active, existing?.active ?? true),
     ...provenanceFields(input.provenance, existing, nowIso),
+    ...nextHabitFields(input, existing ?? {}),
   };
+}
+
+/**
+ * What changing one goal into the next writes: the fields that differ, and an
+ * explicit `null` for one it no longer has. A field that was never there is
+ * left unmentioned, so saving an older goal adds nothing to it but the change.
+ */
+export function goalChanges(next: GoalRow, existing: GoalRow): Fields {
+  const cleared = HABIT_FIELDS.filter((key) => existing[key] !== undefined && next[key] === undefined);
+  return { ...changedFields(fieldsOf(next), existing), ...Object.fromEntries(cleared.map((key) => [key, null])) };
 }
 
 /**
@@ -862,8 +1031,7 @@ export async function saveGoal(input: GoalInput, scope: Scope): Promise<Goal> {
     const record = ownValue(tiers[scope].goals, id);
     const existing = record === undefined ? null : toGoalRow(id, record);
     const next = nextGoalRow(id, input, existing, new Date().toISOString());
-    const fields = fieldsOf(next);
-    await writeRecord(tiers, 'goals', id, existing === null ? fields : changedFields(fields, existing), scope);
+    await writeRecord(tiers, 'goals', id, existing === null ? fieldsOf(next) : goalChanges(next, existing), scope);
     return toGoal(next, scope);
   });
 }

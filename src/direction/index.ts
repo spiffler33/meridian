@@ -14,6 +14,10 @@ export { presentNow } from './present';
 export { activeContexts, contextRef, openContextLastDay } from './contexts';
 export type { ActiveContext } from './contexts';
 export { goalRef } from './goals';
+export { askedOn, habitKind, habitTitle, habitUnit, hearsNotes, isHabit, readHabits, sourcesOf } from './habits';
+export type { HabitBook } from './habits';
+export { habitMonth, habitSummaries } from './habitView';
+export { usableWeekStart } from './periods';
 export type { DatedCalendar } from './horizon';
 
 export {

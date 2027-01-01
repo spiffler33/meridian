@@ -45,6 +45,20 @@ export function plural(count: number, noun: string): string {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
 }
 
+const SMALL_NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'] as const;
+
+/** A count as a sentence says it: `three`, `ten`, `11`. */
+export function inWords(count: number): string {
+  return SMALL_NUMBERS[count] ?? String(count);
+}
+
+const QUANTITY_FORMAT = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
+
+/** A quantity with its separators and at most one decimal: `2,200`, `7.5`. */
+export function quantityLabel(value: number): string {
+  return QUANTITY_FORMAT.format(value);
+}
+
 // ============================================================================
 // Dates
 // ============================================================================
@@ -76,6 +90,12 @@ export function dateLabel(day: string): string {
   if (!Number.isFinite(at)) return day;
   const parts = DAY_FORMAT.formatToParts(new Date(at));
   return `${partsOf(parts, 'day')} ${partsOf(parts, 'month')}`;
+}
+
+/** `January`, from a month's key. */
+export function monthLabel(month: string): string {
+  const at = Date.parse(`${month}-01T00:00:00Z`);
+  return Number.isFinite(at) ? (partsOf(DAY_FORMAT.formatToParts(new Date(at)), 'month') ?? month) : month;
 }
 
 // ============================================================================

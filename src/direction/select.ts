@@ -31,7 +31,7 @@ import {
 } from './commitments';
 import { headingOf, isEased } from './contexts';
 import type { ActiveContext } from './contexts';
-import { cadenceMetBy, compareGoals, countedToward, goalRef, inForce, isCounted } from './goals';
+import { compareGoals, goalRef, inForce, isCounted, isSettledToday, metBy } from './goals';
 import { roomMs } from './horizon';
 import { morningCoverage, standingStance } from './lights';
 import type { DatedReport, Moment } from './moment';
@@ -305,7 +305,7 @@ function inProgress(moment: Moment): Direction | null {
  * Only what the owner put into words: a context's own heading first, then a
  * commitment or wish that is unmet or that something else they said points at,
  * then a context that leans somewhere without saying more. Which light is
- * lowest is never asked.
+ * lowest is never asked: how each is drawn (`levels.ts`) is not read here at all.
  */
 function steer(moment: Moment): Direction | null {
   if (!moment.horizon.reliable) return null;
@@ -353,7 +353,7 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
   // A goal with a number speaks while the number is unmet. One without cannot
   // be unmet, and would stand in the sky every open hour with no way to be
   // done, so it speaks only when something else they said points at it.
-  const hasGround = (goal: Goal) => (isCounted(goal) ? !isMetForNow(moment, goal) : pointers(goal).includes(true));
+  const hasGround = (goal: Goal) => (isCounted(goal) ? metBy(moment, goal) === null : pointers(goal).includes(true));
 
   return moment.profile.goals
     .filter(goal => maySuggest(moment, goal) && hasGround(goal))
@@ -367,13 +367,9 @@ function nextGoal(moment: Moment, leaning: readonly ActiveContext[]): Goal | und
 function maySuggest(moment: Moment, goal: Goal): boolean {
   if (goal.kind === 'limit' || !inForce(goal, moment.today)) return false;
   if (isEased(moment.contexts, goal.area) || !hasRoomFor(moment, goal.area)) return false;
+  // Once today is enough for today, however far the week has got.
+  if (isSettledToday(moment, goal)) return false;
   return rightTimeFor(moment, goal) && !hasTimeAhead(moment, goal.area);
-}
-
-/** Met, or for a weekly cadence begun today: once today is enough for today, however far the week has got. */
-function isMetForNow(moment: Moment, goal: Goal): boolean {
-  if (cadenceMetBy(moment, goal) !== null) return true;
-  return goal.cadence?.per === 'week' && countedToward(moment, goal, moment.today).length > 0;
 }
 
 /** The owner's standing request for attention to an area, if their latest word on it is one. */

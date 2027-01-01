@@ -526,15 +526,29 @@ describe('habits', () => {
       observedAt: Date.parse('2027-01-10T16:00:00.000Z'),
     });
     expect(facts.get('habit:h-learn:2027-01-11')).toMatchObject({
-      areas: ['self'],
+      // Filed under "learning", which is not a thing the owner said about a
+      // light. This used to read Self, and an old journal lit three lights.
+      areas: [],
       observedAt: Date.parse('2027-01-11T03:00:00.000Z'),
     });
-    expect(facts.get('habit:h-kin:2027-01-10')?.areas).toEqual(['family']);
+    expect(facts.get('habit:h-kin:2027-01-10')?.areas).toEqual([]);
     expect(facts.get('habit:h-other:2027-01-10')?.areas).toEqual([]);
     expect(facts.get('habit:h-odd:2027-01-10')?.areas).toEqual([]);
-    expect(facts.get('habit:strength:2027-01-09')?.areas).toEqual(['health']);
+    expect(facts.get('habit:strength:2027-01-09')?.areas).toEqual([]);
+    expect(facts.get('habit:strength:2027-01-09')?.label).toBeTruthy();
     expect(facts.get('habit:h-gone:2027-01-09')?.areas).toEqual([]);
     expect(evidence).toHaveLength(7);
+  });
+
+  it('lights nothing from an old journal nobody has mapped', async () => {
+    line(ENTITY.habit, 'h-kin', { label: 'Call', category: 'family' });
+    for (const habit of ['strength', 'h-kin', 'smoke-free']) {
+      for (const date of ['2027-01-09', '2027-01-11', '2027-01-12']) line(ENTITY.habitCompletion, `${habit}:${date}`, { habit_id: habit, date });
+    }
+    await pull();
+    const { lights, levels } = project(await build());
+    for (const light of Object.values(lights)) expect(light).toEqual({ state: 'unknown', refs: [] });
+    for (const level of Object.values(levels ?? {})) expect(level).toMatchObject({ brightness: 0.65, height: 0 });
   });
 });
 
