@@ -10,27 +10,27 @@
  * own share sheet, which is stood in for here. No message has ever crossed.
  */
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { NOT_TO_BE_ECHOED, oarCancelled, oarDeadline, withAnExtra } from '../fixtures/exchange'
 import { populated, walkthroughB } from '../fixtures/scenarios'
-import { directionReady } from '../support/direction'
+import { assistant, directionReady } from '../support/direction'
 import { sceneReady } from '../support/scene'
 import { launch, queuedEvents, seed } from '../support/seed'
 import { expect, test } from '../support/test'
 
 /** Paste a list and look at what it would do. */
-async function bringIn(page: Page, items: unknown): Promise<void> {
-  const { section, sheet } = await directionReady(page)
-  await section('Assistant').getByRole('button', { name: 'Bring something in' }).click()
+async function bringIn(page: Page, items: unknown): Promise<Locator> {
+  const sheet = page.getByRole('dialog')
+  await (await assistant(page)).getByRole('button', { name: 'Bring something in' }).click()
   await sheet.getByLabel('Paste what the assistant gave you').fill(typeof items === 'string' ? items : JSON.stringify(items))
   await sheet.getByRole('button', { name: 'Preview' }).click()
+  return sheet
 }
 
 test('a deadline is ticked, applied once, and sent again says so', async ({ page, wire }) => {
   await seed(page, wire, { ...walkthroughB(), tokens: undefined }, '/#view=direction')
-  await bringIn(page, [oarDeadline()])
-  const { sheet, section } = await directionReady(page)
+  const sheet = await bringIn(page, [oarDeadline()])
   const item = sheet.getByRole('checkbox', { name: /Return the borrowed oar/ })
   await expect(item).not.toBeChecked()
   expect(await queuedEvents(page), 'looking writes nothing').toEqual([])
@@ -41,7 +41,7 @@ test('a deadline is ticked, applied once, and sent again says so', async ({ page
   await item.check()
   await sheet.getByRole('button', { name: 'Apply' }).dblclick()
   await expect(sheet).toHaveCount(0)
-  await expect(section('Assistant').getByText('One item accepted.')).toBeVisible()
+  await expect((await assistant(page)).getByText('One item accepted.')).toBeVisible()
   const receipts = (await queuedEvents(page)).filter(event => event.entity === 'exchange')
   expect(receipts.map(event => event.entityId)).toEqual(['demo-assistant:return-the-borrowed-oar'])
   const written = (await queuedEvents(page)).length
@@ -80,8 +80,7 @@ test('taken back by its source, it goes; sent once more, it stays gone', async (
 
 test('one entry that cannot be read is named, not repeated, and the rest can still be taken', async ({ page, wire }) => {
   await seed(page, wire, { ...walkthroughB(), tokens: undefined }, '/#view=direction')
-  await bringIn(page, [withAnExtra(), oarDeadline()])
-  const { sheet } = await directionReady(page)
+  const sheet = await bringIn(page, [withAnExtra(), oarDeadline()])
   await expect(sheet.getByText('Entry 1 of the list')).toBeVisible()
   await expect(sheet.getByText(/could not be read/i)).toBeVisible()
   expect(await sheet.innerText()).not.toContain('example.invalid')
@@ -100,8 +99,7 @@ for (const [what, text] of [
 ] as const) {
   test(`${what} is refused and runs nothing`, async ({ page, wire }) => {
     await seed(page, wire, { ...walkthroughB(), tokens: undefined }, '/#view=direction')
-    await bringIn(page, text)
-    const { sheet } = await directionReady(page)
+    const sheet = await bringIn(page, text)
     await expect(sheet.getByRole('button', { name: 'Apply' })).toHaveCount(0)
     await expect(sheet.getByText(/could not be read|not |another version|version/i).first()).toBeVisible()
     await expect(page).toHaveTitle('Meridian')
@@ -136,7 +134,7 @@ test.describe('a summary', () => {
   test('says what there is without the owner\'s words, and can be cut down', async ({ page, wire }) => {
     const shared = await standIn(page, 'accept')
     await seed(page, wire, { ...populated(), tokens: undefined }, '/#view=direction')
-    const { section, sheet, open, addContext } = await directionReady(page)
+    const { sheet, open, addContext } = await directionReady(page)
     const health = await open('Health')
     await health.getByRole('button', { name: 'Rename Health' }).click()
     await health.getByRole('textbox', { name: 'Name', exact: true }).fill('Rowing club')
@@ -144,7 +142,7 @@ test.describe('a summary', () => {
     await addContext({ name: 'Grandmother is visiting', from: '2027-01-11', through: '2027-01-17', areas: ['Family'] })
     const before = (await queuedEvents(page)).length
 
-    await section('Assistant').getByRole('button', { name: 'Share a summary' }).click()
+    await (await assistant(page)).getByRole('button', { name: 'Share a summary' }).click()
     const lines = sheet.getByRole('group', { name: 'What would be shared, word for word' }).getByRole('checkbox')
     await expect(lines.first()).toBeVisible()
     expect(await lines.count()).toBeGreaterThan(1)
@@ -166,8 +164,8 @@ test.describe('a summary', () => {
   test('closing the share sheet shares nothing and copies nothing', async ({ page, wire }) => {
     const shared = await standIn(page, 'close')
     await seed(page, wire, { ...walkthroughB(), tokens: undefined }, '/#view=direction')
-    const { section, sheet } = await directionReady(page)
-    await section('Assistant').getByRole('button', { name: 'Share a summary' }).click()
+    const { sheet } = await directionReady(page)
+    await (await assistant(page)).getByRole('button', { name: 'Share a summary' }).click()
     await sheet.getByRole('button', { name: 'Share', exact: true }).click()
     await expect(sheet.getByText('Cancelled. Nothing was shared.')).toBeVisible()
     expect(await shared()).toEqual([])
@@ -176,8 +174,8 @@ test.describe('a summary', () => {
   test('with no share sheet it is copied, and says that', async ({ page, wire }) => {
     const shared = await standIn(page, 'none')
     await seed(page, wire, { ...walkthroughB(), tokens: undefined }, '/#view=direction')
-    const { section, sheet } = await directionReady(page)
-    await section('Assistant').getByRole('button', { name: 'Share a summary' }).click()
+    const { sheet } = await directionReady(page)
+    await (await assistant(page)).getByRole('button', { name: 'Share a summary' }).click()
     await sheet.getByRole('button', { name: 'Share', exact: true }).click()
     await expect(sheet.getByText('Copied. Paste it wherever you like.')).toBeVisible()
     const [text] = await shared()

@@ -91,6 +91,14 @@ for (const scale of [1, 1.3]) {
         expect.soft(await audit(page, swim), 'a month with a day open').toEqual(CLEAN)
         await info.attach(`${width}x${height}-${scale}`, { body: await page.screenshot(), contentType: 'image/png' })
 
+        await swim.getByRole('button', { name: 'Change this habit' }).click()
+        const editor = dialog(page, 'Change it')
+        await risen(editor)
+        await editor.getByRole('button', { name: /^Enough is/ }).click()
+        await editor.getByRole('button', { name: /^Recorded by/ }).click()
+        expect.soft(await audit(page, editor), 'the editor with two lines open').toEqual(CLEAN)
+        await page.goBack()
+        await expect(editor).toHaveCount(0)
         await page.goBack()
         await expect(swim).toHaveCount(0)
         await page.goBack()
@@ -147,7 +155,7 @@ test('a keyboard goes in, checks, opens the month, moves about in it, and comes 
   await page.keyboard.press('Tab')
   expect(await focused(page)).toBe('Walk after supper, done on Monday, 4 January')
   await page.keyboard.press('Tab')
-  expect(await focused(page)).toBe('Change this in Direction')
+  expect(await focused(page)).toBe('Change this habit')
   await page.keyboard.press('Tab')
   expect(await focused(page), 'and round again, inside the sheet').toBe('Close')
 
@@ -181,6 +189,57 @@ test('a ceiling is ticked clear with its own mark, and that it happened is never
     .poll(() => month.locator('.hab-day .hab-ring').evaluate(ring => getComputedStyle(ring).backgroundColor))
     .not.toBe(lit)
   expect(await writes(page)).toEqual(['miss late 2027-01-12', 'check late 2027-01-12'])
+})
+
+test('the five places hold together, each in its own hand', async ({ page }, info) => {
+  test.slow()
+  for (const [width, height] of [
+    [393, 852],
+    [375, 667],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await openHarness(page, 'scenario=habits&habits=morning')
+    for (const name of ['Health', 'Work', 'Family', 'Build', 'Self']) {
+      const sheet = await openLight(page, name)
+      expect.soft(await audit(page, sheet), `${name} at ${width}`).toEqual(CLEAN)
+      await info.attach(`${name}-${width}`, { body: await page.screenshot(), contentType: 'image/png' })
+      await page.goBack()
+      await expect(sheet).toHaveCount(0)
+    }
+  }
+})
+
+test('a light handed the focus shows it to a keyboard, on itself, and never to a finger', async ({ page }) => {
+  await openHarness(page, 'scenario=habits')
+  const drawn = () =>
+    light(page, 'Health').evaluate(node => ({
+      box: getComputedStyle(node).outlineStyle,
+      head: getComputedStyle(node.querySelector('.now-beam')!, '::before').outlineStyle,
+    }))
+  await openLight(page, 'Health')
+  await dialog(page, 'Health').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(light(page, 'Health')).toBeFocused()
+  expect(await drawn()).toEqual({ box: 'none', head: 'none' })
+
+  await openLight(page, 'Health')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(light(page, 'Health')).toBeFocused()
+  expect(await drawn()).toEqual({ box: 'none', head: 'solid' })
+})
+
+test('a habit is added from inside a light with two taps and a name', async ({ page }) => {
+  await openHarness(page, 'scenario=habits')
+  const self = await openLight(page, 'Self')
+  await self.getByRole('button', { name: 'Add a habit to Self' }).click()
+  const editor = dialog(page, 'A new habit')
+  await risen(editor)
+  await expect(editor.getByLabel('Name')).toBeFocused()
+  await page.keyboard.type('Mend the nets')
+  await editor.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(circle(self, 'Mend the nets')).toBeVisible()
 })
 
 test('while the write is waiting nothing reads as done; then everything does', async ({ page }) => {

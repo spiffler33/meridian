@@ -214,7 +214,7 @@ test.describe('3. Complete once', () => {
 
     // The same item, in the tool it lives in.
     await launch(page, '/#view=tower')
-    await expect(page.getByText('Project sign-off')).toHaveCount(1)
+    await expect(page.getByRole('dialog').getByRole('checkbox', { name: 'Project sign-off' })).toHaveCount(1)
   })
 
   test('two taps in the same instant are one completion', async ({ page, wire }) => {

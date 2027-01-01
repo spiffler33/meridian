@@ -2,10 +2,9 @@
  * Under the floor: faults in the app as it was live on 1 January 2027, found
  * while this build was being planned, which new screens would have inherited.
  *
- * Every test states what should happen. One marked `test.fail` passes while the
- * fault is there and goes red the day it is fixed, saying "Expected to fail,
- * but passed": that red is good news, and deleting the `test.fail` line turns
- * the test into what keeps it fixed. The letters are the rows of the table in
+ * Every test states what should happen, and is what keeps the fault from coming
+ * back. One still marked `test.fail` passes while the fault is there and goes
+ * red the day it is mended. The letters are the rows of the table in
  * docs/meridian-2027/review/COMPASS-QA.md.
  *
  * Nothing here knows what a screen is called or how it is laid out beyond its
@@ -69,7 +68,6 @@ test.describe('B1. The start of the week', () => {
   })
 
   test('once chosen, is still chosen after a restart, and is in the journal', async ({ page, wire }) => {
-    test.fail(true, 'B1: the choice lives in memory and nothing writes it down')
     await seed(page, wire, fresh(), '/#view=settings')
     await choose(page, 'sunday')
     await expect.poll(() => weekBeginsOn(page)).toEqual(['sunday'])
@@ -79,12 +77,12 @@ test.describe('B1. The start of the week', () => {
     expect(written.at(-1)?.fields).toMatchObject({ weekStart: 7 })
   })
 
-  /** Three swims on Sunday the 3rd, Monday the 4th and Tuesday the 5th: one week of three if weeks begin on Sunday, and none if on Monday. */
+  /** Three swims in each of two weeks that begin on Sunday, and in only one that begins on Monday. */
   const acrossTheSeam = (weekStart: number | null) => {
     const phone = new CompassDevice()
     phone
       .countable(sgt('2026-12-01', '09:00'), SWIM.id, { area: 'health', name: SWIM.name, text: 'Three swims a week', cadence: { count: 3, per: 'week', unit: 'times' } })
-      .taps(SWIM.id, ['2027-01-03', '2027-01-04', '2027-01-05'])
+      .taps(SWIM.id, ['2026-12-27', '2026-12-28', '2026-12-29', '2027-01-04', '2027-01-05', '2027-01-06'])
     // Chosen on another device, and arriving here with the rest of the journal.
     const laptop = new CompassDevice('fade000a')
     if (weekStart !== null) {
@@ -96,7 +94,7 @@ test.describe('B1. The start of the week', () => {
     { weekStart: null, first: 'Monday', kept: false },
     { weekStart: 7, first: 'Sunday', kept: true },
   ]) {
-    test.fixme(
+    test(
       `${weekStart === null ? 'left alone' : 'chosen on another device'}, is the grid’s first column and the week a target is counted in: ${first}`,
       { annotation: { type: 'waits for', description: 'engine (Preferences.weekStart) and lights (the grid)' } },
       async ({ page, wire }) => {
@@ -105,15 +103,14 @@ test.describe('B1. The start of the week', () => {
         const month = await health.month(SWIM.name)
         await expect(month.sheet.getByRole('columnheader').first()).toContainText(first)
         const facts = await month.sheet.innerText()
-        if (kept) expect(facts).toMatch(/\b1 week\b|one week/i)
-        else expect(facts).not.toMatch(/\b1 week\b|one week/i)
+        if (kept) expect(facts).toMatch(/\b2 weeks\b/i)
+        else expect(facts).not.toMatch(/\b2 weeks\b/i)
       }
     )
   }
 })
 
 test('B2. Year tells a day that has something on it from one that has nothing, however old it is', async ({ page, wire }) => {
-  test.fail(true, 'B2: only the last fourteen days are ever loaded, so every older day looks blank')
   await seed(page, wire, oldJournal(), `/#view=year&date=${A_LONG_TIME_AGO.day}&year=2026`)
   /** What a cell says about its day, with the date itself taken out. */
   const about = async (day: number, month: string) => {
@@ -131,13 +128,11 @@ test.describe('B3. A day seven weeks ago', () => {
   const OLD_DAY = `/#view=habits&date=${A_LONG_TIME_AGO.day}&year=2026`
 
   test('opens with what was written on it', async ({ page, wire }) => {
-    test.fail(true, 'B3: the day is drawn without being loaded, so it is shown blank')
     await seed(page, wire, oldJournal(), OLD_DAY)
     await expect.poll(() => saidOn(page), { timeout: 5_000 }).toContain(A_LONG_TIME_AGO.note)
   })
 
   test('cannot be written over by somebody who was never shown it', async ({ page, wire }) => {
-    test.fail(true, 'B3: a letter typed into the blank box replaces the note that was there')
     await seed(page, wire, oldJournal(), OLD_DAY)
     await expect(page.getByText(/24 November/).first()).toBeVisible()
     await page.waitForTimeout(800)
@@ -157,7 +152,6 @@ test.describe('B3. A day seven weeks ago', () => {
 })
 
 test('B4. A tick on a habit that was never stored still has its name', async ({ page, wire }) => {
-  test.fail(true, 'B4: the name is only in a list of defaults, and only shown where there is no other habit')
   // Ticked under the built-in id `sleep`, on a device that never changed its list. Nothing in the journal says what that is called.
   await seed(page, wire, oldJournal(), `/#view=habits&date=${A_LONG_TIME_AGO.day}&year=2026`)
   await expect.poll(() => saidOn(page), { timeout: 5_000 }).toContain('Slept 7+')
@@ -168,7 +162,6 @@ test.describe('B5 and B7. Nobody is given habits they did not ask for', () => {
   const TEN = ['Smoke-free', 'No salt', 'No bread', 'No sugar', 'Protein', 'Greens', 'Slept 7+', 'Shipped']
   for (const scenario of [fresh(), emptiedOnPurpose()]) {
     test(`${scenario.name}: none of the ten, on the old address or in Settings, before or after a restart`, async ({ page, wire }) => {
-      test.fail(true, 'B5: an empty list is filled with ten habits, every time it is read. B7: they can be neither edited nor removed')
       await seed(page, wire, scenario, '/#view=habits')
       for (const route of ['/#view=habits', '/#view=settings', '/#view=habits']) {
         await launch(page, route)
@@ -181,7 +174,6 @@ test.describe('B5 and B7. Nobody is given habits they did not ask for', () => {
 })
 
 test('B6. Ticks nobody gave to an area light nothing', async ({ page, wire }) => {
-  test.fail(true, 'B6: a habit’s old category is taken for the area it belongs to')
   await seed(page, wire, oldJournal())
   const { lights } = await sceneReady(page)
   await expect

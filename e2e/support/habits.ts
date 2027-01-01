@@ -93,6 +93,8 @@ const BY_LENGTH = [...STATUSES].sort(([, a], [, b]) => b.length - a.length)
 /** Which of the five an accessible name ends up saying. */
 export function statusIn(name: string): DayStatus | null {
   const said = name.toLowerCase()
+  // Something, and not enough to settle it: "6 of 10 pages recorded".
+  if (/\d of \d+ .* recorded$/.test(said)) return 'unknown'
   return BY_LENGTH.find(([, words]) => said.includes(words))?.[0] ?? null
 }
 
@@ -226,7 +228,7 @@ export async function drawn(page: Page, label: AreaLabel): Promise<Drawn> {
   // A light settles once nothing is over the lake.
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(light(label)).not.toHaveAttribute('data-answering', 'true', { timeout: 5_000 })
-  return light(label).evaluate(button => {
+  const read = () => light(label).evaluate(button => {
     const style = getComputedStyle(button)
     const pale = Number.parseFloat(style.getPropertyValue('--pale')) / 100
     const bloom = Number.parseFloat(style.getPropertyValue('--bloom'))
@@ -236,6 +238,14 @@ export async function drawn(page: Page, label: AreaLabel): Promise<Drawn> {
       tall: button.querySelector('.now-beam')?.getBoundingClientRect().height ?? Number.NaN,
     }
   })
+  // It rises and brightens over the better part of a second. Twice the same is at rest.
+  let last = await read()
+  for (;;) {
+    await page.waitForTimeout(200)
+    const now = await read()
+    if (now.tall === last.tall && now.glow === last.glow) return now
+    last = now
+  }
 }
 
 /** Whether a ring is going out on the water from this light at this moment. */

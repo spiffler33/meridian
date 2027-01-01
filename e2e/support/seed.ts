@@ -64,7 +64,7 @@ export async function appReady(page: Page): Promise<void> {
 }
 
 /**
- * Go to the page that is not the app.
+ * Open an address. `goQuiet` opens the page that is not the app.
  *
  * This build of WebKit sometimes answers the navigation with "WebKit
  * encountered an internal error" and nothing else, on a static file, before the
@@ -72,20 +72,22 @@ export async function appReady(page: Page): Promise<void> {
  * written to the test's annotations, so that it can be counted. Anything else,
  * and the same thing twice, fails.
  */
-async function goQuiet(page: Page): Promise<void> {
+async function openOnce(page: Page, route: string): Promise<void> {
   try {
-    await page.goto(QUIET_PAGE)
+    await page.goto(route)
   } catch (error) {
     if (!String(error).includes('WebKit encountered an internal error')) throw error
-    test.info().annotations.push({ type: 'webkit internal error', description: `on ${QUIET_PAGE}, tried once more` })
-    await page.goto(QUIET_PAGE)
+    test.info().annotations.push({ type: 'webkit internal error', description: `on ${route}, tried once more` })
+    await page.goto(route)
   }
 }
+
+const goQuiet = (page: Page): Promise<void> => openOnce(page, QUIET_PAGE)
 
 /** Open the app at a route as a fresh document load — never a hash change. */
 export async function launch(page: Page, route = '/'): Promise<void> {
   await goQuiet(page)
-  await page.goto(route)
+  await openOnce(page, route)
   await appReady(page)
 }
 
@@ -299,6 +301,8 @@ export async function seed(
   await clock(page, scenario.at)
   await page.goto('/')
   await appReady(page)
+  // The first frame does not wait for storage, and leaving too soon leaves none behind.
+  await page.waitForFunction(async () => (await indexedDB.databases()).some(({ name, version }) => name === 'meridian' && (version ?? 0) > 0))
 
   if (scenario.tokens?.journal || scenario.tokens?.mirror) {
     const github = wire.connectGitHub()

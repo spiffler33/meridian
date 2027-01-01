@@ -11,8 +11,10 @@
  * Does not prove: what iOS does to an app it has put away, or a real charge.
  */
 
-import { SWIM, TODAY, YESTERDAY, aQuietTuesday, backedUp, meanwhileOnTheLaptop } from '../fixtures/compass'
+import { NOW, SWIM, TODAY, YESTERDAY, aQuietTuesday, backedUp, meanwhileOnTheLaptop } from '../fixtures/compass'
+import { CompassDevice } from '../support/compass'
 import { openLight, rippling } from '../support/habits'
+import { sgt } from '../support/instants'
 import type { Answer } from '../support/interpreter'
 import { journalFiles } from '../support/journal'
 import { done, putRight, receiptOf, say, standing, standingOn, understood } from '../support/notes'
@@ -33,7 +35,7 @@ const waits = { annotation: { type: 'waits for', description: 'engine, lights an
 const standingInTheCloud = (wire: Wire) =>
   standing(wire.github.events().map((event, seq) => ({ seq, ...event }) as QueuedEvent))
 
-test.fixme('a check made with no network is there after a restart, goes up once, and is one day', waits, async ({ page, wire }) => {
+test('a check made with no network is there after a restart, goes up once, and is one day', waits, async ({ page, wire }) => {
   await seed(page, wire, backedUp())
   wire.setDown(true)
   const health = await openLight(page, 'Health')
@@ -60,8 +62,46 @@ test.fixme('a check made with no network is there after a restart, goes up once,
   expect((await month.days(['2027-01-05', '2027-01-07', TODAY])).confirmed).toHaveLength(3)
 })
 
+test('what has just been backed up is still here when the app is next opened, with no network', waits, async ({ page, wire }) => {
+  // S1: a push used to empty the outbox and keep no copy, so the device forgot what it had just sent.
+  const SAID = 'The ferry was early'
+  await seed(page, wire, backedUp())
+  const health = await openLight(page, 'Health')
+  await health.check(SWIM.name)
+  await health.close()
+  await say(page, SAID)
+  await done(page)
+  await page.clock.runFor(PAST_THE_DEBOUNCE)
+  await expect.poll(async () => (await queuedEvents(page)).length, { message: 'backed up' }).toBe(0)
+  wire.setDown(true)
+  await page.reload()
+  await appReady(page)
+  await expect((await openLight(page, 'Health')).row(SWIM.name).circle).toBeChecked({ timeout: 4_000 })
+  await launch(page, '/#view=pulse')
+  await expect(page.getByText(SAID)).toBeVisible({ timeout: 4_000 })
+})
+
+test('a new device that writes before it has ever read still fetches everything older', async ({ page, wire }) => {
+  // What it pushed is now kept here. That must not be taken for having read the journal, or the old months would never come.
+  const LONG_AGO = 'Varnish the little boat'
+  const old = new CompassDevice('fade0009').towerItem(sgt('2026-09-06', '09:00'), 'item-old', { text: LONG_AGO, status: 'someday' })
+  await seed(page, wire, { name: 'new-device', at: NOW, events: [], tokens: { journal: true } })
+  for (const { path, text } of journalFiles(old.events)) wire.github.files.set(path, text)
+  wire.setDown(true)
+  await launch(page)
+  await say(page, 'First words on a new phone')
+  await done(page)
+  wire.setDown(false)
+  await foreground(page)
+  await expect.poll(async () => (await queuedEvents(page)).length).toBe(0)
+  await foreground(page)
+  await expect.poll(async () => JSON.stringify(await readStore(page, 'journalCache'))).toContain(LONG_AGO)
+  await launch(page, '/#view=pulse')
+  await expect(page.getByText('First words on a new phone')).toBeVisible()
+})
+
 for (const store of ['outbox', 'meta']) {
-  test.fixme(`with a slow ${store}, a check says nothing new until it is on the device`, waits, async ({ context, page, wire, baseURL }) => {
+  test(`with a slow ${store}, a check says nothing new until it is on the device`, waits, async ({ context, page, wire, baseURL }) => {
     await seed(page, wire, aQuietTuesday())
     const health = await openLight(page, 'Health')
     const { line, circle } = health.row(SWIM.name)
@@ -85,7 +125,7 @@ for (const store of ['outbox', 'meta']) {
     expect(await landed.line.innerText()).not.toBe(before.line)
   })
 
-  test.fixme(`with a slow ${store}, an app killed in between comes back as it was, with nothing half written`, waits, async ({ context, page, wire, baseURL }) => {
+  test(`with a slow ${store}, an app killed in between comes back as it was, with nothing half written`, waits, async ({ context, page, wire, baseURL }) => {
     await seed(page, wire, aQuietTuesday())
     const health = await openLight(page, 'Health')
     await slowDown(context, baseURL!, store)
@@ -98,7 +138,7 @@ for (const store of ['outbox', 'meta']) {
     await launch(next)
     const again = await openLight(next, 'Health')
     await expect(again.row(SWIM.name).circle).not.toBeChecked()
-    await expect(again.row(SWIM.name).line).toContainText(/\b2 days in January\b/i)
+    await expect(again.row(SWIM.name).line).toContainText(/\b2 days in January\b/i, { useInnerText: true })
     expect(await queuedEvents(next)).toEqual([])
     // And it can simply be done again.
     await again.check(SWIM.name)
@@ -106,7 +146,7 @@ for (const store of ['outbox', 'meta']) {
   })
 }
 
-test.fixme('a check the device refuses goes back to what it was and says so', waits, async ({ page, wire }) => {
+test('a check the device refuses goes back to what it was and says so', waits, async ({ page, wire }) => {
   await seed(page, wire, aQuietTuesday())
   const health = await openLight(page, 'Health')
   const { line, circle } = health.row(SWIM.name)
@@ -130,7 +170,7 @@ test.fixme('a check the device refuses goes back to what it was and says so', wa
 })
 
 // On an address of its own, whose server can hand out another build.
-withService.fixme('a check made as a new build arrives, and the app put away at once, is there afterwards, once', waits, async ({ context, page, wire, origin }) => {
+withService('a check made as a new build arrives, and the app put away at once, is there afterwards, once', waits, async ({ context, page, wire, origin }) => {
   await seed(page, wire, aQuietTuesday())
   const update = await holdNextBuild(page, origin)
   const health = await openLight(page, 'Health')
@@ -143,12 +183,15 @@ withService.fixme('a check made as a new build arrives, and the app put away at 
   expect(await standingOn(page)).toEqual([{ id: `m:${SWIM.id}:${TODAY}`, goalId: SWIM.id, day: TODAY, state: 'done', source: 'manual' }])
 })
 
-test.fixme('the same day checked on two devices is one day, and undone on one it is undone', waits, async ({ page, wire }) => {
+test('the same day checked on two devices is one day, and undone on one it is undone', waits, async ({ page, wire }) => {
   await seed(page, wire, backedUp())
+  // The phone cannot hear of the laptop's check until it has made its own.
+  wire.setDown(true)
   for (const { path, text } of journalFiles(meanwhileOnTheLaptop())) wire.github.files.set(path, text)
   const health = await openLight(page, 'Health')
   const month = await health.month(SWIM.name)
   await month.check(YESTERDAY)
+  wire.setDown(false)
   await foreground(page)
   await expect.poll(async () => (await readStore(page, 'journalCache')).length).toBeGreaterThan(1)
   await expect.poll(async () => (await queuedEvents(page)).length).toBe(0)
@@ -161,7 +204,7 @@ test.fixme('the same day checked on two devices is one day, and undone on one it
   expect(standingInTheCloud(wire).filter(fact => fact.day === YESTERDAY), 'and the laptop’s older line does not bring it back').toEqual([])
 })
 
-test.fixme('a conflict on the way up loses neither device’s line', waits, async ({ page, wire }) => {
+test('a conflict on the way up loses neither device’s line', waits, async ({ page, wire }) => {
   await seed(page, wire, backedUp())
   const health = await openLight(page, 'Health')
   await health.check(SWIM.name)
@@ -179,7 +222,7 @@ test.fixme('a conflict on the way up loses neither device’s line', waits, asyn
 
 const SWAM = { said: 'Swam today', reading: { stated: [{ goalId: SWIM.id, days: [TODAY] }] } } as const
 
-withService.fixme('two notes answered in the wrong order each keep to their own facts', waits, async ({ page, wire, service }) => {
+withService('two notes answered in the wrong order each keep to their own facts', waits, async ({ page, wire, service }) => {
   const EARLIER = 'Swam yesterday'
   service.when(EARLIER, { stated: [{ goalId: SWIM.id, days: [YESTERDAY] }] }).when(SWAM.said, SWAM.reading)
   service.hold()
@@ -196,7 +239,7 @@ withService.fixme('two notes answered in the wrong order each keep to their own 
   expect(service.timesAsked()).toBe(2)
 })
 
-withService.fixme('an answer about words that have since been changed does nothing', waits, async ({ page, wire, service }) => {
+withService('an answer about words that have since been changed does nothing', waits, async ({ page, wire, service }) => {
   const CHANGED = 'Nearly swam today'
   service.when(SWAM.said, SWAM.reading).when(CHANGED, {})
   service.hold()
@@ -212,7 +255,7 @@ withService.fixme('an answer about words that have since been changed does nothi
   expect(await standingOn(page), 'the late answer was about other words').toEqual([])
 })
 
-withService.fixme('a note deleted takes its own facts with it and nothing else', waits, async ({ page, wire, service }) => {
+withService('a note deleted takes its own facts with it and nothing else', waits, async ({ page, wire, service }) => {
   service.when(SWAM.said, SWAM.reading)
   await seed(page, wire, { ...aQuietTuesday(), meta: service.switchedOn })
   const health = await openLight(page, 'Health')
@@ -243,7 +286,7 @@ const TROUBLES: { what: string; answer: Answer; told: RegExp }[] = [
 ]
 
 for (const { what, answer, told } of TROUBLES) {
-  withService.fixme(`when the service ${what} the note is kept, nothing is made up, and it is not asked again by itself`, waits, async ({ page, wire, service }) => {
+  withService(`when the service ${what} the note is kept, nothing is made up, and it is not asked again by itself`, waits, async ({ page, wire, service }) => {
     service.when(SWAM.said, answer)
     await seed(page, wire, { ...aQuietTuesday(), meta: service.switchedOn })
     const { region, status } = receiptOf(await say(page, SWAM.said))
@@ -266,7 +309,7 @@ for (const { what, answer, told } of TROUBLES) {
   })
 }
 
-withService.fixme('asked again only by the owner, once for each tap, and then it is as if it had worked at first', waits, async ({ page, wire, service }) => {
+withService('asked again only by the owner, once for each tap, and then it is as if it had worked at first', waits, async ({ page, wire, service }) => {
   service.when(SWAM.said, REFUSED.busy)
   await seed(page, wire, { ...aQuietTuesday(), meta: service.switchedOn })
   const sheet = await say(page, SWAM.said)
@@ -283,7 +326,7 @@ withService.fixme('asked again only by the owner, once for each tap, and then it
   expect(await standingOn(page)).toHaveLength(1)
 })
 
-test.fixme('with no service switched on nothing is asked of anybody, and checking by hand is the whole of it', waits, async ({ page, wire }) => {
+test('with no service switched on nothing is asked of anybody, and checking by hand is the whole of it', waits, async ({ page, wire }) => {
   await seed(page, wire, { ...aQuietTuesday(), tokens: undefined })
   await say(page, SWAM.said)
   await done(page)

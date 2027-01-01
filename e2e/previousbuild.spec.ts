@@ -16,14 +16,14 @@ import { transformWithEsbuild } from 'vite'
 import { oarDeadline } from './fixtures/exchange'
 import { populated } from './fixtures/scenarios'
 import { CompassDevice } from './support/compass'
-import { directionReady } from './support/direction'
+import { assistant, directionReady } from './support/direction'
 import { DAY, sgtDay } from './support/instants'
 import { REPO_ROOT } from './support/origin'
 import { queuedEvents, seed } from './support/seed'
 import { expect, test } from './support/test'
 
-/** The commit this work began from. */
-const PREVIOUS = '91771e8'
+/** The commit that is live. */
+const PREVIOUS = '3cd21c2'
 
 const KNOWN = [
   'profile', 'habit', 'dailyEntry', 'habitCompletion', 'task', 'yearTheme',
@@ -74,17 +74,17 @@ test('the previous build reads the same state out of a journal this one has writ
   const old = wire.github.events().length
 
   // One of each new kind, by the owner's hand.
-  const { open, addContext, section, sheet } = await directionReady(page)
+  const { open, addContext, sheet } = await directionReady(page)
   const health = await open('Health')
   await health.getByRole('button', { name: 'Rename Health' }).click()
   await health.getByRole('textbox', { name: 'Name', exact: true }).fill('Body')
   await health.getByRole('button', { name: 'Save' }).click()
   await health.getByRole('button', { name: 'Add to Body' }).click()
-  await health.getByLabel('In your own words').fill('Swim when the lido is open')
-  await health.getByRole('button', { name: 'Save' }).click()
+  await health.getByLabel('Name', { exact: true }).fill('Swim when the lido is open')
+  await health.getByRole('button', { name: 'Add', exact: true }).click()
   await health.getByRole('button', { name: 'Enough for now' }).click()
   await addContext({ name: 'Kite festival week', from: '2027-01-11', through: '2027-01-17', areas: ['Family'] })
-  await section('Assistant').getByRole('button', { name: 'Bring something in' }).click()
+  await (await assistant(page)).getByRole('button', { name: 'Bring something in' }).click()
   await sheet.getByLabel('Paste what the assistant gave you').fill(JSON.stringify([oarDeadline()]))
   await sheet.getByRole('button', { name: 'Preview' }).click()
   await sheet.getByRole('checkbox').first().check()

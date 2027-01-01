@@ -13,8 +13,9 @@
 
 import type { Page } from '@playwright/test'
 
-import { SWIM, TODAY, fictionalOwner } from '../fixtures/compass'
+import { FINISH, SWIM, TODAY, fictionalOwner } from '../fixtures/compass'
 import { workerInControl } from '../support/assets'
+import { directionReady } from '../support/direction'
 import { openLight } from '../support/habits'
 import { standingOn } from '../support/notes'
 import { REPO_ROOT } from '../support/origin'
@@ -44,7 +45,7 @@ async function takenOverBy(page: Page, build: string): Promise<void> {
     .toBe(scriptOf(build))
 }
 
-test.fixme(
+test(
   'this build, the one before it, and this one again: every record survives both ways',
   { annotation: { type: 'waits for', description: 'a build that differs from the one before it' } },
   async ({ page, wire, origin }) => {
@@ -82,3 +83,43 @@ test.fixme(
     expect((await queuedEvents(page)).map(event => event.fields?.text)).toContain('Typed in the old app')
   }
 )
+
+test('a goal edited in the build before keeps everything that build cannot see', async ({ page, wire, origin }) => {
+  test.setTimeout(180_000)
+  const before = previousBuild()
+  test.skip(before === null, 'this clone does not reach back to the previous build')
+  await seed(page, wire, fictionalOwner())
+  await origin.deploy(before!)
+  await takenOverBy(page, before!)
+
+  /** Change the number, and nothing else. */
+  const setCount = async (area: string, sentence: string, count: string) => {
+    // A build that has just taken over may reload itself once more, and that folds the area again.
+    await expect(async () => {
+      const opened = await (await directionReady(page)).open(area)
+      await opened.getByRole('button', { name: `Edit ${sentence}` }).click({ timeout: 3_000 })
+    }).toPass({ timeout: 30_000 })
+    const panel = await (await directionReady(page)).open(area)
+    const number = panel.getByRole('checkbox', { name: 'Put a number on it' })
+    if (!(await number.isChecked())) await number.check({ force: true })
+    await panel.getByLabel('At least, how many times').fill(count)
+    await panel.getByRole('button', { name: 'Save' }).click()
+    await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  }
+  await launch(page, '/#view=direction')
+  await setCount('Health', 'Swim at the lido, three times a week', '4')
+  // Once a month shows there as no number at all. Somebody gives it one.
+  await setCount('Build', 'One thing finished each month', '2')
+
+  await origin.deploy(`${REPO_ROOT}/dist`)
+  await takenOverBy(page, `${REPO_ROOT}/dist`)
+  await launch(page)
+  const health = await openLight(page, 'Health')
+  // Its short name, its month and its run stand, and the owner's later word on how many is taken.
+  await expect(health.row(SWIM.name).line).toContainText(/\bof 4 this week\b/, { useInnerText: true })
+  await expect(health.row(SWIM.name).circle).toBeVisible()
+  await health.close()
+  const build = await openLight(page, 'Build')
+  await expect(build.row(FINISH.name).line, 'still by the month').toContainText(/month/i, { useInnerText: true })
+  await expect(build.row(FINISH.name).line).not.toContainText(/this week|a week/i, { useInnerText: true })
+})

@@ -29,6 +29,9 @@ const waits = { annotation: { type: 'waits for', description: 'engine (levels) a
 /** How much light the painting of one beam gives off: the mean over its box, against the same box with no light in it. */
 async function lightFrom(page: Page, label: AreaLabel): Promise<number> {
   const { light } = await sceneReady(page)
+  // A sheet closed with a key leaves the keyboard on its light, which wears a
+  // dark ring for it. That ring is no part of how bright the light is.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   const box = (await light(label).boundingBox())!
   const picture = await photograph(page)
   const scale = picture.width / (page.viewportSize()?.width ?? picture.width)
@@ -56,7 +59,7 @@ async function everythingSaid(page: Page): Promise<string> {
   })
 }
 
-test.fixme('seven ninths, then eight, and a fourth session adds nothing', waits, async ({ page, wire }) => {
+test('seven ninths, then eight, and a fourth session adds nothing', waits, async ({ page, wire }) => {
   await seed(page, wire, weights())
   const before = await drawn(page, 'Build')
   expect(before.glow).toBeCloseTo(GLOW.before, 3)
@@ -80,7 +83,7 @@ test.fixme('seven ninths, then eight, and a fourth session adds nothing', waits,
   expect(fourth.tall).toBeCloseTo(third.tall, 1)
 })
 
-test.fixme('nothing done, nothing known and everything done are the two ends and the middle', waits, async ({ page, wire }) => {
+test('nothing done, nothing known and everything done are the two ends and the middle', waits, async ({ page, wire }) => {
   await seed(page, wire, weights())
   expect((await drawn(page, 'Health')).glow, 'a goal explicitly not met').toBeCloseTo(GLOW.zero, 3)
   expect((await drawn(page, 'Family')).glow, 'a goal nobody has mentioned').toBeCloseTo(GLOW.unknown, 3)
@@ -94,7 +97,7 @@ test.fixme('nothing done, nothing known and everything done are the two ends and
   expect((await drawn(page, 'Self')).glow).toBeCloseTo(GLOW.full, 3)
 })
 
-test.fixme('the picture follows the number, and even the dimmest light is a light', waits, async ({ page, wire }) => {
+test('the picture follows the number, and even the dimmest light is a light', waits, async ({ page, wire }) => {
   await seed(page, wire, weights())
   await sceneReady(page)
   const dim = await lightFrom(page, 'Build')
@@ -111,7 +114,7 @@ test.fixme('the picture follows the number, and even the dimmest light is a ligh
   }
 })
 
-test.fixme('no screen says a percentage, a fraction of everything, or a total', waits, async ({ page, wire }) => {
+test('no screen says a percentage, a fraction of everything, or a total', waits, async ({ page, wire }) => {
   await seed(page, wire, weights())
   const { pill } = await sceneReady(page)
   expect(await everythingSaid(page), 'the lake').not.toMatch(PERCENT)
@@ -125,13 +128,19 @@ test.fixme('no screen says a percentage, a fraction of everything, or a total', 
     expect(await everythingSaid(page), label).not.toMatch(PERCENT)
     await sheet.close()
   }
-  for (const route of ['/#view=direction', '/#view=year', '/#view=pulse', '/#view=settings']) {
+  for (const route of ['/#view=direction', '/#view=pulse', '/#view=settings']) {
     await launch(page, route)
     expect(await everythingSaid(page), route).not.toMatch(PERCENT)
   }
 })
 
-test.fixme('Monday and the first of a month are not cliffs', waits, async ({ page, wire }) => {
+test('nor does Year', { annotation: { type: 'waits for', description: 'shell, phase 2: Year without its grade' } }, async ({ page, wire }) => {
+  await seed(page, wire, weights(), '/#view=year')
+  await expect(page.getByRole('navigation', { name: 'Meridian' })).toBeVisible()
+  expect(await everythingSaid(page)).not.toMatch(PERCENT)
+})
+
+test('Monday and the first of a month are not cliffs', waits, async ({ page, wire }) => {
   const scenario = weights()
   // The same goals, seen late on Sunday the 10th and early on Monday the 11th.
   const sunday = scenario.events.filter(event => event.ts < sgt('2027-01-11'))
@@ -144,7 +153,7 @@ test.fixme('Monday and the first of a month are not cliffs', waits, async ({ pag
   expect(early.glow).toBeGreaterThan(0.6)
 })
 
-test.fixme('eleven hours shine no brighter than seven', waits, async ({ page, wire }) => {
+test('eleven hours shine no brighter than seven', waits, async ({ page, wire }) => {
   // Work and Build hold the same target, met on the same day. One took far longer.
   await seed(page, wire, longHours())
   const [seven, eleven] = [await drawn(page, 'Build'), await drawn(page, 'Work')]
@@ -152,7 +161,7 @@ test.fixme('eleven hours shine no brighter than seven', waits, async ({ page, wi
   expect(eleven).toEqual(seven)
 })
 
-test.fixme('a habit nobody put a number on is checked like any other, and weighed against nothing', waits, async ({ page, wire }) => {
+test('a habit nobody put a number on is checked like any other, and weighed against nothing', waits, async ({ page, wire }) => {
   await seed(page, wire, noNumber())
   const before = await drawn(page, 'Family')
   expect(before.glow).toBeCloseTo(GLOW.none, 3)

@@ -21,7 +21,7 @@ import { scene, sceneReady, settled } from '../support/scene'
 import { launch, queuedEvents, seed } from '../support/seed'
 import { expect, test } from '../support/test'
 
-const waits = { annotation: { type: 'waits for', description: 'the shell worker: the dock on every screen, and the old rail gone' } }
+const waits = { annotation: { type: 'waits for', description: 'shell, phase 2: the screens themselves, now that the dock is under all of them' } }
 
 const PLACES = ['Now', 'Direction', 'Pulse', 'Read', 'Year'] as const
 
@@ -62,18 +62,28 @@ async function onOneShell(page: Page, where: string): Promise<void> {
   for (const old of ['tower', 'habits']) await expect(page.getByRole('button', { name: old, exact: true }), `${where} has no ${old}`).toHaveCount(0)
 }
 
-test.fixme('the same dock is under every screen, and the old rail is under none', waits, async ({ page, wire }) => {
+/** Every screen there is, by its address. */
+const SCREENS = [
+  ['/#view=direction', 'Direction'],
+  ['/#view=pulse', 'Pulse history'],
+  ['/#/read/tape', 'Read'],
+  ['/#view=year', 'Year'],
+  ['/#view=settings', 'Settings'],
+  ['/#view=habits', 'Older records'],
+] as const
+
+test('one dock, the same five, under every screen', async ({ page, wire }) => {
+  await seed(page, wire, fictionalOwner())
+  for (const [route, where] of SCREENS) {
+    await launch(page, route)
+    await onOneShell(page, where)
+  }
+})
+
+test('the same dock is under every screen, and the old rail is under none', waits, async ({ page, wire }) => {
   await seed(page, wire, fictionalOwner())
   await sceneReady(page)
-  for (const [route, where] of [
-    ['/#view=direction', 'Direction'],
-    ['/#view=pulse', 'Pulse history'],
-    ['/#/read/tape', 'Read'],
-    ['/#view=year', 'Year'],
-    ['/#view=settings', 'Settings'],
-    ['/#view=tower', 'an old address, Tower'],
-    ['/#view=habits', 'an old address, Habits'],
-  ] as const) {
+  for (const [route, where] of SCREENS) {
     await launch(page, route)
     await onOneShell(page, where)
     await noGhosts(page, where)
@@ -87,12 +97,12 @@ test.fixme('the same dock is under every screen, and the old rail is under none'
   await noGhosts(page, 'the journal')
 })
 
-test.fixme(
+test(
   'Year, a date, that day, and back to the same date',
   { annotation: { type: 'waits for', description: 'the shell worker: Year as intentions and months, and a sheet for one day' } },
   async ({ page, wire }) => {
     await seed(page, wire, fictionalOwner(), '/#view=year&date=2026-11-24&year=2026')
-    const cell = page.getByRole('button', { name: /\b24 Nov(ember)?\b/ })
+    const cell = page.getByRole('button', { name: /\b24 November\b/ })
     await cell.click()
     const day = page.getByRole('dialog', { name: /24 Nov/ })
     await expect(day).toBeVisible()
@@ -100,9 +110,8 @@ test.fixme(
     await expect(day).toContainText(A_LONG_TIME_AGO.note)
     await expect(day).toContainText('Ten pages')
     await expect(day, 'a tick whose habit was never stored still has its name').toContainText('Read')
-    // Neutral: no box to fill, no list to tick, nothing said about what is not there.
+    // Neutral: no list to tick, and nothing said about what is not there.
     await expect(day.getByRole('checkbox')).toHaveCount(0)
-    await expect(day.getByRole('textbox')).toHaveCount(0)
     await noGhosts(page, 'one day of the year')
     await page.goBack()
     await expect(day).toHaveCount(0)
@@ -111,7 +120,7 @@ test.fixme(
   }
 )
 
-test.fixme(
+test(
   'a light, its month, and back, one step at a time',
   { annotation: { type: 'waits for', description: 'the lights worker: a habit’s month as a layer over its light' } },
   async ({ page, wire, baseURL }) => {
@@ -132,7 +141,7 @@ test.fixme(
   }
 )
 
-test.fixme(
+test(
   'Pulse from the dock is the lake’s own sheet, and its history is one tap further',
   { annotation: { type: 'waits for', description: 'shell and pulse: one capture sheet, and the history on matching paper' } },
   async ({ page, wire }) => {
@@ -144,13 +153,13 @@ test.fixme(
     await expect(page.getByText('fixed the squeaky gate')).toBeVisible()
     await onOneShell(page, 'Pulse history')
     // Another day, chosen and not stepped to one at a time.
-    await page.getByLabel(/^(day|date)$/i).fill('2027-01-09')
+    await page.getByLabel('select date').fill('2027-01-09')
     await expect(page.getByText('varnished the second kite spar')).toBeVisible()
     await expect(page.getByText('fixed the squeaky gate')).toHaveCount(0)
   }
 )
 
-test.fixme(
+test(
   'an old address goes to what it named, with its date, and a citation is never sent anywhere else',
   waits,
   async ({ page, wire, baseURL }) => {
@@ -163,19 +172,20 @@ test.fixme(
     }
     // The checklist's dated address is that date, as a day and not as a checklist.
     await launch(page, '/#view=habits&date=2026-11-24&year=2026')
-    await expect(page.getByText(/24 November/).first()).toBeVisible()
-    await expect(page.getByText(A_LONG_TIME_AGO.note)).toBeVisible()
+    const day = page.getByRole('dialog', { name: /24 November/ })
+    await expect(day).toContainText(A_LONG_TIME_AGO.note)
     await noGhosts(page, 'an old address, Habits with a date')
     // What was in Tower is reached, and can be finished, without Tower.
     await launch(page, '/#view=tower')
     await expect(page.getByText('Kite permit form')).toBeVisible()
     await expect(page.getByText('Harbour map')).toBeVisible()
+    await page.getByRole('button', { name: 'Older records' }).click()
     await expect(page.getByText('Varnish the little boat')).toBeVisible()
     await noGhosts(page, 'an old address, Tower')
   }
 )
 
-test.fixme('Settings holds the configuration, a failed backup is never hidden there, and there is a way back', waits, async ({ page, wire }) => {
+test('Settings holds the configuration, a failed backup is never hidden there, and there is a way back', waits, async ({ page, wire }) => {
   await seed(page, wire, { ...fictionalOwner(), tokens: { journal: true, mirror: true }, meta: { lastBackupError: 'http', lastBackupErrorKind: 'http' } })
   const { mark, now } = scene(page)
   await expect(now.getByRole('button', { name: 'Not everything is backed up' })).toBeVisible()

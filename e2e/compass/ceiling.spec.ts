@@ -26,12 +26,12 @@ const waits = { annotation: { type: 'waits for', description: 'engine (ceilings)
 /** What a ceiling must never turn into: an allowance, a remainder, a goal, or a pat on the back. */
 const ALLOWANCE = /\b(\d+ (left|more|remaining|to go|of 2)|left this week|allowance|budget|you can still|room for|use up|on track)\b/i
 
-test.fixme('an unknown week claims nothing, a covered one is kept to, and a broken one is broken', waits, async ({ page, wire }) => {
+test('an unknown week claims nothing, a covered one is kept to, and a broken one is broken', waits, async ({ page, wire }) => {
   await seed(page, wire, ceiling())
   const health = await openLight(page, 'Health')
   const line = health.row(SUPPERS.name).line
   // Three this week, said as what was recorded and not as three out of two.
-  await expect(line).toContainText(/\bit happened on 3 days this week\b/i)
+  await expect(line).toContainText(/\bit happened on 3 days this week\b/i, { useInnerText: true })
   expect(await health.sheet.innerText()).not.toMatch(ALLOWANCE)
   expect(await health.sheet.innerText()).not.toMatch(REPROACH)
 
@@ -50,7 +50,7 @@ test.fixme('an unknown week claims nothing, a covered one is kept to, and a brok
   await expect(month.sheet.getByText(/\b[2-9] weeks\b/)).toHaveCount(0)
 })
 
-test.fixme('the breach is this goal’s alone, and it is gone when one of the three is taken back', waits, async ({ page, wire }) => {
+test('the breach is this goal’s alone, and it is gone when one of the three is taken back', waits, async ({ page, wire }) => {
   await seed(page, wire, ceiling())
   const broken = await drawn(page, 'Health')
   const family = await drawn(page, 'Family')
@@ -70,10 +70,10 @@ test.fixme('the breach is this goal’s alone, and it is gone when one of the th
   expect((await drawn(page, 'Health')).glow).toBeGreaterThan(broken.glow)
   expect(await drawn(page, 'Family'), 'nothing to do with supper together').toEqual(family)
   const together = await openLight(page, 'Family')
-  await expect(together.row(TOGETHER.name).line).toContainText(/\b4 of 4 days this week\b/i)
+  await expect(together.row(TOGETHER.name).line).toContainText(/\b4 of 4 days this week\b/i, { useInnerText: true })
 })
 
-test.fixme('its circle says a day was clear, and that it happened is said on purpose and never rewarded', waits, async ({ page, wire }) => {
+test('its circle says a day was clear, and that it happened is said on purpose and never rewarded', waits, async ({ page, wire }) => {
   await seed(page, wire, ceiling())
   const ring = () => rippling(page, 'Health')
   const often = { intervals: [20, 40, 80] }
@@ -105,7 +105,7 @@ test.fixme('its circle says a day was clear, and that it happened is said on pur
   }
 })
 
-test.fixme('the new week begins open, and below the ceiling nothing suggests using it', waits, async ({ page, wire }) => {
+test('the new week begins open, and below the ceiling nothing suggests using it', waits, async ({ page, wire }) => {
   await seed(page, wire, ceiling(sgt('2027-01-12', '18:30')))
   const { now, heading } = await sceneReady(page)
   await expect(heading).not.toContainText(SUPPERS.name)

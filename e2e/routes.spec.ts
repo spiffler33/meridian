@@ -18,7 +18,7 @@ import { expect, test } from './support/test'
 const AT = sgt('2027-01-12', '14:15')
 const TODAY = '2027-01-12'
 
-type View = 'now' | 'direction' | 'tower' | 'pulse' | 'habits' | 'year' | 'read' | 'settings'
+type View = 'now' | 'direction' | 'pulse' | 'records' | 'year' | 'read' | 'settings'
 
 /** What each page calls itself, and which of the five destinations it is, if any. */
 const PAGES: Record<View, { name: string; here?: string }> = {
@@ -28,8 +28,7 @@ const PAGES: Record<View, { name: string; here?: string }> = {
   year: { name: 'Year', here: 'Year' },
   settings: { name: 'Settings' },
   pulse: { name: 'Pulse history' },
-  tower: { name: 'Older records / Tower' },
-  habits: { name: 'Older records / Habits' },
+  records: { name: 'Older records' },
 }
 
 const destinations = (page: Page) => page.getByRole('navigation', { name: 'Meridian' })
@@ -59,7 +58,7 @@ test('a plain launch lands on Now, at a clean address', async ({ page, baseURL }
   await expect(page).toHaveURL(`${baseURL}/`)
 })
 
-for (const view of ['tower', 'pulse', 'habits', 'year', 'settings', 'direction', 'now'] as const) {
+for (const view of ['pulse', 'records', 'year', 'settings', 'direction', 'now'] as const) {
   test(`#view=${view} opens ${view}`, async ({ page }) => {
     await launch(page, `/#view=${view}`)
     await expectView(page, view)
@@ -71,16 +70,31 @@ test('an address nobody recognises opens Now', async ({ page }) => {
   await expectView(page, 'now')
 })
 
-test('a dated address keeps its date', async ({ page }) => {
-  await launch(page, '/#view=habits&date=2027-01-05&year=2027')
-  await expectView(page, 'habits')
-  await expect(page.getByText('5 January 2027')).toBeVisible()
+test('a day that was a page is a sheet over its year, and Back leaves the year', async ({ page }) => {
+  for (const name of ['habits', 'today']) {
+    await launch(page, `/#view=${name}&date=2026-12-24&year=2026`)
+    await expect(page.getByRole('dialog', { name: 'Thursday 24 December' })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expectView(page, 'year')
+    await expect(page.getByRole('heading', { name: '2026', exact: true })).toBeVisible()
+  }
 })
 
-test('addresses from before the app was rearranged open the same day', async ({ page }) => {
-  await launch(page, '/#view=today&date=2026-12-24&year=2026')
-  await expectView(page, 'habits')
-  await expect(page.getByText('24 December 2026')).toBeVisible()
+test('Tower is the commitments over the lake, and Back leaves the lake', async ({ page, baseURL }) => {
+  await launch(page, '/#view=tower&date=2026-12-24&year=2026')
+  await expect(page.getByRole('dialog', { name: 'Commitments' })).toBeVisible()
+  await expect(page).toHaveURL(`${baseURL}/`)
+  await page.goBack()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expectView(page, 'now')
+})
+
+test('the checklist and the week, without a day, land where they live now', async ({ page }) => {
+  await launch(page, '/#view=habits')
+  await expectView(page, 'records')
+  await page.getByRole('button', { name: 'Back to Year' }).click()
+  await expectView(page, 'year')
   await launch(page, '/#view=week&date=2026-12-24&year=2026')
   await expectView(page, 'year')
 })
@@ -148,9 +162,8 @@ test('a letter for each destination, and none for the older records', async ({ p
     await expectView(page, view)
   }
 
-  // They opened Tower and Habits, which are on no menu now.
-  await page.keyboard.press('t')
-  await page.keyboard.press('h')
+  // They opened Tower, Habits and the week, which are on no menu now.
+  for (const key of ['t', 'h', 'w']) await page.keyboard.press(key)
   await expectView(page, 'now')
 
   // Capture, where the owner is, with the keyboard inside it and no p typed.
@@ -159,42 +172,36 @@ test('a letter for each destination, and none for the older records', async ({ p
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'The note' })).toHaveValue('')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.keyboard.press('w')
+  await page.keyboard.press('y')
   await expectView(page, 'year')
-  await expect(page.getByRole('button', { name: /this week/i })).toHaveAttribute('aria-expanded', 'true')
-
   await page.keyboard.press('0')
   await expectView(page, 'now')
 })
 
-test('the arrows step a day, and 0 comes back to today', async ({ page }) => {
-  await launch(page, '/#view=habits')
-  await expect(page.getByText('12 January 2027')).toBeVisible()
+test('the arrows step a day in the pulse history, and not past today', async ({ page }) => {
+  await launch(page, '/#view=pulse')
+  await expectView(page, 'pulse')
+  await page.keyboard.press('Escape')
   await page.keyboard.press('ArrowLeft')
-  await expect(page.getByText('11 January 2027')).toBeVisible()
+  await expect(page).toHaveURL(/date=2027-01-11/)
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
-  await expect(page.getByText('13 January 2027')).toBeVisible()
-  await page.keyboard.press('0')
-  await expectView(page, 'now')
-  await page.evaluate(() => {
-    location.hash = '#view=habits'
-  })
-  await expect(page.getByText('12 January 2027')).toBeVisible()
+  await expect(page).toHaveURL(/date=2027-01-12/)
 })
 
 test('no shortcut fires from inside a text field', async ({ page }) => {
   await launch(page, '/#view=tower')
-  const box = page.getByPlaceholder('what needs doing?')
+  const box = page.getByLabel('Something to do')
   await box.click()
   await page.keyboard.type('nd typhrws 0')
   await expect(box).toHaveValue('nd typhrws 0')
-  await expectView(page, 'tower')
+  await expectView(page, 'now')
 
   // And with a modifier held they belong to the browser.
-  await box.blur()
+  await page.goBack()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.keyboard.press('Control+y')
-  await expectView(page, 'tower')
+  await expectView(page, 'now')
   await page.keyboard.press('y')
   await expectView(page, 'year')
 })
@@ -239,9 +246,9 @@ test('Back and Forward retrace the visit, then leave the app', async ({ page, ba
 
 test('Back from an address the app was opened at leaves the app', async ({ page, baseURL }) => {
   await page.goto('/boot.js')
-  await page.goto(`/#view=tower&date=${TODAY}&year=2027`)
+  await page.goto(`/#view=pulse&date=${TODAY}&year=2027`)
   await appReady(page)
-  await expectView(page, 'tower')
+  await expectView(page, 'pulse')
   await page.goBack()
   await expect(page).toHaveURL(`${baseURL}/boot.js`)
 })

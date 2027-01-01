@@ -184,7 +184,7 @@ export function oldMeridian(device: FakeDevice): FakeDevice {
       personal_context: 'Building kites. Would like to sail more.',
     })
     .yearTheme(start + MINUTE, 2026, 'A year of small boats')
-    .yearTheme(start + 2 * MINUTE, 2027, 'Fewer, better kites')
+    .yearTheme(start + 2 * MINUTE, 2027, 'A slower tide')
     .habit(start + 3 * MINUTE, 'habit-stretch', { label: 'Stretch', category: 'health', sort_order: 0 })
     .habit(start + 4 * MINUTE, 'habit-pages', { label: 'Ten pages', category: 'learning', sort_order: 1 })
     .habit(start + 5 * MINUTE, 'habit-tidy-desk', { label: 'Tidy desk', category: 'work', sort_order: 2 })

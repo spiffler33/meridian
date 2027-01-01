@@ -16,7 +16,7 @@
 
 import type { Page } from '@playwright/test'
 
-import { EDITING_AT, makeAnEdit } from './support/edits'
+import { EDITING_AT, NOTING_AT, makeAnEdit, editBox } from './support/edits'
 import { sgt } from './support/instants'
 import { FakeDevice, journalFiles } from './support/journal'
 import { appReady, FAKE_TOKEN, launch, readMeta, readStore, seed, startClock, writeStores } from './support/seed'
@@ -40,7 +40,8 @@ interface Queued {
   fields?: { text?: string }
 }
 
-const outbox = async (page: Page) => (await readStore<Queued>(page, 'outbox')).map(row => row.value)
+// The page the edit is made on writes its starting vocabulary once, which is not what these follow.
+const outbox = async (page: Page) => (await readStore<Queued & { entity: string }>(page, 'outbox')).map(row => row.value).filter(event => event.entity !== 'pulseVocab')
 
 /** How many lines of the backed-up journal carry this text. */
 const linesSaying = (wire: Wire, text: string) =>
@@ -50,7 +51,7 @@ const status = (page: Page) => page.getByRole('contentinfo')
 const retry = (page: Page) => status(page).getByRole('button', { name: 'retry' })
 
 test('a push that fails says so, survives a reload, keeps the edit, and can be retried', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   wire.github.standingTrouble = 'server-error'
   await makeAnEdit(page, LADDER)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
@@ -67,7 +68,7 @@ test('a push that fails says so, survives a reload, keeps the edit, and can be r
   await launch(page, '/#view=year')
   await expect(status(page)).toContainText(/backup failed|not backed up — no connection/)
   await expect(retry(page)).toBeEnabled()
-  await launch(page, EDITING_AT)
+  await launch(page, NOTING_AT)
   await expect(retry(page)).toBeEnabled()
   await expect(page.getByText(LADDER)).toHaveCount(1)
   expect(await outbox(page)).toHaveLength(1)
@@ -82,7 +83,7 @@ test('a push that fails says so, survives a reload, keeps the edit, and can be r
 })
 
 test('a conflict is retried over the other device’s line, and drains once', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   await makeAnEdit(page, LADDER)
   wire.github.failNextWrites('conflict')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
@@ -98,7 +99,7 @@ test('a conflict is retried over the other device’s line, and drains once', as
 })
 
 test('once it has landed, nothing sends it again', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   await makeAnEdit(page, LADDER)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect.poll(() => wire.github.writes.map(write => write.status)).toEqual([200])
@@ -118,7 +119,7 @@ test('once it has landed, nothing sends it again', async ({ page, wire }) => {
 })
 
 test('a burst of edits is one push', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   for (const text of ['Wind the clock', 'Post the seed order', LADDER]) await makeAnEdit(page, text)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect.poll(() => wire.github.writes.length).toBe(1)
@@ -127,7 +128,7 @@ test('a burst of edits is one push', async ({ page, wire }) => {
 })
 
 test('a rate limit is not the token’s fault, and says when to try again', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   await makeAnEdit(page, LADDER)
   wire.github.failNextWrites('rate-limit')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
@@ -136,7 +137,7 @@ test('a rate limit is not the token’s fault, and says when to try again', asyn
 })
 
 test('a refused token is the one failure that points at the token', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   await makeAnEdit(page, LADDER)
   wire.github.failNextWrites('refused-token')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
@@ -147,7 +148,7 @@ test('a refused token is the one failure that points at the token', async ({ pag
 })
 
 test('no connection reads as ordinary, and catches up by itself', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   wire.setDown(true)
   await makeAnEdit(page, LADDER)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
@@ -165,7 +166,7 @@ test('no connection reads as ordinary, and catches up by itself', async ({ page,
 })
 
 test('a change made just before the page closes is sent by the next one', async ({ context, page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   // Closed while GitHub is unreachable, so nothing can have slipped out on the way.
   wire.setDown(true)
   await makeAnEdit(page, LADDER)
@@ -173,7 +174,7 @@ test('a change made just before the page closes is sent by the next one', async 
   wire.setDown(false)
 
   const next = await context.newPage()
-  await launch(next, EDITING_AT)
+  await launch(next, NOTING_AT)
   await expect(next.getByText(LADDER)).toHaveCount(1)
   await next.clock.runFor(PAST_THE_DEBOUNCE)
   await expect.poll(async () => (await outbox(next)).length).toBe(0)
@@ -182,7 +183,7 @@ test('a change made just before the page closes is sent by the next one', async 
 })
 
 test('an answer lost on the way back does not become a second item', async ({ page, wire }) => {
-  await seed(page, wire, connected(), EDITING_AT)
+  await seed(page, wire, connected(), NOTING_AT)
   await makeAnEdit(page, LADDER)
   // GitHub has it. The app cannot know that, so it must keep it and send it again.
   wire.github.failNextWrites('lost-answer')
@@ -194,7 +195,7 @@ test('an answer lost on the way back does not become a second item', async ({ pa
 
   // The same line twice in the file is the documented price of never losing
   // one; the fold drops the repeat by id. One item, here and after a restore.
-  await launch(page, EDITING_AT)
+  await launch(page, NOTING_AT)
   await expect(page.getByText(LADDER)).toHaveCount(1)
 })
 
@@ -216,9 +217,9 @@ test('a blank device with a token restores every month there is', async ({ page,
 
   await page.goto(EDITING_AT)
   await expect(page.getByText('Hang the paper lantern')).toBeVisible()
-  await page.getByRole('button', { name: 'Someday (1)' }).click()
+  await page.getByRole('button', { name: 'Older records' }).click()
   await expect(page.getByText('Varnish the little boat')).toBeVisible()
-  await page.keyboard.press('y')
+  await launch(page, '/#view=year')
   await expect(page.getByText('Fewer, better kites')).toBeVisible()
   expect(github.writes, 'a restore writes nothing back').toEqual([])
 })
@@ -239,6 +240,6 @@ test('something deleted does not come back when an old line is delivered again',
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect.poll(async () => (await readStore(page, 'journalCache')).length).toBe(2)
   await launch(page, EDITING_AT)
-  await expect(page.getByText('nothing needs attention right now')).toBeVisible()
+  await expect(editBox(page)).toBeVisible()
   await expect(page.getByText('Sell the spare oars')).toHaveCount(0)
 })

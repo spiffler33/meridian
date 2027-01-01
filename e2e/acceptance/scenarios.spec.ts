@@ -11,7 +11,7 @@
  * rules are tested by the hundred in src/direction.
  */
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { CALENDARS } from '../fixtures/calendars'
 import type { CalendarVariant } from '../fixtures/calendars'
@@ -39,11 +39,18 @@ import { expect, test } from '../support/test'
 /** Words that would mean the app is keeping score, or chasing. */
 const REPROACH = /streak|missed|overdue|behind|was due|catch|welcome back|you haven|0 of|days ago since/i
 
+/** How the week has gone is one tap deeper in an area that has habits. One with none shows it at once. */
+async function openWeek(sheet: Locator): Promise<void> {
+  const week = sheet.getByRole('button', { name: 'This week' })
+  if ((await week.count()) > 0) await week.click()
+}
+
 /** Open one light, read it, and put it away. */
 async function read(page: Page, label: AreaLabel): Promise<string> {
   const { light, sheet } = await sceneReady(page)
   await light(label).click()
   await expect(sheet).toBeVisible()
+  await openWeek(sheet)
   const text = await sheet.innerText()
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
@@ -92,6 +99,7 @@ test.describe('Returning', () => {
 
       // What was true before is still there, further back.
       await light('Health').click()
+      await openWeek(sheet)
       await sheet.getByRole('button', { name: '28 days' }).click()
       expect(await sheet.innerText()).toContain('something recorded')
     })
@@ -440,12 +448,14 @@ test.describe('Consent', () => {
     await expect(area('Family')).not.toContainText('needs attention')
     const work = await open('Work')
     await work.getByRole('button', { name: 'Add to Work' }).click()
-    await work.getByLabel('In your own words').fill('Late calls')
-    await work.getByRole('radio', { name: 'A limit' }).check({ force: true })
-    await work.getByRole('checkbox', { name: 'Put a number on it' }).check()
-    await work.getByLabel('At most, how many times').fill('2')
-    await work.getByRole('button', { name: 'Save' }).click()
-    await expect(work.getByText('A limit · at most twice a week')).toBeVisible()
+    await work.getByLabel('Name', { exact: true }).fill('Late calls')
+    await work.getByRole('button', { name: 'More about it' }).click()
+    await work.getByRole('button', { name: /^Enough is/ }).click()
+    await work.getByRole('radio', { name: 'No more than' }).check({ force: true })
+    await work.getByLabel('At most', { exact: true }).fill('2')
+    await work.getByRole('button', { name: 'Add', exact: true }).click()
+    // The row, not the field that is closing over it.
+    await expect(work.getByRole('paragraph').filter({ hasText: 'At most twice a week' })).toBeVisible()
     await page.keyboard.press('n')
     const { heading, light } = await sceneReady(page)
     await expect(heading, 'a limit is not a thing to go and do').not.toContainText('Late calls')
@@ -458,7 +468,9 @@ test.describe('Consent', () => {
 test.describe('Calendar', () => {
   const rowsOf: Record<CalendarVariant, { heading: RegExp; note: string | null; rows: string[] }> = {
     current: { heading: /^Open until 16:00/, note: null, rows: ['16:00Gym', '17:30Team call', '19:00Home'] },
-    currentButEmpty: { heading: /^Open(Why now\?)?$/, note: 'nothing on the calendar today', rows: [] },
+    // With nothing on the calendar the owner's own unmet wish is what there is to say. A tick in the old
+    // checklist no longer counts toward it by its category, so the week has not met it.
+    currentButEmpty: { heading: /^Move a little, most days/, note: 'nothing on the calendar today', rows: [] },
     stale: { heading: /^Today/, note: 'calendar last synced 5 hours ago', rows: ['16:00Gym', '17:30Team call', '19:00Home'] },
     neverSynced: { heading: /^Today/, note: 'calendar not connected', rows: [] },
     unreadable: { heading: /^Today/, note: 'calendar could not be read', rows: [] },

@@ -55,7 +55,7 @@ test('a new tab opens cold on any route with the server gone', async ({ context,
 
   for (const [route, landmark] of [
     ['/', (cold: Page) => cold.getByRole('main', { name: 'Now' })],
-    ['/#view=tower', (cold: Page) => cold.getByRole('heading', { name: 'Day shape' })],
+    ['/#view=tower', (cold: Page) => cold.getByRole('heading', { name: 'Commitments' })],
     ['/#/read/tape', (cold: Page) => cold.getByRole('tab', { name: 'Tape', selected: true })],
   ] as const) {
     const cold = await context.newPage()
@@ -101,13 +101,18 @@ test('a new build takes over once, and what was queued survives it', async ({ pa
   page.on('domcontentloaded', () => (loads += 1))
   // The visit that finds the new build is still served the old one.
   await page.reload()
+  await appReady(page)
+  // And it waits for the sheet the edit was made in to be put away.
+  await expect(editShown(page, 'Return the borrowed ladder')).toHaveCount(1)
+  await page.goBack()
   await expect(mark).toHaveCount(1)
   await appReady(page)
-  await expect(editShown(page, 'Return the borrowed ladder')).toHaveCount(1)
   expect(await queuedEvents(page)).toHaveLength(1)
 
   // The reload the update caused is the only one: no loop.
   await workerInControl(page)
   await page.waitForTimeout(1_500)
   expect(loads).toBe(2)
+  await page.goto(`${origin.url}${EDITING_AT}`)
+  await expect(editShown(page, 'Return the borrowed ladder').first()).toBeVisible()
 })

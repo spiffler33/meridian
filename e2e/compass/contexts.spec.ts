@@ -141,7 +141,7 @@ test('three overlap under any names; a decision comes through and goes; ending o
   expect(events.filter(event => event.entity === 'context' && event.type === 'delete')).toEqual([])
 })
 
-test.fixme(
+test(
   'with none in force Direction says nothing about it',
   { annotation: { type: 'waits for', description: 'the shell worker: NEXT.md, "Omit repeated empty-state sentences"' } },
   async ({ page, wire }) => {

@@ -12,8 +12,8 @@ import path from 'node:path'
 
 import { REPO_ROOT } from './origin'
 
-/** What main was when the compass build began. */
-export const LIVE_BEFORE = 'af06ec7'
+/** What is live, and what this build replaces: the release before it with the fix for a day's note. */
+export const LIVE_BEFORE = '3cd21c2'
 
 /** The directory of the built app, or null on a clone whose history does not reach that far. */
 export function previousBuild(): string | null {

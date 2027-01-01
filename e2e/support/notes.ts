@@ -11,8 +11,10 @@ import type { Locator, Page } from '@playwright/test'
 
 import { literally } from './habits'
 import { sceneReady } from './scene'
+import type { JournalEvent } from './journal'
 import { queuedEvents } from './seed'
 import type { QueuedEvent } from './seed'
+import type { Wire } from './wire'
 
 /** Open the capture sheet from the lake, put these words in it, and save. Resolves once the note is on the device. */
 export async function say(page: Page, words: string): Promise<Locator> {
@@ -135,4 +137,17 @@ export function standing(events: readonly QueuedEvent[]): StandingFact[] {
 /** The same, asked of the device. */
 export async function standingOn(page: Page): Promise<StandingFact[]> {
   return standing(await queuedEvents(page))
+}
+
+/**
+ * The same where a backup is running: what has gone up, and what has not yet.
+ * Folded together in the journal's own order, each event once.
+ */
+export async function standingAnywhere(page: Page, wire: Wire): Promise<StandingFact[]> {
+  const queued = await queuedEvents(page)
+  const all = new Map([...wire.github.events(), ...queued].map(event => [event.id, event as JournalEvent]))
+  const inOrder = [...all.values()].sort(
+    (a, b) => a.ts - b.ts || (a.device < b.device ? -1 : a.device > b.device ? 1 : 0) || a.seq - b.seq || (a.id < b.id ? -1 : 1)
+  )
+  return standing(inOrder as readonly QueuedEvent[])
 }

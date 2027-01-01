@@ -371,11 +371,11 @@ test.describe('with reduced motion', () => {
     const { pill, now, fold, sheet, light } = await open(page, wire)
     const paper = now.getByRole('region', { name: 'Field Journal' })
     const opening = await timeTransition(page, paper, () => pill.click())
-    // Two places and nothing between them.
-    expect(new Set(opening.frames.map(frame => Math.round(frame.top))).size).toBe(2)
+    // Two places and nothing between them. On a slow machine the first frame seen can already be the second place.
+    expect(new Set(opening.frames.map(frame => Math.round(frame.top))).size).toBeLessThanOrEqual(2)
     await expectAt(page, 'open')
     const folding = await timeTransition(page, paper, () => fold.click())
-    expect(new Set(folding.frames.map(frame => Math.round(frame.top))).size).toBe(2)
+    expect(new Set(folding.frames.map(frame => Math.round(frame.top))).size).toBeLessThanOrEqual(2)
     await expectAt(page, 'folded')
 
     // A drag still decides, it just does not show itself.

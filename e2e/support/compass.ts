@@ -47,14 +47,33 @@ export function observationFields(seed: ObservationSeed, atMs: number): Record<s
   }
 }
 
+type Rate = { per: string; unit?: string }
+
+/**
+ * A number of times or days in a day or a week is all the build before this one
+ * can read. That much stays in the old field, and the whole of anything more
+ * goes in a field of its own, so that an edit there cannot take it away.
+ */
+function apart(rate: Rate | undefined): { old: unknown; own: unknown } {
+  if (rate === undefined) return { old: null, own: undefined }
+  const { per, unit, ...rest } = rate
+  const isAmount = unit !== undefined && unit !== 'times'
+  if (per === 'month' || isAmount) return { old: null, own: rate }
+  const { cap, ...number } = rest as { cap?: number }
+  return { old: { ...number, per }, own: unit === undefined && cap === undefined ? undefined : rate }
+}
+
 /** The stored row of a goal, with the fields this build added beside the ones it always had. */
 export function goalFields(seed: HabitSeed, atMs: number): Record<string, unknown> {
+  const [target, ceiling] = [apart(seed.cadence), apart(seed.limit)]
   return {
     area: seed.area,
     kind: seed.kind ?? 'commitment',
     text: seed.text,
-    cadence: seed.cadence ?? null,
-    limit: seed.limit ?? null,
+    cadence: target.old,
+    limit: ceiling.old,
+    ...(target.own === undefined ? {} : { target: target.own }),
+    ...(ceiling.own === undefined ? {} : { ceiling: ceiling.own }),
     window: seed.window ?? null,
     counts: seed.counts ?? null,
     intentionYear: seed.intentionYear ?? null,

@@ -38,8 +38,9 @@ const THE_TEN = ['Smoke-free', 'No salt', 'No bread', 'No sugar', 'Protein', 'Gr
 const ROUTES = ['/', '/#view=direction', '/#view=pulse', '/#view=year', '/#view=settings', '/#view=habits', '/#view=tower'] as const
 
 /** None of the ten, in words or in the journal, on any screen there is an address for. */
-async function expectNoDefaults(page: Page, where: string): Promise<void> {
-  for (const route of ROUTES) {
+/** `ticked` when some of them really were, once: the old records then name those, as a record, and nothing else does. */
+async function expectNoDefaults(page: Page, where: string, ticked = false): Promise<void> {
+  for (const route of ROUTES.filter(one => !ticked || one !== '/#view=habits')) {
     await launch(page, route)
     const said = await page.locator('body').innerText()
     for (const label of THE_TEN) expect.soft(said, `${where}, ${route}`).not.toContain(label)
@@ -73,7 +74,7 @@ test.describe('a device nobody has used', () => {
     expect(await queuedEvents(page), 'looking writes nothing').toEqual([])
   })
 
-  test.fixme('has no habits, and is given none: not on any screen, not after a restart', shellWaits, async ({ page, wire }) => {
+  test('has no habits, and is given none: not on any screen, not after a restart', shellWaits, async ({ page, wire }) => {
     await seed(page, wire, fresh())
     await expectNoDefaults(page, 'new')
     await page.reload()
@@ -83,7 +84,7 @@ test.describe('a device nobody has used', () => {
 })
 
 test.describe('a list emptied on purpose', () => {
-  test.fixme('stays empty through a restart and a sync that brings nothing', shellWaits, async ({ page, wire }) => {
+  test('stays empty through a restart and a sync that brings nothing', shellWaits, async ({ page, wire }) => {
     await seed(page, wire, { ...emptiedOnPurpose(), tokens: { journal: true, mirror: true } })
     await expectNoDefaults(page, 'emptied')
     await foreground(page)
@@ -94,14 +95,14 @@ test.describe('a list emptied on purpose', () => {
     await allFiveUsable(page)
   })
 
-  test.fixme('and what was put away is still on record', shellWaits, async ({ page, wire }) => {
+  test('and what was put away is still on record', shellWaits, async ({ page, wire }) => {
     await seed(page, wire, emptiedOnPurpose(), '/#view=year&date=2026-12-02&year=2026')
-    await page.getByRole('button', { name: /\b2 Dec(ember)?\b/ }).click()
+    await page.getByRole('button', { name: /\b2 December\b/ }).click()
     await expect(page.getByRole('dialog')).toContainText('Stretch')
   })
 })
 
-test.fixme(
+test(
   'a device that cannot read its own storage says so, and makes nothing up',
   { annotation: { type: 'waits for', description: 'the shell worker: loading, unreadable, uninitialised and empty told apart' } },
   async ({ page, wire }) => {
@@ -125,7 +126,7 @@ test.fixme(
 )
 
 test.describe('two months of the old app', () => {
-  test.fixme(
+  test(
     'moves no light it was never given to, and every record is still reached',
     { annotation: { type: 'waits for', description: 'engine (unmapped legacy) and shell (a sheet for one day)' } },
     async ({ page, wire }) => {
@@ -134,10 +135,15 @@ test.describe('two months of the old app', () => {
       // Nobody has said what any of these habits is for. A category chosen years ago is not an answer.
       for (const label of AREA_LABELS) await expect(light(label)).toHaveAccessibleName(`${label}, nothing recorded yet`)
       await allFiveUsable(page)
-      await expectNoDefaults(page, 'long used')
+      await expectNoDefaults(page, 'long used', true)
+      // What was ticked is there to be read, by name, and cannot be ticked again.
+      await launch(page, '/#view=habits')
+      await expect(page.getByText('Slept 7+')).toBeVisible()
+      await expect(page.getByText('Smoke-free')).toHaveCount(0)
+      await expect(page.getByRole('checkbox')).toHaveCount(0)
 
       await launch(page, `/#view=year&date=${A_LONG_TIME_AGO.day}&year=2026`)
-      await page.getByRole('button', { name: /\b24 Nov(ember)?\b/ }).click()
+      await page.getByRole('button', { name: /\b24 November\b/ }).click()
       const day = page.getByRole('dialog')
       await expect(day).toContainText(A_LONG_TIME_AGO.note)
       await expect(day).toContainText('Ten pages')
@@ -158,16 +164,16 @@ test.describe('ten silent days', () => {
     expect(await queuedEvents(page)).toEqual([])
   })
 
-  test.fixme(
+  test(
     'leave the last run where it was, and today can be checked at once',
     { annotation: { type: 'waits for', description: 'engine (runs) and lights (the row)' } },
     async ({ page, wire }) => {
       await seed(page, wire, tenSilentDays())
       const health = await openLight(page, 'Health')
-      await expect(health.row(STRETCH.name).line).toContainText(/\blast run 6 days\b/i)
+      await expect(health.row(STRETCH.name).line).toContainText(/\blast run 6 days\b/i, { useInnerText: true })
       expect(await health.sheet.innerText()).not.toMatch(REPROACH)
       await health.check(STRETCH.name)
-      await expect(health.row(STRETCH.name).line, 'beginning again takes nothing away').toContainText(/\blast run 6 days\b/i)
+      await expect(health.row(STRETCH.name).line, 'beginning again takes nothing away').toContainText(/\blast run 6 days\b/i, { useInnerText: true })
       const month = await health.month(STRETCH.name)
       const silent = await month.days(['2027-01-12', '2027-01-16', '2027-01-21'])
       expect(silent.unknown).toHaveLength(3)

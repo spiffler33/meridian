@@ -36,14 +36,14 @@ const NEITHER = 'I did neither today'
 const waits = { annotation: { type: 'waits for', description: 'pulse: NEXT.md, "Pulse must understand the words", 2 and 3' } }
 
 test.describe('from the same starting screen', () => {
-  test.fixme('the two begin identical', waits, async ({ page, wire }) => {
+  test('the two begin identical', waits, async ({ page, wire }) => {
     await seed(page, wire, swimmingAndWalking())
     const health = await openLight(page, 'Health')
     for (const habit of [SWIM.name, WALK.name]) await expect(health.row(habit).circle).not.toBeChecked()
     expect(await standingOn(page)).toEqual([])
   })
 
-  withService.fixme(`“${THREE_THINGS}”`, waits, async ({ page, wire, service }) => {
+  withService(`“${THREE_THINGS}”`, waits, async ({ page, wire, service }) => {
     service.when(THREE_THINGS, {
       stated: [
         { goalId: SWIM.id, days: [YESTERDAY], times: 1, wording: 'swam yesterday' },
@@ -87,7 +87,7 @@ test.describe('from the same starting screen', () => {
     expect(service.timesAsked()).toBe(1)
   })
 
-  withService.fixme(`“${NEITHER}”`, waits, async ({ page, wire, service }) => {
+  withService(`“${NEITHER}”`, waits, async ({ page, wire, service }) => {
     service.when(NEITHER, {
       stated: [
         { goalId: SWIM.id, days: [TODAY], state: 'missed', wording: 'neither today' },
@@ -117,7 +117,7 @@ test.describe('from the same starting screen', () => {
   })
 })
 
-withService.fixme('a note that says no to something already checked off asks which it was, and takes nothing back by itself', waits, async ({ page, wire, service }) => {
+withService('a note that says no to something already checked off asks which it was, and takes nothing back by itself', waits, async ({ page, wire, service }) => {
   service.when(NEITHER, {
     stated: [
       { goalId: SWIM.id, days: [TODAY], state: 'missed', wording: 'neither today' },
@@ -137,7 +137,7 @@ withService.fixme('a note that says no to something already checked off asks whi
   expect((await standingOn(page)).filter(fact => fact.goalId === SWIM.id)).toMatchObject([{ state: 'done', source: 'manual' }])
 })
 
-withService.fixme('an amount that falls short is on record and is not a check, and the rest of it makes one', waits, async ({ page, wire, service }) => {
+withService('an amount that falls short is on record and is not a check, and the rest of it makes one', waits, async ({ page, wire, service }) => {
   const SIX = 'Six pages and they were asleep'
   const TEN = 'And ten more after the story'
   const pages = (value: number, wording: string) => ({ stated: [{ goalId: PAGES.id, days: [TODAY], amount: { value, unit: 'pages', quality: 'stated' as const }, wording }] })
@@ -157,7 +157,7 @@ withService.fixme('an amount that falls short is on record and is not a check, a
   await expect((await openLight(page, 'Family')).row(PAGES.name).circle).toBeChecked()
 })
 
-withService.fixme('each line can be taken back by itself, and put back', waits, async ({ page, wire, service }) => {
+withService('each line can be taken back by itself, and put back', waits, async ({ page, wire, service }) => {
   service.when(THREE_THINGS, {
     stated: [
       { goalId: SWIM.id, days: [YESTERDAY], wording: 'swam yesterday' },
@@ -178,7 +178,7 @@ withService.fixme('each line can be taken back by itself, and put back', waits, 
   expect(service.timesAsked(), 'changing your mind asks nobody anything').toBe(1)
 })
 
-withService.fixme(
+withService(
   'a service that could make nothing of it, or names a goal nobody has, changes nothing and keeps the note',
   waits,
   async ({ page, wire, service }) => {
@@ -206,7 +206,7 @@ test.describe('what is only offered', () => {
   /** What only the owner's own tap may change. */
   const DELIBERATE = ['towerItem', 'areaLink', 'exchange', 'context', 'areaReport', 'directionPrefs', 'goal', 'profile']
 
-  withService.fixme('something undertaken and a stretch of days are proposed, and nothing happens until each is tapped', waits, async ({ page, wire, service }) => {
+  withService('something undertaken and a stretch of days are proposed, and nothing happens until each is tapped', waits, async ({ page, wire, service }) => {
     service.when(MIXED, {
       undertakings: [{ change: 'finished', title: 'the sign-off', wording: 'Finished the sign-off' }],
       contexts: [{ label: 'Visitors', from: TODAY, through: '2027-01-18', areas: ['family'], effect: 'protect', wording: 'visitors until Monday' }],
@@ -223,7 +223,7 @@ test.describe('what is only offered', () => {
     expect((await changed()).map(([entity]) => entity), 'and the one tap did the one thing').not.toContain('context')
   })
 
-  withService.fixme('a clear report for a habit that is not opted in waits for one tap', waits, async ({ page, wire, service }) => {
+  withService('a clear report for a habit that is not opted in waits for one tap', waits, async ({ page, wire, service }) => {
     const PLANNED = 'Planned the day before anything else'
     service.when(PLANNED, { stated: [{ goalId: PLAN.id, days: [TODAY], wording: 'Planned the day' }] })
     await seed(page, wire, { ...swimmingAndWalking(), meta: service.switchedOn })
@@ -235,7 +235,7 @@ test.describe('what is only offered', () => {
     expect(await standingOn(page)).toMatchObject([{ goalId: PLAN.id, day: TODAY, state: 'done', source: 'pulse' }])
   })
 
-  withService.fixme('two things it is unsure of are one question, and no answer is an answer', waits, async ({ page, wire, service }) => {
+  withService('two things it is unsure of are one question, and no answer is an answer', waits, async ({ page, wire, service }) => {
     const VAGUE = 'Bit of a splash and a wander, more or less'
     service.when(VAGUE, {
       stated: [
@@ -252,7 +252,7 @@ test.describe('what is only offered', () => {
     expect(await standingOn(page), 'closing the sheet is not a yes').toEqual([])
   })
 
-  withService.fixme('somebody who is only mentioned is not an evening spent with them', waits, async ({ page, wire, service }) => {
+  withService('somebody who is only mentioned is not an evening spent with them', waits, async ({ page, wire, service }) => {
     const NAMED = 'Must ring my sister about supper some time'
     service.when(NAMED, { mentioned: [{ goalId: TOGETHER.id, day: TODAY, wording: 'my sister about supper' }] })
     await seed(page, wire, { ...swimmingAndWalking(), meta: service.switchedOn })
@@ -264,7 +264,7 @@ test.describe('what is only offered', () => {
   })
 })
 
-withService.fixme(
+withService(
   'what leaves the device is the note and the names of things, and nothing about how they are going',
   { annotation: { type: 'waits for', description: 'pulse: one request per saved note' } },
   async ({ page, wire, service }) => {

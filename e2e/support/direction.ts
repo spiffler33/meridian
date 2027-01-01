@@ -11,6 +11,7 @@ import type { Locator, Page } from '@playwright/test'
 
 import { facesSettled } from './assets'
 import type { AreaLabel } from './scene'
+import { launch } from './seed'
 
 export interface ContextFields {
   name: string
@@ -65,6 +66,22 @@ export function direction(page: Page): Direction {
     },
   }
 }
+
+/**
+ * A section that was on Direction and is in Settings now (the work morning, the
+ * settings file, the assistant): this goes there from wherever the page is,
+ * and hands the section over.
+ */
+export async function inSettings(page: Page, title: string): Promise<Locator> {
+  const settings = page.getByRole('main', { name: 'Settings' })
+  if ((await settings.count()) === 0) await launch(page, '/#view=settings')
+  const region = settings.getByRole('region', { name: title, exact: true })
+  await expect(region).toBeVisible()
+  return region
+}
+
+/** The assistant's section, under "In and out". */
+export const assistant = (page: Page): Promise<Locator> => inSettings(page, 'Assistant')
 
 /** Direction is up, its first read has landed, and its type has loaded. */
 export async function directionReady(page: Page): Promise<Direction> {

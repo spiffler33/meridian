@@ -55,11 +55,11 @@ test('open, the mark and the lights are still there, then the paper from the top
   // from where the pointer last was, as browsers rightly have it.
   await page.reload()
   await page.locator('.now-frame').waitFor()
-  const order = await tabThrough(page, 13)
+  const order = await tabThrough(page, 14)
   expect(order[0]).toBe('Meridian, open Direction')
   expect(order.slice(1, 6)).toEqual(LIGHTS)
   expect(order[6]).toBe('Tuesday, 12 January. Collapse Field Journal and return to Lakeside')
-  expect(order.slice(7)).toEqual(['Mark Project sign-off done', 'Now', 'Direction', 'Pulse, capture a note', 'Read', 'Year'])
+  expect(order.slice(7)).toEqual(['Mark Project sign-off done', 'Commitments', 'Now', 'Direction', 'Pulse, capture a note', 'Read', 'Year'])
 })
 
 test('a key that opens the journal goes to its header, and the key that closes it goes back', async ({ page }) => {
@@ -253,10 +253,13 @@ test('a visible ring marks every control the keyboard can reach', async ({ page 
       const ring = await page.evaluate(() => {
         const element = document.activeElement
         if (!element || element === document.body) return 'nowhere'
-        const drawn = [element, ...element.querySelectorAll('*')].some(part => {
-          const style = getComputedStyle(part)
-          return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2
-        })
+        // On the control, or on what it is drawn with: a light wears its ring round its head.
+        const drawn = [element, ...element.querySelectorAll('*')].some(part =>
+          [null, '::before'].some(pseudo => {
+            const style = getComputedStyle(part, pseudo)
+            return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2
+          })
+        )
         return drawn ? 'ring' : `none on ${element.className}`
       })
       // Past the last control, focus is with the browser for a moment.

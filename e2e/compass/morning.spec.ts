@@ -89,7 +89,7 @@ async function covered(page: Page): Promise<string[]> {
 
 const EVERY_PART = MORNING_PARTS.map(part => part.id).sort()
 
-withService.fixme('one note that covers all three parts releases the morning, with one tap and once', waits, async ({ page, wire, service }) => {
+withService('one note that covers all three parts releases the morning, with one tap and once', waits, async ({ page, wire, service }) => {
   service.when(COVERED, { morning: EVERY_PART })
   await seed(page, wire, { ...workingMorning(), meta: service.switchedOn })
   const receipt = await understood(await say(page, COVERED))
@@ -111,7 +111,7 @@ withService.fixme('one note that covers all three parts releases the morning, wi
   expect(service.timesAsked()).toBe(1)
 })
 
-withService.fixme('closing the sheet on it covers nothing, and taking it back puts the morning back', waits, async ({ page, wire, service }) => {
+withService('closing the sheet on it covers nothing, and taking it back puts the morning back', waits, async ({ page, wire, service }) => {
   service.when(COVERED, { morning: ['all'] })
   await seed(page, wire, { ...workingMorning(), meta: service.switchedOn })
   await understood(await say(page, COVERED))
@@ -128,7 +128,7 @@ withService.fixme('closing the sheet on it covers nothing, and taking it back pu
   await expect(heading).not.toContainText('Open until 18:30')
 })
 
-withService.fixme('working on after it is covered brightens nothing and asks for nothing', waits, async ({ page, wire, service }) => {
+withService('working on after it is covered brightens nothing and asks for nothing', waits, async ({ page, wire, service }) => {
   service.when(COVERED, { morning: EVERY_PART }).when(STILL_AT_IT, {})
   await seed(page, wire, { ...workingMorning(), meta: service.switchedOn })
   await cover(page, COVERED)
@@ -147,7 +147,7 @@ withService.fixme('working on after it is covered brightens nothing and asks for
   await expect(pill).toHaveAccessibleName(/^18:30 Late call, /)
 })
 
-withService.fixme('two parts of three leave one, and past the cutoff even that is not asked for', waits, async ({ page, wire, service }) => {
+withService('two parts of three leave one, and past the cutoff even that is not asked for', waits, async ({ page, wire, service }) => {
   const TWO_OF_THREE = 'Replies and the team are sorted'
   service.when(TWO_OF_THREE, { morning: ['replies', 'team'] })
   await seed(page, wire, { ...workingMorning(), meta: service.switchedOn })

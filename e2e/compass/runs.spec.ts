@@ -30,14 +30,14 @@ const ALL_THREE = [
 ] as const
 const waits = { annotation: { type: 'waits for', description: 'engine (runs) and lights (the row and the month)' } }
 
-test.fixme('the last confirmed twenty-three stay in view beside the gap, and nothing asks for the gap', waits, async ({ page, wire }) => {
+test('the last confirmed twenty-three stay in view beside the gap, and nothing asks for the gap', waits, async ({ page, wire }) => {
   await seed(page, wire, twentyThreeDays())
   const { now } = await sceneReady(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await now.innerText()).not.toMatch(REPROACH)
 
   const health = await openLight(page, 'Health')
-  await expect(health.row(STRETCH.name).line).toContainText(/\blast run 23 days\b/i)
+  await expect(health.row(STRETCH.name).line).toContainText(/\blast run 23 days\b/i, { useInnerText: true })
   expect(await health.sheet.innerText()).not.toMatch(REPROACH)
   const month = await health.month(STRETCH.name)
   const seen = await month.days([...daysFrom('2027-01-01', RUN.last), ...GAP, TODAY])
@@ -54,7 +54,7 @@ test.fixme('the last confirmed twenty-three stay in view beside the gap, and not
 })
 
 for (const { said, ...when } of ALL_THREE) {
-  withService.fixme(
+  withService(
     `“${said}” joins them: twenty-six`,
     { annotation: { type: 'waits for', description: 'pulse: a report over several expressly stated days' } },
     async ({ page, wire, service }) => {
@@ -64,38 +64,38 @@ for (const { said, ...when } of ALL_THREE) {
       await expect.poll(async () => (await standingOn(page)).map(fact => fact.day)).toEqual([...GAP, TODAY])
       await done(page)
       const health = await openLight(page, 'Health')
-      await expect(health.row(STRETCH.name).line).toContainText(/\b26 days in a row\b/i)
-      await expect(health.row(STRETCH.name).line).not.toContainText(/last run/i)
+      await expect(health.row(STRETCH.name).line).toContainText(/\b26 days in a row\b/i, { useInnerText: true })
+      await expect(health.row(STRETCH.name).line).not.toContainText(/last run/i, { useInnerText: true })
     }
   )
 }
 
-test.fixme('checked one day at a time in the month, the same three days join it too', waits, async ({ page, wire }) => {
+test('checked one day at a time in the month, the same three days join it too', waits, async ({ page, wire }) => {
   await seed(page, wire, twentyThreeDays())
   const health = await openLight(page, 'Health')
   await health.check(STRETCH.name)
   // Today alone is not a run yet, and the twenty-three have not gone anywhere.
-  await expect(health.row(STRETCH.name).line).toContainText(/\blast run 23 days\b/i)
+  await expect(health.row(STRETCH.name).line).toContainText(/\blast run 23 days\b/i, { useInnerText: true })
   const month = await health.month(STRETCH.name)
   for (const day of GAP) await month.check(day)
   expect((await month.days(GAP)).confirmed).toEqual([...GAP])
   await month.back()
-  await expect(health.row(STRETCH.name).line).toContainText(/\b26 days in a row\b/i)
+  await expect(health.row(STRETCH.name).line).toContainText(/\b26 days in a row\b/i, { useInnerText: true })
 })
 
-test.fixme('two new days after a blank one are a run of their own, and the twenty-three are still to be seen', waits, async ({ page, wire }) => {
+test('two new days after a blank one are a run of their own, and the twenty-three are still to be seen', waits, async ({ page, wire }) => {
   const scenario = twentyThreeDays()
   const since = new CompassDevice('fade0007').tap(STRETCH.id, GAP[1]).tap(STRETCH.id, TODAY, sgt(TODAY, '07:10'))
   await seed(page, wire, { ...scenario, events: [...scenario.events, ...since.events] })
   const health = await openLight(page, 'Health')
-  await expect(health.row(STRETCH.name).line).toContainText(/\b2 days in a row\b/i)
+  await expect(health.row(STRETCH.name).line).toContainText(/\b2 days in a row\b/i, { useInnerText: true })
   const month = await health.month(STRETCH.name)
   // NEXT.md: "never bridge an unknown gap. Keep the previous confirmed run visible." Starting again must not look like losing it.
-  await expect(month.sheet).toContainText(/\b23 days\b/)
+  await expect(month.sheet).toContainText(/\b23 days\b/, { useInnerText: true })
   expect(await month.status(GAP[0])).toBe('unknown')
 })
 
-test.fixme('a day the owner says was missed ends the run, and nothing joins across it', waits, async ({ page, wire }) => {
+test('a day the owner says was missed ends the run, and nothing joins across it', waits, async ({ page, wire }) => {
   const scenario = twentyThreeDays()
   const more = new CompassDevice('fade0007')
     .missed(STRETCH.id, GAP[0], sgt(GAP[0], '21:00'))
@@ -103,14 +103,14 @@ test.fixme('a day the owner says was missed ends the run, and nothing joins acro
     .tap(STRETCH.id, TODAY, sgt(TODAY, '07:10'))
   await seed(page, wire, { ...scenario, events: [...scenario.events, ...more.events] })
   const health = await openLight(page, 'Health')
-  await expect(health.row(STRETCH.name).line).toContainText(/\b2 days in a row\b/i)
-  await expect(health.row(STRETCH.name).line).not.toContainText(/\b2[456] days\b/)
+  await expect(health.row(STRETCH.name).line).toContainText(/\b2 days in a row\b/i, { useInnerText: true })
+  await expect(health.row(STRETCH.name).line).not.toContainText(/\b2[456] days\b/, { useInnerText: true })
   const month = await health.month(STRETCH.name)
   expect(await month.status(GAP[0])).toBe('missed')
   expect(await month.sheet.innerText()).not.toMatch(REPROACH)
 })
 
-test.fixme('taking a check back never says it was not done; that is a control of its own, and can be taken back too', waits, async ({ page, wire }) => {
+test('taking a check back never says it was not done; that is a control of its own, and can be taken back too', waits, async ({ page, wire }) => {
   await seed(page, wire, twentyThreeDays())
   const health = await openLight(page, 'Health')
   const month = await health.month(STRETCH.name)
@@ -127,16 +127,16 @@ test.fixme('taking a check back never says it was not done; that is a control of
   expect(await standingOn(page)).toEqual([])
 })
 
-test.fixme('an unfinished today breaks nothing, and neither does midnight', waits, async ({ page, wire }) => {
+test('an unfinished today breaks nothing, and neither does midnight', waits, async ({ page, wire }) => {
   const scenario = twentyThreeDays()
   // Half past eleven on the evening after the twenty-third day, with that day not yet mentioned.
   await seed(page, wire, { ...scenario, at: sgt('2027-01-10', '23:30') })
   let health = await openLight(page, 'Health')
-  await expect(health.row(STRETCH.name).line).toContainText(/\b23 days in a row\b/i)
+  await expect(health.row(STRETCH.name).line).toContainText(/\b23 days in a row\b/i, { useInnerText: true })
   await health.close()
   await page.clock.runFor(31 * MINUTE)
   await launch(page)
   health = await openLight(page, 'Health')
-  await expect(health.row(STRETCH.name).line, 'now a day is blank, and the run is the last one').toContainText(/\blast run 23 days\b/i)
+  await expect(health.row(STRETCH.name).line, 'now a day is blank, and the run is the last one').toContainText(/\blast run 23 days\b/i, { useInnerText: true })
   expect(await health.sheet.innerText()).not.toMatch(REPROACH)
 })

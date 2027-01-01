@@ -165,16 +165,16 @@ test('nothing spins, and nothing is said to be loading', async ({ page, origin }
 
 test('an older view opens on paper, not on the dark', async ({ page, origin }) => {
   const releaseApp = origin.hold(appScript())
-  void page.goto(`${origin.url}/#view=tower`, { waitUntil: 'commit' }).catch(() => undefined)
+  void page.goto(`${origin.url}/#view=records`, { waitUntil: 'commit' }).catch(() => undefined)
   await page.waitForFunction(() => document.styleSheets.length > 0)
   await expect(page.locator('html')).toHaveAttribute('data-boot', 'view')
   const holding = await photograph(page)
-  expectDaylight(holding, 'tower, before the app')
+  expectDaylight(holding, 'older records, before the app')
   expect(coloursDown(holding), 'no lake behind a view that is not Now').toBe(1)
 
   releaseApp()
   await appReady(page)
-  expectDaylight(await photograph(page), 'tower')
+  expectDaylight(await photograph(page), 'older records')
 })
 
 test('a device that chose the night palette still opens Now in daylight, and keeps its choice', async ({ page }) => {
@@ -189,7 +189,7 @@ test('a device that chose the night palette still opens Now in daylight, and kee
   expectDaylight(now, 'Now, with night chosen')
   expectSky(now, 'Now, with night chosen')
 
-  await page.goto('/#view=tower')
+  await page.goto('/#/read')
   await appReady(page)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night')
   // The harness can tell the difference, which is what makes the rest mean anything.

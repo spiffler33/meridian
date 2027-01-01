@@ -14,7 +14,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 
 import { SIGN_OFF, walkthroughB } from '../fixtures/scenarios'
-import { directionReady } from '../support/direction'
+import { directionReady, inSettings } from '../support/direction'
 import { sgt } from '../support/instants'
 import { AREA_LABELS, sceneReady, settled } from '../support/scene'
 import { FAKE_TOKEN, jumpTo, launch, queuedEvents, seed } from '../support/seed'
@@ -92,20 +92,21 @@ test.describe('with no token', () => {
     await health.getByRole('button', { name: 'Save' }).click()
     await expect(area('Body')).toBeVisible()
     await health.getByRole('button', { name: 'Add to Body' }).click()
-    await health.getByLabel('In your own words').fill('Swim when the lido is open')
-    await health.getByRole('button', { name: 'Save' }).click()
+    await health.getByLabel('Name', { exact: true }).fill('Swim when the lido is open')
+    await health.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(health.getByRole('paragraph').filter({ hasText: 'Swim when the lido is open' })).toBeVisible()
     await health.getByRole('button', { name: 'Enough for now' }).click()
     await expect(health.getByText('Noted: enough for now.')).toBeVisible()
 
     await addContext({ name: 'Kite festival week', from: '2027-01-11', through: '2027-01-17', areas: ['Family'] })
     await expect(section('Contexts').getByText('Kite festival week')).toBeVisible()
-    const morning = section('Work morning')
+    // The work morning and the settings file are in Settings now.
+    const morning = await inSettings(page, 'Work morning')
     await morning.getByRole('button', { name: 'Set one up' }).click()
     await morning.getByRole('button', { name: 'Turn on' }).click()
     await expect(morning.getByRole('button', { name: 'Turn off' })).toBeVisible()
 
-    const file = section('Settings file')
+    const file = await inSettings(page, 'Settings file')
     const handed = page.waitForEvent('download')
     await file.getByRole('button', { name: 'Export settings' }).click()
     await handed
@@ -191,9 +192,10 @@ test('a settings file holds what it says and no secret', async ({ page, wire }) 
     '/#view=direction'
   )
   // A key is present, so the coder may be asked. Its host answers nothing.
-  const { section } = await directionReady(page)
+  await directionReady(page)
+  const file = await inSettings(page, 'Settings file')
   const handed = page.waitForEvent('download')
-  await section('Settings file').getByRole('button', { name: 'Export settings' }).click()
+  await file.getByRole('button', { name: 'Export settings' }).click()
   const download = await handed
   expect(download.suggestedFilename()).toBe('meridian-settings-2027-01-12.json')
   const stream = await download.createReadStream()
@@ -224,7 +226,7 @@ test('a host that repeats the token back does not get it onto the page', async (
   await expect(sheet).toContainText('backup failed')
   expect(await page.locator('body').innerText()).not.toContain(FAKE_TOKEN)
   await launch(page, '/#view=settings')
-  await expect(page.getByRole('heading', { name: 'settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   expect(await page.locator('body').innerText()).not.toContain(FAKE_TOKEN)
   expect(page.url()).not.toContain(FAKE_TOKEN)
 })

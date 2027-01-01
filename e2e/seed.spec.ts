@@ -13,12 +13,12 @@ import { workerInControl } from './support/assets'
 import { MINUTE, sgt, sgtDay, sgtTime } from './support/instants'
 import { FakeDevice, journalFiles } from './support/journal'
 import { appReady, jumpTo, launch, readStore, seed, startClock, writeStores } from './support/seed'
+import { sceneReady } from './support/scene'
 import { expect, test } from './support/test'
 
 test('a seeded commitment is in Tower', async ({ page, wire }) => {
   await seed(page, wire, walkthroughB(), '/#view=tower')
-  await expect(page.getByText('Project sign-off')).toBeVisible()
-  await expect(page.getByText('nothing needs attention right now')).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Commitments' }).getByText('Project sign-off')).toBeVisible()
 })
 
 test('a seeded pulse is on the Pulse page at its local time', async ({ page, wire }) => {
@@ -41,15 +41,10 @@ test('a seeded pulse is on the Pulse page at its local time', async ({ page, wir
 })
 
 test('a seeded mirror is the shape of the day', async ({ page, wire }) => {
-  await seed(page, wire, walkthroughB(), '/#view=tower')
-  const shape = page.locator('section', { has: page.getByRole('heading', { name: 'Day shape' }) })
-  await expect(shape.getByText('16:00–17:00')).toBeVisible()
-  await expect(shape.getByText('Gym')).toBeVisible()
-  await expect(shape.getByText('17:30–18:00')).toBeVisible()
-  await expect(shape.getByText('Team call')).toBeVisible()
-  await expect(shape.getByText('19:00–20:00')).toBeVisible()
-  await expect(shape.getByText('Home')).toBeVisible()
-  await expect(shape.getByText('mirror stale since')).toHaveCount(0)
+  await seed(page, wire, walkthroughB())
+  const { pill, rows } = await sceneReady(page)
+  await pill.click()
+  await expect(rows).toHaveText([/16:00.*Gym/, /17:30.*Team call/, /19:00.*Home/])
   // The device is connected, so the app did ask whether the mirror had moved —
   // and the only GitHub it can reach is the one in this process.
   await expect.poll(() => wire.calls().map(call => call.path)).toContainEqual(
@@ -74,7 +69,7 @@ test('a seeded profile survives an offline reload', async ({ page, wire, origin 
   )
 
   await page.goto(`${origin.url}/#view=settings`)
-  const name = page.locator('input[value="Test Owner"]')
+  const name = page.getByLabel('daily kcal target').and(page.locator('[value="2100"]'))
   await expect(name).toBeVisible()
 
   await origin.stop()
@@ -90,8 +85,7 @@ test('a blank profile opens every view, empty and without an error', async ({ pa
     await expect(page.getByText('something went wrong')).toHaveCount(0)
   }
   await launch(page, '/#view=tower')
-  await expect(page.getByText('nothing needs attention right now')).toBeVisible()
-  await expect(page.getByText('no events mirrored today')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Something to do' })).toBeVisible()
   // Opening every view is reading, and reading writes nothing.
   expect(await readStore(page, 'outbox')).toEqual([])
 })
