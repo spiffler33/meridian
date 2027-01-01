@@ -46,11 +46,14 @@ import { SheetBoundaryContext } from '../components/lake/Sheet';
 import { Icon } from '../components/lake/icons';
 import { useLayer } from '../hooks/useLayer';
 import { isLayerOpen } from '../lib/layers';
+import './habits.css';
+import { HabitSheet } from './HabitSheet';
 import { Journal } from './Journal';
 import { Lights } from './Lights';
 import './now.css';
 import { BackupSheet, LightSheet, WhySheet } from './sheets';
 import { createTravel } from './travel';
+import { useHabits } from './useHabits';
 import { usePaperFit } from './usePaperFit';
 import type { NowModel } from './viewModel';
 
@@ -93,6 +96,9 @@ export function NowView({ model, children }: NowViewProps) {
 
   const paperId = useId();
   const news = useHeadingNews(ready, view.headline, view.caption);
+  // One of these for the scene: a circle tapped in a sheet, in a habit's month
+  // and on the paper is the same circle.
+  const habits = useHabits(model.habits);
 
   // The frame, held in state because the sheets draw inside it and need the
   // element itself.
@@ -240,7 +246,7 @@ export function NowView({ model, children }: NowViewProps) {
             </button>
           </div>
 
-          <Lights lights={view.lights} />
+          <Lights lights={view.lights} ready={ready} />
 
           <div className="now-overview" inert={open}>
             <div className="now-later-row">
@@ -294,6 +300,7 @@ export function NowView({ model, children }: NowViewProps) {
           id={paperId}
           view={view}
           commands={commands}
+          habits={habits}
           open={open}
           onFold={foldJournal}
           paperRef={paperRef}
@@ -311,8 +318,10 @@ export function NowView({ model, children }: NowViewProps) {
           <SheetBoundaryContext.Provider value={frame}>
             <WhySheet model={model} />
             {view.lights.map(light => (
-              <LightSheet key={light.area} model={model} light={light} />
+              <LightSheet key={light.area} model={model} light={light} habits={habits} />
             ))}
+            {/* After the lights' own, because it opens over them. */}
+            <HabitSheet habits={habits} lights={view.lights} ready={ready} goDirection={commands.goDirection} />
             <BackupSheet />
             {children}
           </SheetBoundaryContext.Provider>

@@ -9,9 +9,11 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 
+import { Destinations } from '../components/Destinations';
 import { Icon } from '../components/lake/icons';
-import type { IconName } from '../components/lake/icons';
 import type { Area } from '../direction/types';
+import { TodaysHabits } from './TodaysHabits';
+import type { Habits } from './useHabits';
 import type { AgendaRowVM, NowCommands, NowViewModel } from './viewModel';
 
 /**
@@ -56,29 +58,11 @@ function AgendaRow({ row }: { row: AgendaRowVM }) {
   );
 }
 
-function DockItem({
-  icon,
-  label,
-  current = false,
-  onClick,
-}: {
-  icon: IconName;
-  label: string;
-  current?: boolean;
-  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
-}) {
-  return (
-    <button type="button" className="now-dock-item" aria-current={current ? 'page' : undefined} onClick={onClick}>
-      <Icon name={icon} />
-      {label}
-    </button>
-  );
-}
-
 export interface JournalProps {
   id: string;
   view: NowViewModel;
   commands: NowCommands;
+  habits: Habits;
   open: boolean;
   /** Fold it: the header, and the dock's own Now. */
   onFold: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -91,13 +75,14 @@ export const Journal = memo(function Journal({
   id,
   view,
   commands,
+  habits,
   open,
   onFold,
   paperRef,
   pageRef,
   foldRef,
 }: JournalProps) {
-  const { action, agenda, allDay, calendarNote, choices, earlierUndo, ready } = view;
+  const { action, agenda, allDay, calendarNote, choices, earlierUndo, lights, ready } = view;
   const check = useRef<HTMLButtonElement>(null);
 
   // Whether there is more below the last line on screen. Kept on the element
@@ -214,24 +199,20 @@ export const Journal = memo(function Journal({
                 <p className="now-quiet now-allday">Nothing else scheduled.</p>
               )}
             </div>
+
+            <TodaysHabits habits={habits} lights={lights} journalOpen={open} pageRef={pageRef} />
           </>
         ) : null}
       </div>
 
-      <nav className="now-dock" aria-label="Meridian">
-        <DockItem icon="compass" label="Now" current onClick={onFold} />
-        <DockItem icon="signpost" label="Direction" onClick={() => commands.goDirection()} />
-        <button
-          type="button"
-          className="now-pulse"
-          aria-label="Pulse, capture a note"
-          onClick={() => commands.capture()}
-        >
-          <Icon name="mic" strokeWidth={2.05} />
-        </button>
-        <DockItem icon="book-open" label="Read" onClick={() => commands.goRead()} />
-        <DockItem icon="calendar-days" label="Year" onClick={() => commands.goYear()} />
-      </nav>
+      <Destinations
+        current="now"
+        onNow={onFold}
+        onDirection={commands.goDirection}
+        onCapture={commands.capture}
+        onRead={commands.goRead}
+        onYear={commands.goYear}
+      />
     </section>
   );
 });

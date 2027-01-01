@@ -12,6 +12,7 @@
  */
 
 import type { Area, Explanation, LightDetail, LightState } from '../direction/types';
+import type { HabitsPort } from './habitPorts';
 
 /** Which bundled glyph stands beside an agenda row. Chosen from the row's area, never from its words. */
 export type AgendaIcon = 'dumbbell' | 'phone' | 'house' | 'hammer' | 'coffee' | 'clock';
@@ -23,8 +24,14 @@ export interface LightVM {
   /** The area's fixed colour. */
   color: string;
   state: LightState;
-  /** Beam height as a percentage of its water box — one stable band per state. */
+  /** Beam height as a percentage of its water box: its level where there is one (levels.ts), else one stable band per state. */
   tall: number;
+  /**
+   * How lit it is, 0 … 1, where the projection says. Half is the approved
+   * drawing, and absent is exactly that. For drawing only: no surface prints it
+   * and no accessible name carries it.
+   */
+  lit?: number;
   /** The whole accessible name: label and state in words. */
   ariaLabel: string;
 }
@@ -125,12 +132,29 @@ export interface NowModel {
   lightDetail: (area: Area) => LightDetail | null;
   /** What tapping the heading shows. */
   explain: () => Explanation | null;
+  /** The five areas' habits: today's circles, their months, and the four things that can be said about a day. */
+  habits: HabitsPort;
 }
+
+const nobody = () => undefined;
+const nowhere = () => Promise.reject(new Error('There are no habits to write to.'));
+
+/** Habits where there are none: a scene with no store behind it, and the first moments of one that has. */
+export const NO_HABITS: HabitsPort = {
+  summaries: () => [],
+  month: () => null,
+  check: nowhere,
+  uncheck: nowhere,
+  markMissed: nowhere,
+  retract: nowhere,
+  subscribe: () => nobody,
+};
 
 /**
  * Beam heights per state. The reference's heights were illustrative; these are
- * the stable bands that replace them. No state is drawn as a failure: unknown
- * still has a visible, beautiful light.
+ * the stable bands that replace them, and the two ends of what a level can
+ * draw. No state is drawn as a failure: unknown still has a visible, beautiful
+ * light.
  */
 export const LIGHT_BANDS: Readonly<Record<LightState, number>> = {
   unknown: 42,

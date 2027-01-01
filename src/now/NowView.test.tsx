@@ -13,6 +13,7 @@ import { openLayer, openLayers, resetLayersForTest } from '../lib/layers';
 import { FIXTURES } from './dev/fixtures';
 import type { Fixture } from './dev/fixtures';
 import { NowView } from './NowView';
+import { NO_HABITS } from './viewModel';
 import type { NowCommands, NowModel, NowViewModel } from './viewModel';
 
 function commandSpies() {
@@ -33,6 +34,7 @@ function modelOf(fixture: Fixture, view: Partial<NowViewModel> = {}, commands: N
     commands,
     lightDetail: fixture.lightDetail,
     explain: () => fixture.explain,
+    habits: NO_HABITS,
   };
 }
 
@@ -342,8 +344,11 @@ describe('one tap deeper', () => {
     render(<NowView model={modelOf(FIXTURES.reference, {}, commands)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Health, some evidence this week' }));
     expect(openLayers()).toEqual(['sheet:light:health']);
-    const sheet = screen.getByRole('dialog', { name: 'Some evidence this week' });
-    expect(sheet).toHaveTextContent('Health / This week');
+    // Named by the area: with habits in it, it is a place the owner goes to do
+    // something, and "some evidence this week" is no name for one. The state is
+    // still said, under the name, in the same words as the light's own.
+    const sheet = screen.getByRole('dialog', { name: 'Health' });
+    expect(sheet).toHaveTextContent('TodayHealthSome evidence this week');
     const week = within(sheet).getByRole('list', { name: 'The last seven days' });
     expect(within(week).getAllByRole('listitem').map(day => day.textContent)).toEqual([
       'WWed 6 Jan, something recorded',
@@ -370,7 +375,8 @@ describe('one tap deeper', () => {
   it('with nothing behind it, says only what the scene already knew', () => {
     render(<NowView model={modelOf(FIXTURES.neutral)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Work, nothing recorded yet' }));
-    const sheet = screen.getByRole('dialog', { name: 'Nothing recorded yet' });
+    const sheet = screen.getByRole('dialog', { name: 'Work' });
+    expect(sheet).toHaveTextContent('Nothing recorded yet');
     expect(within(sheet).queryAllByRole('list')).toHaveLength(0);
     expect(within(sheet).getAllByRole('button').map(button => button.textContent)).toEqual([
       '',

@@ -21,7 +21,7 @@ const LAST_ROW_AIR_PX = 4;
 const NEXT_ROW_PEEK_PX = 22;
 
 /** Past the end of the closing motion, when nothing on the paper can be seen to change. */
-const FOLDED_AFTER_MS = 450;
+export const FOLDED_AFTER_MS = 450;
 
 /** The extra height, given where the glance ends and how tall the page is without any. */
 export function paperNeed(glanceBottomPx: number, pagePx: number, hasMore: boolean): number {
@@ -30,7 +30,10 @@ export function paperNeed(glanceBottomPx: number, pagePx: number, hasMore: boole
 
 function fit(frame: HTMLElement, page: HTMLElement, mayShrink: boolean): void {
   const rows = page.querySelectorAll('.now-row');
-  const last = rows[Math.min(rows.length, ROWS_AT_A_GLANCE) - 1] ?? page.lastElementChild;
+  // With three rows or fewer there is one more line to a glance where there are
+  // habits: the one that says they are there. Folded, it is a line and no more.
+  const foot = rows.length > ROWS_AT_A_GLANCE ? null : page.querySelector('.now-habits > h2');
+  const last = foot ?? rows[Math.min(rows.length, ROWS_AT_A_GLANCE) - 1] ?? page.lastElementChild;
   const before = Number.parseFloat(frame.style.getPropertyValue('--need')) || 0;
   // From nothing each time, so the answer never depends on the one before it.
   frame.style.setProperty('--need', '0px');

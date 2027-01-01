@@ -33,11 +33,23 @@ const FOCUSABLE =
 export interface SheetProps {
   open: boolean;
   onClose: () => void;
-  /** The dialog's accessible name. */
+  /** The dialog's accessible name, where it has no title to take it from. */
   label: string;
   /** The small uppercase line above the title. */
-  kicker?: string;
-  title?: string;
+  kicker?: React.ReactNode;
+  title?: React.ReactNode;
+  /**
+   * As tall as a sheet can be, whatever is in it. For one whose contents change
+   * height as they are used: anchored to the bottom edge, it would otherwise
+   * move its own controls out from under the thumb.
+   */
+  tall?: boolean;
+  /**
+   * Another sheet is open over this one. It stays where it is and as it was, so
+   * that it is already there when the other leaves, and until then it is inert
+   * and is not a dialog: there is one dialog at a time, and it is the top one.
+   */
+  behind?: boolean;
   /**
    * Where focus goes when the sheet opens: the close button (default), or the
    * first field — for a sheet whose whole point is typing.
@@ -50,7 +62,17 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
 }
 
-export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'close', children }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  label,
+  kicker,
+  title,
+  tall = false,
+  behind = false,
+  initialFocus = 'close',
+  children,
+}: SheetProps) {
   const boundary = useContext(SheetBoundaryContext);
   const titleId = useId();
 
@@ -111,7 +133,15 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
     if (mounted) return;
     const origin = opener.current;
     opener.current = null;
-    if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
+    if (!(origin instanceof HTMLElement)) return;
+    if (origin.isConnected && origin !== document.body) {
+      origin.focus({ preventScroll: true });
+      return;
+    }
+    // Whatever opened it is not there to go back to: the page was reloaded with
+    // two sheets up, or the row is gone. If there is a sheet under this one the
+    // keyboard belongs in it, not on the scene behind them both.
+    document.querySelector<HTMLElement>('[role="dialog"] > .lk-close')?.focus({ preventScroll: true });
   }, [mounted]);
 
   const onKeyDown = useCallback(
@@ -126,8 +156,10 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
         return;
       }
       if (event.key !== 'Tab') return;
+      // `tabIndex`, because a grid of thirty days is one stop: the rest of them
+      // can hold focus and are not places Tab goes.
       const items = Array.from(sheet.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
-        item => item.offsetParent !== null || item === document.activeElement
+        item => item.tabIndex >= 0 && (item.offsetParent !== null || item === document.activeElement)
       );
       if (items.length === 0) return;
       const first = items[0];
@@ -149,6 +181,7 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
     <div
       className={`lk-mask${boundary ? '' : ' lk-mask-viewport'}`}
       data-shown={shown && open ? 'true' : 'false'}
+      inert={behind}
       onKeyDown={onKeyDown}
     >
       {/* The mask is a real control: a tap outside is a way back, and it has to be reachable without a pointer. */}
@@ -164,9 +197,9 @@ export function Sheet({ open, onClose, label, kicker, title, initialFocus = 'clo
       <div className="lk lk-frame">
       <div
         ref={sheet}
-        className="lk-sheet"
-        role="dialog"
-        aria-modal="true"
+        className={`lk-sheet${tall ? ' lk-sheet-tall' : ''}`}
+        role={behind ? undefined : 'dialog'}
+        aria-modal={behind ? undefined : 'true'}
         aria-label={title ? undefined : label}
         aria-labelledby={title ? titleId : undefined}
       >

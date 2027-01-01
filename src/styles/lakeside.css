@@ -293,6 +293,16 @@
   transform: translate3d(0, 0, 0);
 }
 
+.lk-sheet-tall {
+  height: 88%;
+}
+
+/* Two sheets, one over the other, are one darkening of the lake: the upper one
+   brings no mask of its own. */
+.lk-mask ~ .lk-mask {
+  background: none;
+}
+
 .lk-close {
   position: absolute;
   top: max(10px, 3.7cqw);

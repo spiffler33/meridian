@@ -33,6 +33,8 @@ import { onPushFailure } from '../lib/github';
 import { scheduleFlush } from '../lib/sync';
 import { completeCommitment, saveContext, setAreaLink, undoLastCommand } from '../services/direction';
 import { buildProjectionInput } from '../services/directionInput';
+import { liveHabits } from '../services/habits';
+import { atLevel } from './levels';
 import type { NowModel, NowViewModel } from './viewModel';
 import { LIGHT_BANDS, LIGHT_STATE_WORDS } from './viewModel';
 
@@ -298,10 +300,13 @@ export function useNow(options: UseNowOptions): UseNowResult {
 
   const view = useMemo<NowViewModel>(() => {
     if (frame === null) return WAITING;
+    const { input, projection, backupFailing } = frame;
+    const words = presentNow(input, projection);
     return {
       ready: true,
-      ...presentNow(frame.input, frame.projection),
-      backupFailing: frame.backupFailing,
+      ...words,
+      lights: words.lights.map(light => atLevel(light, projection.levels?.[light.area])),
+      backupFailing,
     };
   }, [frame]);
 
@@ -311,6 +316,7 @@ export function useNow(options: UseNowOptions): UseNowResult {
       commands: { act, undo, choose, goDirection, goRead, goYear, capture },
       lightDetail: detail,
       explain: why,
+      habits: liveHabits().habits,
       frame,
       refresh,
     }),

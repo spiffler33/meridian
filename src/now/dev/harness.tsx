@@ -6,6 +6,15 @@
  * `wait=400` holds the not-ready frame for that long before the words arrive,
  * as the first moments of a real launch do.
  *
+ *   /dev/now-harness.html?scenario=habits&slow=800&refuse=1&today=2027-01-16
+ *
+ * `habits` and `habit-states` have habits in them, kept in memory, and
+ * `habits=ordinary` or `habits=states` puts the same ones in any other. `slow`
+ * is how long each write takes to land, `refuse` turns every one of them away,
+ * `today` moves the day they are asked about and `week` the day a week starts
+ * on. `levels=0.3,0.5,0.65,0.8,1` draws the five lights at those brightnesses,
+ * whatever is in them.
+ *
  * It stands in for the parts of the shell the scene leans on — Escape closes
  * the topmost layer, another view replaces this one and Back brings it back —
  * and records every command the scene issues on `window.nowHarness`, so a
@@ -14,7 +23,7 @@
  * Development only. The app never imports it.
  */
 
-import { StrictMode, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { StrictMode, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import '../../index.css';
@@ -22,20 +31,33 @@ import '../../styles/lakeside.css';
 import { Sheet } from '../../components/lake/Sheet';
 import { useLayer } from '../../hooks/useLayer';
 import { closeTopLayer, openLayer } from '../../lib/layers';
+import { atLevel } from '../levels';
 import { NowView } from '../NowView';
-import type { NowModel } from '../viewModel';
+import { rippleArea, stillArea } from '../ripple';
+import { NO_HABITS } from '../viewModel';
+import type { NowModel, NowViewModel } from '../viewModel';
 import { FIXTURES, isScenario } from './fixtures';
 import type { Fixture } from './fixtures';
+import { createHabitFixture } from './habitFixture';
+import type { HabitFixture } from './habitFixture';
+import { EVERY_STATE, ORDINARY } from './habitScenarios';
 
 declare global {
   interface Window {
-    /** Every command the scene has issued, in order. */
-    nowHarness?: { calls: string[] };
+    /**
+     * Every command the scene has issued, in order; the habits behind it, where
+     * the scenario has any; and the ripple, for asking what a receipt would do.
+     */
+    nowHarness?: {
+      calls: string[];
+      habits?: HabitFixture;
+      rippleArea?: typeof rippleArea;
+      stillArea?: typeof stillArea;
+    };
   }
 }
 
 const calls: string[] = [];
-window.nowHarness = { calls };
 
 const query = new URLSearchParams(window.location.search);
 const asked = query.get('scenario');
@@ -43,6 +65,37 @@ const fixture: Fixture = FIXTURES[isScenario(asked) ? asked : 'reference'];
 const scale = query.get('scale');
 if (scale) document.documentElement.style.setProperty('--lk-scale', scale);
 const waitMs = Number(query.get('wait') ?? 0);
+
+const lent = { ordinary: ORDINARY, states: EVERY_STATE }[query.get('habits') ?? ''] ?? fixture.habits;
+const habits: HabitFixture | undefined =
+  lent === undefined
+    ? undefined
+    : createHabitFixture({
+        ...lent,
+        today: query.get('today') ?? lent.today,
+        weekStart: Number(query.get('week') ?? 1),
+        delayMs: Number(query.get('slow') ?? 0),
+        failing: query.has('refuse'),
+      });
+window.nowHarness = { calls, habits, rippleArea, stillArea };
+
+const asLevels = query.get('levels')?.split(',').map(Number);
+
+/** The lights at their levels: the ones asked for, else what the habits come to, else as the scenario drew them. */
+function lit(view: NowViewModel): NowViewModel {
+  if (asLevels === undefined && habits === undefined) return view;
+  return {
+    ...view,
+    lights: view.lights.map((light, index) => {
+      const asked = asLevels?.[index];
+      if (asked !== undefined) {
+        return atLevel(light, { brightness: asked, height: (asked - 0.3) / 0.7, weighted: true, contributions: [] });
+      }
+      const level = habits?.level(light.area);
+      return level?.weighted ? atLevel(light, level) : light;
+    }),
+  };
+}
 
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener('hashchange', listener);
@@ -76,6 +129,8 @@ function Harness() {
   const [acted, setActed] = useState(false);
   const [takenBack, setTakenBack] = useState(false);
   const [ready, setReady] = useState(waitMs === 0);
+  const [asOf, changed] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => habits?.subscribe(changed), []);
 
   useEffect(() => {
     if (waitMs === 0) return;
@@ -93,15 +148,18 @@ function Harness() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const shown = !ready
+    ? FIXTURES.waiting.view
+    : takenBack && fixture.takenBack
+      ? fixture.takenBack
+      : acted && fixture.after
+        ? fixture.after
+        : fixture.view;
+  const view = useMemo(() => ({ ...lit(shown), asOf }), [shown, asOf]);
+
   const model = useMemo<NowModel>(
     () => ({
-      view: !ready
-        ? FIXTURES.waiting.view
-        : takenBack && fixture.takenBack
-          ? fixture.takenBack
-          : acted && fixture.after
-            ? fixture.after
-            : fixture.view,
+      view,
       commands: {
         act: () => {
           calls.push('act');
@@ -124,8 +182,9 @@ function Harness() {
       },
       lightDetail: fixture.lightDetail,
       explain: () => fixture.explain,
+      habits: habits ?? NO_HABITS,
     }),
-    [acted, ready, takenBack]
+    [view]
   );
 
   if (hash.startsWith('#view=')) {

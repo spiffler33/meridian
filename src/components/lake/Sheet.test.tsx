@@ -83,6 +83,51 @@ describe('a sheet opened by a layer', () => {
   });
 });
 
+describe('a sheet over another', () => {
+  function Two({ upper }: { upper: boolean }) {
+    return (
+      <>
+        <Sheet open onClose={() => undefined} label="Health" title="Health" behind={upper}>
+          <button type="button">a habit</button>
+        </Sheet>
+        <Sheet open={upper} onClose={() => undefined} label="A habit" title="A habit" tall>
+          <button type="button">a day</button>
+        </Sheet>
+      </>
+    );
+  }
+
+  it('is the only dialog, and the one under it is where it was when it goes', async () => {
+    const { rerender } = render(<Two upper={false} />);
+    await act(() => pause(50));
+    const row = screen.getByRole('button', { name: 'a habit' });
+    row.focus();
+
+    rerender(<Two upper />);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: 'A habit' })).toBeInTheDocument();
+    expect(row.closest('.lk-mask')).toHaveAttribute('inert');
+    await act(() => pause(50));
+    expect(document.activeElement?.closest('[role="dialog"]')).toBe(screen.getByRole('dialog', { name: 'A habit' }));
+
+    rerender(<Two upper={false} />);
+    expect(row.closest('.lk-mask')).not.toHaveAttribute('inert');
+    await act(() => pause(300));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(row).toHaveFocus();
+  });
+
+  it('with nothing to go back to, hands the keyboard to the sheet under it', async () => {
+    // A reload with both of them up: nothing on this page opened either.
+    const { rerender } = render(<Two upper />);
+    await act(() => pause(50));
+    (document.activeElement as HTMLElement).blur();
+    rerender(<Two upper={false} />);
+    await act(() => pause(300));
+    expect(document.activeElement?.closest('[role="dialog"]')).toBe(screen.getByRole('dialog', { name: 'Health' }));
+  });
+});
+
 describe('a sheet as a modal', () => {
   function Plain({ onClose }: { onClose: () => void }) {
     return (
@@ -102,6 +147,23 @@ describe('a sheet as a modal', () => {
     render(<Plain onClose={() => undefined} />);
     await act(() => pause(0));
     expect(document.activeElement).toBe(screen.getAllByRole('button', { name: 'Close' })[1]);
+  });
+
+  it('keeps Tab to the places Tab goes: the far end of a grid is not its last stop', () => {
+    render(
+      <Sheet open onClose={() => undefined} label="A month">
+        <button type="button">the one stop</button>
+        <button type="button" tabIndex={-1}>
+          another day
+        </button>
+      </Sheet>
+    );
+    // jsdom lays nothing out, so nothing has an offset parent: say that they do.
+    for (const button of screen.getAllByRole('button')) Object.defineProperty(button, 'offsetParent', { value: document.body });
+    const stop = screen.getByRole('button', { name: 'the one stop' });
+    stop.focus();
+    fireEvent.keyDown(stop, { key: 'Tab' });
+    expect(screen.getAllByRole('button', { name: 'Close' })[1]).toHaveFocus();
   });
 
   it('closes on Escape, and keeps the key from reaching whatever is underneath', () => {

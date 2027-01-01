@@ -12,6 +12,8 @@ import { AREAS, AREA_COLORS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import type { Area, DayCell, Explanation, LightDetail, LightState } from '../../direction/types';
 import type { AgendaRowVM, LightVM, NowViewModel } from '../viewModel';
 import { LIGHT_BANDS, LIGHT_STATE_WORDS } from '../viewModel';
+import type { HabitFixtureOptions } from './habitFixture';
+import { EVERY_STATE, ORDINARY, SENTENCES } from './habitScenarios';
 
 /** The specimen's separator: a dot with a hard space either side of it, inside ordinary ones. */
 const DOT = ' \u00a0·\u00a0 ';
@@ -24,6 +26,8 @@ export interface Fixture {
   takenBack?: NowViewModel;
   explain: Explanation | null;
   lightDetail: (area: Area) => LightDetail | null;
+  /** The five areas' habits, where the scenario has any. Made into a port by whoever draws it, so that no two share one. */
+  habits?: HabitFixtureOptions;
 }
 
 function light(area: Area, state: LightState, tall: number = LIGHT_BANDS[state], label?: string): LightVM {
@@ -233,6 +237,24 @@ function detailFor(area: Area): LightDetail {
 
 const nothing = () => null;
 
+/** The same detail, with the owner's own sentences beside it where the fixture has some. */
+function detailWithSentences(area: Area): LightDetail {
+  const sentences = SENTENCES[area];
+  return sentences === undefined ? detailFor(area) : Object.assign(detailFor(area), { sentences });
+}
+
+/** The same afternoon, lived in: habits in four of the five lights, and nothing owed in any of them. */
+const LIVED_IN: NowViewModel = {
+  ...REFERENCE,
+  lights: [
+    light('health', 'some'),
+    light('work', 'some'),
+    light('family', 'enough'),
+    light('build', 'attention'),
+    light('self', 'unknown'),
+  ],
+};
+
 export const FIXTURES = {
   reference: { view: REFERENCE, after: DONE, explain: EXPLAIN, lightDetail: detailFor },
   done: { view: DONE, after: REFERENCE, explain: EXPLAIN, lightDetail: detailFor },
@@ -242,6 +264,8 @@ export const FIXTURES = {
   long: { view: LONG, after: DONE, explain: EXPLAIN, lightDetail: detailFor },
   conflict: { view: CONFLICT, explain: EXPLAIN, lightDetail: detailFor },
   'backup-failing': { view: BACKUP_FAILING, after: DONE, explain: EXPLAIN, lightDetail: detailFor },
+  habits: { view: LIVED_IN, after: DONE, explain: EXPLAIN, lightDetail: detailWithSentences, habits: ORDINARY },
+  'habit-states': { view: LIVED_IN, after: DONE, explain: EXPLAIN, lightDetail: detailWithSentences, habits: EVERY_STATE },
 } as const satisfies Record<string, Fixture>;
 
 export type Scenario = keyof typeof FIXTURES;

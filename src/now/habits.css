@@ -1,0 +1,675 @@
+/*
+ * Habits — on a light's sheet, on a sheet of their own, and folded away at the
+ * foot of the Field Journal.
+ *
+ * The sheets' unit is the sheet's own width (`cqw`, as in lakeside.css), and
+ * every size has a floor in pixels. `--beam` is the area's colour, set on
+ * whatever holds these; everything else here is worked out from it, so that one
+ * set of rules draws all five.
+ *
+ * How a day stands is a shape before it is a colour. See HabitMark.tsx for
+ * which, and standing.ts for what a ceiling does to it.
+ */
+
+.hab,
+.now-habits {
+  /* The area's colour taken down far enough to be read as a line on paper. */
+  --edge: color-mix(in srgb, var(--beam) 72%, #123e52);
+  /* What is written on the full colour. Cream is not legible on amber. */
+  --on: #fffdf6;
+  --still: #7f9397;
+}
+
+:is(.hab, .now-habits)[data-area='family'],
+.now-habits [data-area='family'] {
+  --on: #43290a;
+}
+
+/* ── The head of a light's sheet ──────────────────────────────────────────── */
+
+.hab-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36em;
+}
+
+/* The light itself, as it stands on the water, beside its name. */
+.hab-lamp {
+  width: max(16px, 4.5cqw);
+  aspect-ratio: 1;
+  flex: none;
+  margin-left: 2px;
+  border: max(2px, 0.55cqw) solid #fffdf6;
+  border-radius: 50%;
+  background: radial-gradient(circle, white 0 15%, var(--beam) 50% 100%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--beam) 30%, transparent), 0 0 12px 2px
+    color-mix(in srgb, var(--beam) 42%, transparent);
+}
+
+.hab-state {
+  margin: calc(-1 * max(6px, 1.6cqw)) 0 0;
+}
+
+.hab-why {
+  margin: max(10px, 3cqw) 0 0;
+}
+
+/* ── A light's habits ─────────────────────────────────────────────────────── */
+
+.hab-list {
+  margin: max(10px, 3cqw) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Not a grid: when a scrollbar takes its few pixels and a line wraps, WebKit
+   leaves a grid's row the height it was, and one habit lies over the next. */
+.hab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: max(6px, 2cqw);
+}
+
+.hab-row > .hab-open {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.hab-row > .hab-mark {
+  flex: none;
+  margin-left: 8px;
+}
+
+/* Lines of their own, under both. */
+.hab-row > .hab-source {
+  flex: 0 0 calc(100% + 16px);
+}
+
+.hab-row > .hab-problem {
+  flex: 0 0 100%;
+}
+
+.hab-list > li + li {
+  border-top: 1px solid var(--lk-line);
+}
+
+.hab-open {
+  display: block;
+  min-height: 44px;
+  margin: 0;
+  border: none;
+  padding: max(12px, 3.4cqw) 0;
+  background: none;
+  color: var(--lk-ink);
+  text-align: left;
+}
+
+.hab-open:active {
+  opacity: 0.75;
+}
+
+/* A line under it has its own thumb's height, and brings the air with it. */
+.hab-row[data-sourced] .hab-open {
+  padding-bottom: 0;
+}
+
+.hab-row[data-sourced] .hab-source {
+  margin-bottom: max(4px, 1cqw);
+}
+
+.hab-title {
+  display: block;
+  font: 400 calc(var(--lk-scale) * max(15px, 4.25cqw)) / 1.25 var(--lk-sans);
+  overflow-wrap: anywhere;
+}
+
+.hab-title > svg {
+  width: 0.86em;
+  height: 0.86em;
+  margin-left: 0.18em;
+  color: #8ba0a4;
+  vertical-align: -0.1em !important;
+}
+
+.hab-now,
+.hab-history {
+  display: block;
+  margin-top: max(2px, 0.6cqw);
+  color: var(--lk-copy);
+  font: 400 calc(var(--lk-scale) * max(12px, 3.45cqw)) / 1.4 var(--lk-sans);
+}
+
+.hab-history {
+  color: var(--lk-quiet);
+}
+
+/* The owner's sentences that there is nothing to count in. Under the rows they
+   are the next line of the same list; on an area with no habit they stand alone,
+   and what follows them keeps its distance. */
+.hab-words {
+  margin: max(10px, 3cqw) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hab-list + .hab-words {
+  margin: 0;
+  border-top: 1px solid var(--lk-line);
+  padding-top: max(6px, 1.6cqw);
+}
+
+.hab-words > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hab-words p {
+  min-width: 0;
+  margin: 0;
+  padding: max(6px, 1.6cqw) 0;
+  color: #344e57;
+  font: 400 calc(var(--lk-scale) * max(13px, 4cqw)) / 1.4 var(--lk-sans);
+  overflow-wrap: anywhere;
+}
+
+.hab-words + .lk-text {
+  margin-top: max(10px, 3cqw);
+}
+
+/* ── The circle ───────────────────────────────────────────────────────────── */
+
+/* A thumb's square to press, and a circle whose edge is the line's own end. */
+.hab-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0 -8px 0 0;
+  justify-self: end;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: none;
+  color: inherit;
+  place-items: center;
+}
+
+.hab-ring {
+  position: relative;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border: 1.75px solid color-mix(in srgb, var(--beam) 46%, #8d9fa2);
+  border-radius: 50%;
+  background: #fffdf6;
+  color: var(--on);
+  place-items: center;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 200ms ease;
+}
+
+/* Pressed: from the touch until the write has landed, which is a few
+   milliseconds. A fill begins, or begins to go. Nothing in it says done. */
+button.hab-mark:active .hab-ring,
+.hab-ring[data-held] {
+  border-color: var(--beam);
+  background: color-mix(in srgb, var(--beam) 24%, #fffdf6);
+}
+
+/* A day that was kept: a lit disc. */
+.hab-ring[data-standing='kept'] {
+  border-color: var(--beam);
+  background: var(--beam);
+  box-shadow: 0 0 0 2px #fffdf6, 0 0 10px 1px color-mix(in srgb, var(--beam) 48%, transparent);
+}
+
+button.hab-mark:active .hab-ring[data-standing='kept'],
+.hab-ring[data-standing='kept'][data-held] {
+  background: color-mix(in srgb, var(--beam) 72%, #fffdf6);
+  box-shadow: none;
+}
+
+/* In it, a check: this was done. It is drawn when a day becomes one and simply
+   there when a sheet is opened on one, because a transition runs on a change
+   and not on arriving. */
+.hab-ring > svg:not(.hab-rest) {
+  width: 17px;
+  height: 17px;
+  opacity: 0;
+  stroke-dasharray: 23;
+  stroke-dashoffset: 23;
+  transition: stroke-dashoffset 180ms ease-out, opacity 1ms linear 180ms;
+}
+
+.hab-ring[data-standing='kept'] > svg:not(.hab-rest) {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 180ms ease-out 40ms, opacity 1ms linear;
+}
+
+/* Or an open ring, for a ceiling: there was none. */
+.hab-none {
+  width: 11px;
+  height: 11px;
+  border: 2.25px solid var(--on);
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.hab-ring[data-standing='kept'] > .hab-none {
+  opacity: 1;
+}
+
+/* The other thing that can be said, never lit: a bar for not done, a point for
+   it happened. */
+.hab-bar,
+.hab-point {
+  position: absolute;
+  background: #4c646b;
+}
+
+.hab-bar {
+  width: 11px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.hab-point {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.hab-ring[data-standing='against'] {
+  border-color: var(--still);
+}
+
+.hab-ring[data-standing='off'] {
+  border-color: #b9c4c2;
+  border-style: dotted;
+  background: none;
+  color: #5f777c;
+}
+
+.hab-rest {
+  position: absolute;
+  width: 14px;
+  height: 5.25px;
+}
+
+/* ── What a day is resting on, and what did not happen ────────────────────── */
+
+.hab-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  grid-column: 1 / -1;
+  margin: 0 -8px;
+  border-radius: max(8px, 2.4cqw);
+  padding: 0 8px;
+  transition: background-color 180ms ease;
+}
+
+.hab-source[data-lit] {
+  background: var(--lk-wash);
+}
+
+.hab-problem {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--lk-ink);
+  font-weight: 700;
+}
+
+.hab-problem:not(:empty) {
+  padding-bottom: max(12px, 3.4cqw);
+}
+
+.hab-week {
+  gap: 0.35em;
+  margin: max(6px, 1.6cqw) 0 0 -0.25em;
+}
+
+/* ── A habit's own sheet ──────────────────────────────────────────────────── */
+
+.hab-asked {
+  margin: calc(-1 * max(6px, 1.6cqw)) 0 0;
+}
+
+.hab-figures {
+  display: grid;
+  gap: max(24px, 7.5cqw);
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: max(14px, 4cqw) 0 0;
+}
+
+.hab-figures > p {
+  margin: 0;
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(12px, 3.4cqw)) / 1.35 var(--lk-sans);
+}
+
+.hab-figure {
+  display: block;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(22px, 6.4cqw)) / 1.15 var(--lk-serif);
+  letter-spacing: -0.03em;
+}
+
+.hab-fact {
+  margin: max(8px, 2.2cqw) 0 0;
+}
+
+/* ── The month ────────────────────────────────────────────────────────────── */
+
+.hab-calendar {
+  margin-top: max(10px, 2.8cqw);
+}
+
+.hab-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hab-month {
+  margin: 0;
+  color: var(--lk-ink);
+  font: 700 calc(var(--lk-scale) * max(13px, 3.8cqw)) / 1.2 var(--lk-sans);
+}
+
+.hab-page {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0 -12px;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--lk-blue);
+  place-items: center;
+}
+
+.hab-page > svg {
+  width: 22px;
+  height: 22px;
+}
+
+.hab-page[aria-disabled='true'] {
+  color: #b9c4c2;
+}
+
+.hab-page:not([aria-disabled='true']):active {
+  opacity: 0.6;
+}
+
+.hab-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.hab-grid th {
+  padding: 2px 0 6px;
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(11px, 3cqw)) / 1.2 var(--lk-sans);
+  text-align: center;
+}
+
+.hab-grid td {
+  height: max(44px, 11.7cqw);
+  padding: 0;
+  vertical-align: top;
+}
+
+.hab-date {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  border: none;
+  border-radius: max(10px, 3cqw);
+  padding: max(4px, 1.1cqw) 0 0;
+  background: none;
+  color: var(--lk-copy);
+  font: 400 calc(var(--lk-scale) * max(13px, 3.8cqw)) / 1.25 var(--lk-sans);
+}
+
+.hab-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.hab-date[data-standing='kept'] .hab-number {
+  color: var(--lk-ink);
+  font-weight: 700;
+}
+
+.hab-date[data-standing='ahead'] {
+  color: #7d8f8e;
+}
+
+.hab-date[aria-current='date'] .hab-number {
+  color: var(--lk-date);
+  font-weight: 700;
+}
+
+.hab-grid td[aria-selected='true'] > .hab-date {
+  background: var(--lk-wash);
+}
+
+/* A day's light: thirteen pixels of the same lamp that stands on the water. */
+.hab-light {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: max(3px, 0.9cqw);
+  border-radius: 50%;
+  color: #5f777c;
+  place-items: center;
+}
+
+.hab-light[data-standing='kept'] {
+  background: radial-gradient(circle, white 0 14%, var(--beam) 52% 100%);
+  box-shadow: 0 0 0 1.5px #fffdf6, 0 0 7px 1px color-mix(in srgb, var(--beam) 45%, transparent);
+}
+
+/* The string of a run stops for a day off and goes on after it. */
+.hab-light[data-standing='off'] {
+  width: 22px;
+  background: var(--lk-paper);
+}
+
+.hab-grid td[aria-selected='true'] .hab-light[data-standing='off'] {
+  background: var(--lk-wash);
+}
+
+.hab-light .hab-point {
+  width: 7px;
+  height: 7px;
+}
+
+.hab-light[data-today][data-standing='blank'] {
+  border: 1.5px solid color-mix(in srgb, var(--beam) 46%, #8d9fa2);
+}
+
+/* The string between two days of one run, half of it drawn by each. */
+.hab-date[data-before]::before,
+.hab-date[data-after]::after {
+  position: absolute;
+  top: calc(max(4px, 1.1cqw) + 1.25em + max(3px, 0.9cqw) + 5.25px);
+  height: 2.5px;
+  background: color-mix(in srgb, var(--beam) 42%, #fffaf0);
+  content: '';
+}
+
+.hab-date[data-before]::before {
+  right: 50%;
+  left: 0;
+}
+
+.hab-date[data-after]::after {
+  right: 0;
+  left: 50%;
+}
+
+.hab-key {
+  display: flex;
+  gap: max(16px, 4.6cqw);
+  margin: max(2px, 0.6cqw) 0 0;
+}
+
+.hab-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hab-key .hab-light {
+  margin: 0;
+}
+
+/* ── One day ──────────────────────────────────────────────────────────────── */
+
+.hab-day {
+  display: grid;
+  align-items: center;
+  column-gap: max(6px, 2cqw);
+  grid-template-columns: minmax(0, 1fr) 44px;
+  margin-top: max(12px, 3.4cqw);
+  border-top: 1px solid var(--lk-line);
+  padding-top: max(12px, 3.4cqw);
+}
+
+.hab-day .lk-kicker {
+  margin: 0;
+}
+
+.hab-stands {
+  margin: max(3px, 0.8cqw) 0 0;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(15px, 4.25cqw)) / 1.3 var(--lk-sans);
+}
+
+.hab-amount {
+  color: var(--lk-copy);
+}
+
+.hab-sources {
+  grid-column: 1 / -1;
+  margin: max(4px, 1.2cqw) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hab-sources > li {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hab-sources .lk-link {
+  flex: none;
+  /* The word ends where the circle above it does. */
+  margin-right: -0.25em;
+}
+
+.hab-said {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.hab-wording {
+  color: #344e57;
+  font: 400 calc(var(--lk-scale) * max(13px, 3.8cqw)) / 1.4 var(--lk-sans);
+  overflow-wrap: anywhere;
+}
+
+.hab-against {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-left: -0.25em;
+}
+
+.hab-elsewhere {
+  margin: max(6px, 1.6cqw) 0 0 -0.25em;
+}
+
+/* ── Folded away in the Field Journal ─────────────────────────────────────── */
+
+/* On the paper a unit is the composition's own (`--u`, now.css), not the
+   sheet's. */
+.now-habits h2 {
+  margin: 0;
+}
+
+.now-paper .now-habits h2 > button {
+  display: flex;
+  width: 100%;
+  height: 44px;
+  align-items: center;
+  gap: calc(3 * var(--u));
+}
+
+.now-habits .now-kicker {
+  color: #637878;
+  letter-spacing: 0.135em;
+}
+
+.now-habits h2 > button::after {
+  height: 1px;
+  flex: 1;
+  background: #e4decf;
+  content: '';
+}
+
+.now-habits h2 > button > svg {
+  width: calc(4.5 * var(--u));
+  height: calc(4.5 * var(--u));
+  order: 1;
+  color: #1f6683;
+}
+
+.now-habits > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-habit {
+  display: grid;
+  align-items: center;
+  column-gap: calc(2 * var(--u));
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+
+.now-paper .now-habit-open {
+  min-height: 46px;
+  justify-content: space-between;
+  gap: calc(2.4 * var(--u));
+  text-align: left;
+}
+
+.now-habit-title {
+  min-width: 0;
+  color: #173c4c;
+  font: 400 calc(var(--lk-scale) * max(13px, 4.12 * var(--u))) / 1.2 var(--lk-sans);
+  overflow-wrap: anywhere;
+}
+
+.now-habit-area {
+  flex: none;
+  color: #40687a;
+  font: 400 calc(var(--lk-scale) * max(11px, 3.1 * var(--u))) / 1.2 var(--lk-sans);
+}

@@ -1,6 +1,6 @@
 /**
- * The three things one tap deeper than the scene: why this heading, how one
- * area is going, and what has not been backed up.
+ * The three things one tap deeper than the scene: why this heading, one light,
+ * and what has not been backed up.
  *
  * Each rises inside the scene's own frame and each is a layer, so Back closes
  * it and leaves the journal exactly as open as it was. The bodies are asked
@@ -9,13 +9,18 @@
  * silence with a sentence of its own.
  */
 
-import { memo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 
 import { BackupStatus } from '../components/BackupStatus';
+import { Icon } from '../components/lake/icons';
 import { Sheet } from '../components/lake/Sheet';
-import type { DayCell, ExplainedRef } from '../direction/types';
-import { useLayer } from '../hooks/useLayer';
+import type { HabitSummary } from '../direction/habitTypes';
+import type { DayCell, ExplainedRef, LightDetail } from '../direction/types';
+import { useLayer, useLayers } from '../hooks/useLayer';
+import { HabitRows } from './HabitRows';
+import { openHabit } from './habitLayer';
 import { lightLayer } from './Lights';
+import type { Habits } from './useHabits';
 import type { LightVM, NowModel } from './viewModel';
 import { LIGHT_STATE_WORDS } from './viewModel';
 import { cellWords, confidenceWords, dayInitial, dayWords, kindWords, sentenceCase, sourceWords } from './words';
@@ -173,16 +178,20 @@ function Days({ days, initials, label }: { days: DayCell[]; initials: boolean; l
   );
 }
 
-function LightBody({ model, light }: { model: NowModel; light: LightVM }) {
+/**
+ * How the area has been going: the account, what it rests on, seven days and
+ * twenty-eight, the owner's own words for it, and where each fact came from.
+ * `said` is what the sheet has shown already, which is not said twice.
+ */
+function Review({ model, detail, said }: { model: NowModel; detail: LightDetail | null; said: ReadonlySet<string> }) {
   const { commands } = model;
-  const detail = model.lightDetail(light.area);
   const [showMonth, setShowMonth] = useState(false);
 
   return (
-    <div style={{ '--beam': light.color } as React.CSSProperties}>
+    <>
       {detail ? (
         <>
-          <p className="lk-text">{detail.account}</p>
+          {said.has(detail.account) ? null : <p className="lk-text">{detail.account}</p>}
           {detail.reason ? <Facts facts={[detail.reason]} /> : null}
 
           {detail.week.length > 0 ? (
@@ -207,13 +216,13 @@ function LightBody({ model, light }: { model: NowModel; light: LightVM }) {
             </Part>
           ) : null}
 
-          {detail.direction ? (
+          {detail.direction && !said.has(detail.direction.text) ? (
             <Part title="Direction">
               <p className="lk-text">{detail.direction.text}</p>
             </Part>
           ) : null}
 
-          {detail.intention ? (
+          {detail.intention && !said.has(detail.intention.text) ? (
             <Part title={`${detail.intention.year}`}>
               <p className="lk-text">{detail.intention.text}</p>
             </Part>
@@ -235,21 +244,94 @@ function LightBody({ model, light }: { model: NowModel; light: LightVM }) {
           Open Year
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
-export function LightSheet({ model, light }: { model: NowModel; light: LightVM }) {
+/** What the owner has said about an area that there is nothing to count in. Its words, and no circle. */
+function Sentences({ sentences }: { sentences: NonNullable<LightDetail['sentences']> }) {
+  if (sentences.length === 0) return null;
+  return (
+    <ul className="hab-words">
+      {sentences.map(({ goalId, text }) => (
+        <li key={goalId}>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Habits come first, then the owner's own sentences, and the sheet is as tall
+ * as they are. How the week has gone is under them, one tap deeper, unless the
+ * light is asking for something: then why is the first thing said. An area with
+ * no habit is its week, as it always was.
+ */
+function LightBody({ model, light, rows, habits }: { model: NowModel; light: LightVM; rows: HabitSummary[]; habits: Habits }) {
+  const detail = model.lightDetail(light.area);
+  const sentences = detail?.sentences ?? [];
+  const [showWeek, setShowWeek] = useState(false);
+  const week = useId();
+  const words = [...rows.map(row => row.title), ...sentences.map(sentence => sentence.text)];
+
+  if (rows.length === 0) {
+    return (
+      <>
+        <Sentences sentences={sentences} />
+        <Review model={model} detail={detail} said={new Set(words)} />
+      </>
+    );
+  }
+
+  const why = light.state === 'attention' ? (detail?.account ?? null) : null;
+  return (
+    <>
+      {why === null ? null : <p className="lk-text hab-why">{why}</p>}
+      <HabitRows rows={rows} habits={habits} label={`${light.label} today`} />
+      <Sentences sentences={sentences} />
+      <button
+        type="button"
+        className="lk-link hab-week"
+        aria-expanded={showWeek}
+        aria-controls={week}
+        onClick={() => setShowWeek(was => !was)}
+      >
+        This week
+        <Icon name={showWeek ? 'chevron-up' : 'chevron-down'} />
+      </button>
+      <div id={week}>
+        {showWeek ? <Review model={model} detail={detail} said={new Set(why === null ? words : [...words, why])} /> : null}
+      </div>
+    </>
+  );
+}
+
+export function LightSheet({ model, light, habits }: { model: NowModel; light: LightVM; habits: Habits }) {
   const layer = useLayer(lightLayer(light.area));
+  const behind = openHabit(useLayers()) !== null;
+  const { ready } = model.view;
   return (
     <Sheet
       open={layer.open}
       onClose={layer.hide}
-      label={light.ariaLabel}
-      kicker={`${light.label} / This week`}
-      title={sentenceCase(LIGHT_STATE_WORDS[light.state])}
+      label={light.label}
+      kicker={<span className="lk-kicker-date">Today</span>}
+      title={
+        <span className="hab-name" style={{ '--beam': light.color } as React.CSSProperties}>
+          <span className="hab-lamp" aria-hidden="true" />
+          {light.label}
+        </span>
+      }
+      behind={layer.open && behind}
     >
-      <LightBody model={model} light={light} />
+      {/* Before the first projection there is a light and nothing to say about it. */}
+      {ready ? (
+        <div className="hab" style={{ '--beam': light.color } as React.CSSProperties} data-area={light.area}>
+          <p className="lk-small hab-state">{sentenceCase(LIGHT_STATE_WORDS[light.state])}</p>
+          <LightBody model={model} light={light} rows={habits.summaries(light.area)} habits={habits} />
+        </div>
+      ) : null}
     </Sheet>
   );
 }
