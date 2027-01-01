@@ -12,6 +12,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Destinations } from '../components/Destinations';
 import { Icon } from '../components/lake/icons';
 import type { Area } from '../direction/types';
+import { openLayer } from '../lib/layers';
 import { TodaysHabits } from './TodaysHabits';
 import type { Habits } from './useHabits';
 import type { AgendaRowVM, NowCommands, NowViewModel } from './viewModel';
@@ -199,6 +200,17 @@ export const Journal = memo(function Journal({
                 <p className="now-quiet now-allday">Nothing else scheduled.</p>
               )}
             </div>
+
+            {/* The one way to what the owner has said they will do. What is next of it is the sky's to say. */}
+            <button
+              type="button"
+              className="now-commitments"
+              aria-haspopup="dialog"
+              onClick={() => openLayer('sheet:commitments')}
+            >
+              <span className="now-kicker">Commitments</span>
+              <Icon name="chevron-right" />
+            </button>
 
             <TodaysHabits habits={habits} lights={lights} journalOpen={open} pageRef={pageRef} />
           </>

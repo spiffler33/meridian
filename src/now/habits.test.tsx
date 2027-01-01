@@ -11,11 +11,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Area } from '../direction/types';
 import { openLayer, openLayers, resetLayersForTest } from '../lib/layers';
 import { FIXTURES } from './dev/fixtures';
 import { byHand, byNote, createHabitFixture } from './dev/habitFixture';
 import type { HabitFixture } from './dev/habitFixture';
 import { EVERY_STATE, ORDINARY, TUESDAY } from './dev/habitScenarios';
+import { openHabitOn } from './habitLayer';
 import type { HabitsPort } from './habitPorts';
 import { RIPPLE_MS } from './Lights';
 import { atLevel } from './levels';
@@ -132,9 +134,9 @@ describe('a light’s first tap', () => {
     const health = sheet('Health');
     const rows = within(within(health).getByRole('list', { name: 'Health today' })).getAllByRole('listitem');
     expect(rows.map(row => row.textContent)).toEqual([
-      'Walk after supper11 days in January · 11 days in a rowOpen its month',
+      'Walk after supper11 days in January · 11 days in a row · 18 before thatOpen its month',
       'Harbour swim1 of 3 this week5 days in January · 5 weeks in a rowOpen its month',
-      'Stretch5 days in January · 2 days in a rowOpen its month',
+      'Stretch5 days in January · 2 days in a row · 3 before thatOpen its month',
       'Lights out by eleven9 days in January · last run 23 daysOpen its month',
     ]);
     // A sentence there is nothing to count in is said under them, and has no circle.
@@ -198,10 +200,34 @@ describe('a light’s first tap', () => {
     expect(within(self).getByRole('button', { name: 'Correct or adjust in Direction' })).toBeInTheDocument();
   });
 
+  it('has what the year is for under its name, once, and never offers to count it', () => {
+    const model = { ...modelOf(createHabitFixture(ORDINARY)), lightDetail: FIXTURES.intentions.lightDetail };
+    render(<NowView model={model} />);
+    openLight(/^Health/);
+    const health = sheet('Health');
+    expect(health.querySelector('.hab-intention')).toHaveTextContent('2027Strong enough to row across the bay in August');
+    fireEvent.click(within(health).getByRole('button', { name: 'This week' }));
+    expect(within(health).getAllByText(/row across the bay/)).toHaveLength(1);
+    // A plain sentence is still where it was.
+    expect(within(health).getByText('Move most days, gently.').closest('ul')).toHaveClass('hab-words');
+    startAgain();
+
+    // It comes among the sentences too. It is the same one, and it is said once.
+    const { intention } = FIXTURES.intentions.lightDetail('self');
+    const both = (area: Area) => ({
+      ...FIXTURES.intentions.lightDetail(area),
+      sentences: [{ goalId: intention!.goalId, text: intention!.text }],
+    });
+    render(<NowView model={{ ...model, lightDetail: both }} />);
+    openLight(/^Self/);
+    expect(within(sheet('Self')).getAllByText(/a corner of each week/)).toHaveLength(1);
+    expect(sheet('Self').querySelector('.hab-words')).toBeNull();
+  });
+
   it('before the first projection says nothing about the area at all', () => {
     openLayer('sheet:light:health');
     render(<NowView model={modelOf(createHabitFixture(ORDINARY), FIXTURES.waiting.view)} />);
-    expect(sheet('Health').textContent).toBe('TodayHealth');
+    expect(sheet('Health').textContent).toBe('Health');
   });
 });
 
@@ -613,6 +639,36 @@ describe('a habit’s month', () => {
     expect(under).not.toHaveAttribute('inert');
   });
 
+  it('opens on a month of its own, and a reload and a Back come to that month again', async () => {
+    const port = createHabitFixture(ORDINARY);
+    render(<NowView model={modelOf(port)} />);
+    act(() => openHabitOn('walk', '2026-12'));
+    const december = () => screen.getByRole('grid', { name: 'December 2026' });
+    expect(december()).toBeInTheDocument();
+    expect(sheet('Walk after supper')).toHaveTextContent('18 days in December');
+    // The run is counted in the habit's own days, whichever month is on the page.
+    expect(sheet('Walk after supper')).toHaveTextContent('11 days in a row');
+    // As far as there is anything to see, and no further.
+    expect(screen.getByRole('button', { name: 'Back to November' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^On to/ }));
+    expect(screen.getByRole('grid', { name: 'January 2027' })).toBeInTheDocument();
+
+    // A reload: the page is new, and the history is what it was.
+    cleanup();
+    render(<NowView model={modelOf(port)} />);
+    expect(december()).toBeInTheDocument();
+    window.history.back();
+    await historySettled();
+    expect(openLayers()).toEqual([]);
+  });
+
+  it('asked for a month that has not come, opens on this one', () => {
+    render(<NowView model={modelOf(createHabitFixture(ORDINARY))} />);
+    act(() => openHabitOn('swim', '2027-03'));
+    expect(screen.getByRole('grid', { name: 'January 2027' })).toBeInTheDocument();
+    expect(sheet('Harbour swim')).toHaveTextContent('5 weeks in a row');
+  });
+
   it('is the days done, the run, and a real calendar month', () => {
     openMonth('Walk after supper');
     const month = sheet('Walk after supper');
@@ -948,7 +1004,7 @@ describe('today’s habits, in the journal', () => {
       'StretchHealthOpen its month',
       'Lights out by elevenHealthOpen its month',
       'Answer the lantern ordersWorkOpen its month',
-      'Late nights at the benchWorkOpen its month',
+      'Late nights at the benchWork · clear today?Open its month',
       'Breakfast togetherFamilyOpen its monthFrom a note at 08:14Not right',
       'Send the kite drawingsBuildOpen its month',
       'An evening in the workshopBuildOpen its month',

@@ -39,7 +39,15 @@ export function standingOf(kind: HabitKind, status: DayStatus): Standing {
   }
 }
 
-/** Whether the owner's own tap is among what the day rests on, so that a tap can take exactly that back. */
+/**
+ * Whether the owner's own tap on the circle is among what the day rests on, so
+ * that a tap can take exactly that back.
+ *
+ * `checkedByHand` is the whole answer for a day that is checked. A morning they
+ * covered part by part is their own doing and not one tap, and each part is
+ * taken back by itself. For a day they said was not done, which no circle says,
+ * their word is among the sources.
+ */
 export function byOwnTap(day: HabitDay): boolean {
-  return day.sources.some(source => source.source === 'manual') || (day.status === 'confirmed' && day.checkedByHand);
+  return day.checkedByHand || (day.status !== 'confirmed' && day.sources.some(source => source.source === 'manual'));
 }

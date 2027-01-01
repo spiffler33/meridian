@@ -8,7 +8,8 @@
  */
 
 import { UNIT_DAYS, UNIT_TIMES } from '../../direction/habitTypes';
-import type { Area } from '../../direction/types';
+import type { Area, WorkMorning } from '../../direction/types';
+import { WORK_MORNING_ID } from '../../direction';
 import { byHand, byNote, byOldChecklist, clearByHand, daysFrom, happenedByHand } from './habitFixture';
 import type { FixtureGoal, HabitFixtureOptions, Said } from './habitFixture';
 
@@ -128,6 +129,15 @@ export const SENTENCES: Partial<Record<Area, { goalId: string; text: string }[]>
   ],
 };
 
+/** What the year is for, in each of the five. Self has this and no habit, which is a whole sheet. */
+export const INTENTIONS: Record<Area, string> = {
+  health: 'Strong enough to row across the bay in August',
+  work: 'Fewer lanterns, and better ones',
+  family: 'Be at the table, not just near it',
+  build: 'One kite that flies in any wind',
+  self: 'Keep a corner of each week for wandering',
+};
+
 const SWIMS = [
   '2026-12-07', '2026-12-09', '2026-12-12',
   '2026-12-14', '2026-12-16', '2026-12-19',
@@ -163,6 +173,38 @@ const SAID: Said[] = [
 
 export const ORDINARY: HabitFixtureOptions = { today: TUESDAY, goals: GOALS, said: SAID };
 
+/** The work morning's lens, and the row it makes: three parts, working days, until two. */
+export const LENS: WorkMorning = {
+  enabled: true,
+  window: { startMin: 540, endMin: 840, days: WEEKDAYS },
+  parts: [
+    { id: 'orders', label: 'Orders that cannot wait' },
+    { id: 'crew', label: 'A word with the crew' },
+    { id: 'lantern', label: 'One lantern, finished' },
+  ],
+};
+
+const MORNING: FixtureGoal = {
+  id: WORK_MORNING_ID,
+  area: 'work',
+  title: 'The work morning',
+  kind: 'outcome',
+  cadenceWords: 'By 14:00 on weekdays',
+  asked: WEEKDAYS,
+};
+
+/** The ordinary set, for somebody who keeps a work morning. */
+export const WITH_MORNING: HabitFixtureOptions = {
+  ...ORDINARY,
+  goals: [MORNING, ...GOALS],
+  said: [
+    ...SAID,
+    ...['2026-12-21', '2026-12-22', '2026-12-23', '2027-01-04', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-11'].map(day =>
+      byHand(WORK_MORNING_ID, day, 'done', 'You said it was covered')
+    ),
+  ],
+};
+
 // ============================================================================
 // Every state at once
 // ============================================================================
@@ -191,6 +233,7 @@ export const EVERY_STATE: HabitFixtureOptions = {
     daily('said-off', 'Excused by a note'),
     daily('connected', 'Counted somewhere else', { manual: false }),
     daily('measured', 'Two hours at the loom', { unit: 'hours', of: 2, cadenceWords: 'At least 2 hours a day' }),
+    daily('partly', 'Half an hour at the tiller', { unit: 'minutes', of: 30, cadenceWords: 'At least 30 minutes a day' }),
     daily('long', 'Write to one of the cousins, or call, and ask how the boat and the new kitchen are coming along'),
     daily('ceiling-blank', 'Two coffees at most', { kind: 'ceiling', cadenceWords: 'At most 2 a day', of: 2 }),
     daily('ceiling-clear', 'No buns from the harbour stall', { kind: 'ceiling', cadenceWords: 'Not on any day', of: 0 }),
@@ -210,6 +253,10 @@ export const EVERY_STATE: HabitFixtureOptions = {
     daily('weeks', 'Six weeks in a row', { per: 'week', unit: UNIT_DAYS, of: 2, cadenceWords: '2 days a week' }),
     daily('months', 'Three months in a row', { per: 'month', unit: UNIT_DAYS, of: 2, cadenceWords: '2 days a month' }),
   ],
+  partly: {
+    [`partly ${TUESDAY}`]: { have: 20, of: 30, unit: 'minutes' },
+    'partly 2027-01-08': { have: 10, of: 30, unit: 'minutes' },
+  },
   said: [
     byHand('hand', TUESDAY),
     byNote('note', TUESDAY, '08:14', 'swam at the harbour pool before work'),

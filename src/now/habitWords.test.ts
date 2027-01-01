@@ -8,6 +8,7 @@ import { DAY_STATUS_WORDS } from '../direction/habitTypes';
 import type { DayStatus, HabitDay, HabitSummary, Streak } from '../direction/habitTypes';
 import {
   addMonths,
+  beforeWords,
   besideWords,
   countWords,
   dayAmountWords,
@@ -131,6 +132,20 @@ describe('a run', () => {
     expect(runWords(run({ current: 2, last: { ...last, endedBy: 'unknown' } }))).toBe('2 days in a row');
   });
 
+  it('keeps the one before it, and says nothing of what came between', () => {
+    const last = { length: 23, from: '2026-12-18', to: '2027-01-09', endedBy: 'unknown' as const };
+    expect(beforeWords(run({ current: 2, last }))).toBe('23 before that');
+    // While that one is the run being shown there is nothing before it to say.
+    expect(beforeWords(run({ current: 1, last }))).toBeNull();
+    expect(beforeWords(run({ current: 5 }))).toBeNull();
+    expect(beforeWords(run({ current: 5, last: { ...last, length: 1 } }))).toBeNull();
+    expect(rowFacts(habit({ month: monthOfDays(11), streak: run({ current: 2, last }) })).history).toEqual([
+      '11 days in January',
+      '2 days in a row',
+      '23 before that',
+    ]);
+  });
+
   it('of one, or of none, is not one', () => {
     expect(runWords(run({ current: 1 }))).toBeNull();
     expect(runWords(run({}))).toBeNull();
@@ -161,7 +176,7 @@ describe('a day', () => {
 describe('the two lines of a row', () => {
   it('begin with what was asked when there is nothing to say yet, and with no nought', () => {
     const facts = rowFacts(habit({ period: { have: 0, of: 3, per: 'week', unit: 'times', covered: false } }));
-    expect(facts).toEqual({ now: '3 a week', history: null });
+    expect(facts).toEqual({ now: '3 a week', history: [] });
   });
 
   it('say how it stands, then the month and the run', () => {
@@ -172,7 +187,7 @@ describe('the two lines of a row', () => {
         streak: { unit: 'week', current: 4 },
       })
     );
-    expect(facts).toEqual({ now: '2 of 3 this week', history: '9 days in January · 4 weeks in a row' });
+    expect(facts).toEqual({ now: '2 of 3 this week', history: ['9 days in January', '4 weeks in a row'] });
   });
 
   it('do not repeat “every day” on every row of every day', () => {
@@ -182,8 +197,8 @@ describe('the two lines of a row', () => {
       month: monthOfDays(11),
       streak: run({ current: 11 }),
     });
-    expect(rowFacts(daily)).toEqual({ now: null, history: '11 days in January · 11 days in a row' });
-    expect(rowFacts({ ...daily, month: monthOfDays(0), streak: run({}) })).toEqual({ now: 'Every day', history: null });
+    expect(rowFacts(daily)).toEqual({ now: null, history: ['11 days in January', '11 days in a row'] });
+    expect(rowFacts({ ...daily, month: monthOfDays(0), streak: run({}) })).toEqual({ now: 'Every day', history: [] });
   });
 
   it('say a day off and a day it was not in words as well as drawing them', () => {

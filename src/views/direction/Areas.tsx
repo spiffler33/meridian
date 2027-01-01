@@ -10,13 +10,14 @@
 import { useId, useState } from 'react';
 
 import { Icon } from '../../components/lake/icons';
+import { habitTitle } from '../../direction';
 import type { Area, Goal } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
 import { GoalEditor } from './GoalEditor';
 import { Keeping } from './Keeping';
 import { Dot, Editor, Field, MAX_SENTENCE, Outcome, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
-import { KIND_WORDS, areaLabel, countWords, sentence, windowWords } from './words';
+import { areaLabel, goalFacts, sentence } from './words';
 
 // ============================================================================
 // What enough means
@@ -35,31 +36,21 @@ function GoalRow({ goal }: { goal: Goal }) {
     );
   }
 
-  const facts = [
-    // Only a settings file pauses one. It is still the owner's, so it is still shown.
-    goal.active ? null : 'paused',
-    KIND_WORDS[goal.kind],
-    countWords(goal),
-    goal.window ? windowWords(goal.window) : null,
-    goal.intentionYear === undefined ? null : `your intention for ${goal.intentionYear}`,
-  ].filter(fact => fact !== null);
+  // Only a settings file pauses one. It is still the owner's, so it is still shown.
+  const facts = [...(goal.active ? [] : ['paused']), ...goalFacts(goal)];
+  const title = habitTitle(goal);
 
   return (
     <li>
-      <p className="lk-text lkd-own">{goal.text}</p>
-      <p className="lk-small">{sentence(facts.join(' · '))}</p>
-      <Keeping kind="goal" record={goal} name={goal.text} />
+      <p className="lk-text lkd-own">{title}</p>
+      {title === goal.text ? null : <p className="lk-small">{goal.text}</p>}
+      {facts.length === 0 ? null : <p className="lk-small">{facts.map(sentence).join(' · ')}</p>}
+      <Keeping kind="goal" record={goal} name={title} />
       <div className="lkd-actions">
-        <button
-          ref={opener}
-          type="button"
-          className="lk-link"
-          aria-label={`Edit ${goal.text}`}
-          onClick={show}
-        >
+        <button ref={opener} type="button" className="lk-link" aria-label={`Edit ${title}`} onClick={show}>
           Edit
         </button>
-        <Remove what={goal.text} onRemove={() => void run(() => gateway.removeGoal(goal.id))} />
+        <Remove what={title} onRemove={() => void run(() => gateway.removeGoal(goal.id))} />
       </div>
       {failed ? <Problem>It was not removed. Nothing has changed; try again.</Problem> : null}
     </li>

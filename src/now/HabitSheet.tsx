@@ -19,13 +19,15 @@ import { Sheet } from '../components/lake/Sheet';
 import { dayLabel } from '../direction';
 import type { HabitDay, HabitKind, HabitMonth, HabitSummary } from '../direction/habitTypes';
 import { useLayers } from '../hooks/useLayer';
-import { closeLayer } from '../lib/layers';
+import { closeLayer, openLayer } from '../lib/layers';
 import { Problem, handingOn } from './HabitRows';
 import { DayLight, HabitMark } from './HabitMark';
-import { habitLayer, openHabit } from './habitLayer';
+import { editGoalLayer } from './goalLayer';
+import { habitOpen } from './habitLayer';
 import {
   addMonths,
   againstWords,
+  beforeWords,
   besideWords,
   countWords,
   dayAmountWords,
@@ -43,11 +45,13 @@ import {
   statusWords,
   sumWords,
 } from './habitWords';
+import { isMorning } from './morning';
 import { columns, moveFrom, weeksOf } from './month';
 import { standingOf } from './standing';
 import type { Habits } from './useHabits';
 import type { LightVM } from './viewModel';
 import { sentenceCase } from './words';
+import { WORLDS } from './worlds';
 
 // ============================================================================
 // The figures
@@ -64,6 +68,8 @@ function Figures({ kind, month }: { kind: HabitKind; month: HabitMonth }) {
   const { counts, streak } = month;
   const days = keptWords(kind, keptDays(kind, counts));
   const run = runOf(streak);
+  const before =
+    beforeWords(streak) === null || streak.last === undefined ? null : `${runLength(streak.last.length, streak.unit)} before that`;
   const beside = besideWords(kind, counts);
   const sum = sumWords(month);
   const often = kind === 'ceiling' || counts.times === counts.days ? '' : `, ${countWords(counts.times, 'times')}`;
@@ -81,7 +87,7 @@ function Figures({ kind, month }: { kind: HabitKind; month: HabitMonth }) {
           {run === null ? null : (
             <p>
               <span className="hab-figure">{runLength(run.length, run.unit)}</span>{' '}
-              {run.current ? 'in a row' : `last run${span}`}
+              {run.current ? `in a row${before === null ? '' : `, ${before}`}` : `last run${span}`}
             </p>
           )}
         </div>
@@ -216,7 +222,7 @@ function Calendar({ month, habit, picked, onPick, onPage }: CalendarProps) {
                     <span className="hab-number" aria-hidden="true">
                       {dayNumber(day.day)}
                     </span>
-                    <DayLight kind={habit.kind} status={day.status} isToday={isToday} />
+                    <DayLight kind={habit.kind} status={day.status} isToday={isToday} part={day.partial !== undefined} />
                   </>
                 );
                 if (day.status === 'future') {
@@ -252,9 +258,15 @@ function Calendar({ month, habit, picked, onPick, onPage }: CalendarProps) {
         </tbody>
       </table>
 
-      {/* What the two quieter marks mean, only in a month that has one. */}
-      {marks.length === 0 ? null : (
+      {/* What the quieter marks mean, only in a month that has one. */}
+      {marks.length === 0 && month.days.every(day => day.partial === undefined) ? null : (
         <p className="lk-small hab-key" aria-hidden="true">
+          {month.days.some(day => day.partial !== undefined) ? (
+            <span>
+              <DayLight kind={habit.kind} status="unknown" part />
+              something recorded
+            </span>
+          ) : null}
           {marks.map(status => (
             <span key={status}>
               <DayLight kind={habit.kind} status={status} />
@@ -285,7 +297,8 @@ function Day({ habit, day, habits }: { habit: HabitSummary; day: HabitDay; habit
   // that it happened on a day already kept. Something done was done: for that
   // the tap is taken back first. And nobody falls short on a day that was not
   // asked, so there it is not offered.
-  const canSayAgainst = byHand && (standing === 'blank' || (habit.kind === 'ceiling' && standing !== 'against'));
+  const canSayAgainst =
+    byHand && !isMorning(habit) && (standing === 'blank' || (habit.kind === 'ceiling' && standing !== 'against'));
 
   /** Where focus goes from a control that has done its work: the circle, or the day itself where there is none. */
   const next = () => circle.current ?? head.current;
@@ -385,10 +398,22 @@ function reveal(panel: HTMLElement): void {
 // The sheet
 // ============================================================================
 
-function HabitBody({ habit, habits, goDirection }: { habit: HabitSummary; habits: Habits; goDirection: () => void }) {
+/** Absent where there is no editor to open, and then Direction is where it is changed. */
+type Change = { onChange: () => void; words: string };
+
+interface HabitBodyProps {
+  habit: HabitSummary;
+  habits: Habits;
+  change: Change;
+  /** The month it was opened on, or null for the present one. */
+  on: string | null;
+}
+
+function HabitBody({ habit, habits, change, on }: HabitBodyProps) {
   // Null is the present month, and today in it: neither is written down, so a
   // sheet left open over midnight is still on the right day.
-  const [turned, setTurned] = useState<string | null>(null);
+  // There is nothing to open on ahead of it, whatever was asked for.
+  const [turned, setTurned] = useState<string | null>(on !== null && on < habit.month.month ? on : null);
   const [opened, setOpened] = useState<string | null>(null);
   const [said, setSaid] = useState('');
 
@@ -427,8 +452,8 @@ function HabitBody({ habit, habits, goDirection }: { habit: HabitSummary; habits
         {said}
       </div>
       <div ref={opening}>{day === undefined ? null : <Day key={day.day} habit={habit} day={day} habits={habits} />}</div>
-      <button type="button" className="lk-link hab-elsewhere" onClick={goDirection}>
-        Change this in Direction
+      <button type="button" className="lk-link hab-elsewhere" onClick={change.onChange}>
+        {change.words}
       </button>
     </>
   );
@@ -440,30 +465,47 @@ export interface HabitSheetProps {
   /** False until the first projection: until then nobody knows whether the habit exists. */
   ready: boolean;
   goDirection: () => void;
+  /** Whether the editor can be opened here. */
+  editable: boolean;
 }
 
-export function HabitSheet({ habits, lights, ready, goDirection }: HabitSheetProps) {
-  const open = openHabit(useLayers());
+export function HabitSheet({ habits, lights, ready, goDirection, editable }: HabitSheetProps) {
+  const layers = useLayers();
+  const open = habitOpen(layers);
   // The one that was open, for as long as the sheet takes to leave.
   const [kept, setKept] = useState(open);
-  if (open !== null && open !== kept) setKept(open);
+  if (open !== null && open.layer !== kept?.layer) setKept(open);
 
-  const habit = kept === null ? null : habits.find(kept);
+  const habit = kept === null ? null : habits.find(kept.goalId);
+  const change: Change =
+    habit !== null && isMorning(habit)
+      ? { onChange: goDirection, words: 'Change the work morning in Direction' }
+      : habit !== null && editable
+      ? { onChange: () => openLayer(editGoalLayer(habit.goalId)), words: 'Change this habit' }
+      : { onChange: goDirection, words: 'Change this in Direction' };
   const light = habit === null ? undefined : lights.find(item => item.area === habit.area);
   return (
     <Sheet
       open={open !== null}
       onClose={() => {
-        if (open !== null) closeLayer(habitLayer(open));
+        if (open !== null) closeLayer(open.layer);
       }}
       label={habit?.title ?? 'A habit'}
-      kicker={light?.label}
+      kicker={
+        light === undefined ? undefined : (
+          <>
+            <Icon name={WORLDS[light.area].emblem} className="hab-emblem-small" /> {light.label}
+          </>
+        )
+      }
       title={habit?.title ?? (ready ? 'No longer here' : undefined)}
+      world={light}
       tall
+      behind={open !== null && layers.at(-1) !== open.layer}
     >
       {habit !== null && light !== undefined ? (
         <div className="hab" style={{ '--beam': light.color } as React.CSSProperties} data-area={light.area}>
-          <HabitBody key={habit.goalId} habit={habit} habits={habits} goDirection={goDirection} />
+          <HabitBody key={kept?.layer} habit={habit} habits={habits} change={change} on={kept?.month ?? null} />
         </div>
       ) : ready ? (
         <p className="lk-text">It is not among what you keep in Direction now. What was recorded about it is still in your journal.</p>

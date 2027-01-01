@@ -82,6 +82,8 @@ export interface Habits {
   month: (goalId: string, month: string) => HabitMonth | null;
   /** The circle. */
   tap: (habit: Named, day: HabitDay) => Tapped;
+  /** The day was settled by something other than its own circle, here and just now: the last part of a morning. */
+  answerIfKept: (habit: Named, day: HabitDay) => void;
   /** The owner says the other thing: not done, or for a ceiling that it happened. Only ever from a control that says so. */
   against: (habit: Named, day: HabitDay) => void;
   /** One assertion is wrong: a note's, the old checklist's, or the owner's own. */
@@ -149,6 +151,15 @@ export function useHabits(port: HabitsPort): Habits {
   const inFlight = useRef(new Set<string>());
   /** When each circle was last heard. */
   const heardAt = useRef(new Map<string, number>());
+  /** The waits still to come, so that none of them outlives the page that asked. */
+  const lettingGo = useRef(new Set<number>());
+  useEffect(() => {
+    const pending = lettingGo.current;
+    return () => {
+      for (const timer of pending) window.clearTimeout(timer);
+      pending.clear();
+    };
+  }, []);
 
   const ask = useCallback(
     (key: string, was: DayStatus, shows: Asked['shows'], failed: string, write: () => Promise<void>, landed: () => void) => {
@@ -164,7 +175,11 @@ export function useHabits(port: HabitsPort): Habits {
         () => {
           inFlight.current.delete(key);
           landed();
-          window.setTimeout(letGo, CATCH_UP_MS);
+          const timer = window.setTimeout(() => {
+            lettingGo.current.delete(timer);
+            letGo();
+          }, CATCH_UP_MS);
+          lettingGo.current.add(timer);
         },
         (failure: unknown) => {
           if (import.meta.env.DEV) console.error('A habit was not written:', failure);
@@ -177,6 +192,14 @@ export function useHabits(port: HabitsPort): Habits {
       );
     },
     []
+  );
+
+  const answerIfKept = useCallback(
+    ({ goalId, area, kind }: Named, { day }: HabitDay) => {
+      const shown = port.month(goalId, monthOf(day))?.days.find(item => item.day === day);
+      if (shown !== undefined && standingOf(kind, shown.status) === 'kept') rippleArea(area, keyOf(goalId, day));
+    },
+    [port]
   );
 
   const tap = useCallback(
@@ -216,14 +239,11 @@ export function useHabits(port: HabitsPort): Habits {
         () => (kind === 'ceiling' ? port.markMissed(goalId, day.day) : port.check(goalId, day.day)),
         // Asked of the day itself: what is recorded can still leave it unsettled,
         // and then there is nothing for the water to answer.
-        () => {
-          const shown = port.month(goalId, monthOf(day.day))?.days.find(item => item.day === day.day);
-          if (shown !== undefined && standingOf(kind, shown.status) === 'kept') rippleArea(area, key);
-        }
+        () => answerIfKept(habit, day)
       );
       return 'asked';
     },
-    [ask, port]
+    [ask, port, answerIfKept]
   );
 
   const against = useCallback(
@@ -263,7 +283,7 @@ export function useHabits(port: HabitsPort): Habits {
   );
 
   return useMemo<Habits>(
-    () => ({ ...answers(port, waiting, problems, asOf), tap, against, retract }),
-    [port, waiting, problems, asOf, tap, against, retract]
+    () => ({ ...answers(port, waiting, problems, asOf), tap, answerIfKept, against, retract }),
+    [port, waiting, problems, asOf, tap, answerIfKept, against, retract]
   );
 }

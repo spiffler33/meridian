@@ -9,11 +9,14 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { Goal } from '../../direction/types';
+import { seedGoal } from './fakeGateway';
+
 import { daysBetween, endMinutesOfTime, isDay, minutesOfTime, timeOfMinutes } from './days';
 import {
-  countWords,
   dateWords,
   effectWords,
+  goalFacts,
   listWords,
   nearDayWords,
   spanWords,
@@ -111,18 +114,28 @@ describe('windows in words', () => {
 });
 
 describe('goals in words', () => {
-  it('put a floor under what is protected or wished for', () => {
-    expect(countWords({ kind: 'commitment', cadence: { count: 3, per: 'week' } })).toBe('at least 3 times a week');
-    expect(countWords({ kind: 'wish', cadence: { count: 1, per: 'day' } })).toBe('at least once a day');
-    expect(countWords({ kind: 'wish' })).toBeNull();
+  const goal = (parts: Partial<Goal>): Goal => seedGoal({ id: 'g', area: 'self', text: 'Sand the oars', kind: 'wish', ...parts });
+
+  it('say what is asked, and leave out what goes without saying', () => {
+    expect(goalFacts(goal({ cadence: { count: 3, per: 'week' } }))).toEqual(['3 a week']);
+    expect(goalFacts(goal({ cadence: { count: 1, per: 'day' }, importance: 'important' }))).toEqual(['Every day']);
+    expect(goalFacts(goal({ kind: 'commitment', cadence: { count: 1, per: 'week' } }))).toEqual(['protected', 'Once a week']);
+    expect(goalFacts(goal({ importance: 'nice', days: [2] }))).toEqual(['nice to have', 'Tuesdays']);
+    expect(goalFacts(goal({ sources: { manual: true, pulse: 'off' } }))).toEqual(['counted when it happens']);
+    expect(goalFacts(goal({ outcome: true }))).toEqual(['done once']);
+  });
+
+  it('say nothing more about a sentence', () => {
+    expect(goalFacts(goal({}))).toEqual([]);
+    expect(goalFacts(goal({ intentionYear: 2027 }))).toEqual(['your intention for 2027']);
   });
 
   it('put a ceiling over a limit, and never a floor', () => {
-    expect(countWords({ kind: 'limit', limit: { max: 2, per: 'day' } })).toBe('at most twice a day');
-    expect(countWords({ kind: 'limit', limit: { max: 0, per: 'day' } })).toBe('not on any day');
+    expect(goalFacts(goal({ kind: 'limit', limit: { max: 2, per: 'day' } }))).toEqual(['At most twice a day']);
+    expect(goalFacts(goal({ kind: 'limit', limit: { max: 0, per: 'day' } }))).toEqual(['Not at all']);
     // A cadence left on a limit by some other writer is not a target either.
-    expect(countWords({ kind: 'limit', cadence: { count: 3, per: 'week' } })).toBeNull();
-    expect(countWords({ kind: 'wish', limit: { max: 3, per: 'week' } })).toBeNull();
+    expect(goalFacts(goal({ kind: 'limit', cadence: { count: 3, per: 'week' } }))).toEqual([]);
+    expect(goalFacts(goal({ limit: { max: 3, per: 'week' } }))).toEqual([]);
   });
 });
 

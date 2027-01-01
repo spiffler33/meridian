@@ -135,6 +135,12 @@ export function keptDays(kind: HabitKind, counts: { days: number; missed?: numbe
   return kind === 'ceiling' ? (counts.missed ?? 0) : counts.days;
 }
 
+/** A whole year of it, or as much as there has been: `41 days in 2026`, `120 clear days in 2026`. Nothing for none. */
+export function yearWords(kind: HabitKind, counts: { days: number; missed?: number }, year: number): string | null {
+  const days = keptWords(kind, keptDays(kind, counts));
+  return days === null ? null : `${days} in ${year}`;
+}
+
 /** What is said of a month beside the days kept: that a ceiling's thing happened in it, on its own and with no comment. */
 export function besideWords(kind: HabitKind, { days, times }: HabitMonth['counts']): string | null {
   if (kind !== 'ceiling' || days <= 0) return null;
@@ -189,6 +195,15 @@ export function runWords(streak: Streak): string | null {
   return run.current ? `${length} in a row` : `last run ${length}`;
 }
 
+/**
+ * The run there was before this one: `23 before that`. Beginning again takes
+ * nothing away from it, so it stays, and nothing is said about what came between.
+ */
+export function beforeWords({ current, last }: Streak): string | null {
+  if (current < SHORTEST_RUN || last === undefined || last.length < SHORTEST_RUN) return null;
+  return `${NUMBER.format(last.length)} before that`;
+}
+
 // ============================================================================
 // A day
 // ============================================================================
@@ -238,8 +253,8 @@ export function againstWords(kind: HabitKind): string {
 export type RowFacts = {
   /** The present period, or what was asked when nothing is known of it yet. */
   now: string | null;
-  /** This month's days and the run, in one quiet line. */
-  history: string | null;
+  /** This month's days, the run, and the one before it: a quiet line that breaks between them and not in them. */
+  history: string[];
 };
 
 /**
@@ -254,10 +269,12 @@ export function rowFacts(habit: HabitSummary): RowFacts {
   const { kind, today, streak, month, cadenceWords } = habit;
   const days = keptWords(kind, keptDays(kind, month));
   const inMonth = days === null ? null : `${days} in ${monthName(month.month)}`;
-  const history = [inMonth, runWords(streak)].filter(words => words !== null).join(' · ');
+  const history = [inMonth, runWords(streak), beforeWords(streak)].filter(words => words !== null);
   const standing = standingOf(kind, today.status);
   const said = standing === 'against' || standing === 'off' || (standing === 'kept' && kind === 'ceiling');
   const stands = said ? `${statusWords(kind, today.status)} today` : null;
-  const asked = kind === 'target' && habit.period?.per === 'day' && history !== '' ? null : cadenceWords;
-  return { now: stands ?? periodWords(habit) ?? asked, history: history === '' ? null : history };
+  // Part of something with no number of its own to stand against: a morning two thirds covered.
+  const part = habit.period === undefined && standing === 'blank' && today.partial !== undefined ? dayWords(kind, today) : null;
+  const asked = kind === 'target' && habit.period?.per === 'day' && history.length > 0 ? null : cadenceWords;
+  return { now: stands ?? periodWords(habit) ?? part ?? asked, history };
 }

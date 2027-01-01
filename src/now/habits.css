@@ -25,33 +25,288 @@
   --on: #43290a;
 }
 
-/* ── The head of a light's sheet ──────────────────────────────────────────── */
+/* ── Five places on one paper ─────────────────────────────────────────────── */
+
+/* Each light falls a little way down its own sheet, and goes up with it. */
+.lk-sheet[data-area] {
+  background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--beam) 17%, var(--lk-paper)),
+      color-mix(in srgb, var(--beam) 5%, var(--lk-paper)) max(118px, 32cqw),
+      var(--lk-paper) max(210px, 58cqw)
+    )
+    local var(--lk-paper);
+}
 
 .hab-name {
   display: inline-flex;
   align-items: center;
-  gap: 0.36em;
+  gap: 0.34em;
 }
 
-/* The light itself, as it stands on the water, beside its name. */
-.hab-lamp {
-  width: max(16px, 4.5cqw);
+/* What the place is for, in a ring of its light. */
+.hab-emblem {
+  display: grid;
+  width: 1.5em;
   aspect-ratio: 1;
   flex: none;
-  margin-left: 2px;
-  border: max(2px, 0.55cqw) solid #fffdf6;
+  margin: -0.1em 0 -0.1em -2px;
   border-radius: 50%;
-  background: radial-gradient(circle, white 0 15%, var(--beam) 50% 100%);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--beam) 30%, transparent), 0 0 12px 2px
-    color-mix(in srgb, var(--beam) 42%, transparent);
+  background: radial-gradient(circle, #fffdf6 0 34%, color-mix(in srgb, var(--beam) 26%, #fffdf6) 100%);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--beam) 62%, #fffdf6), 0 0 14px 2px
+    color-mix(in srgb, var(--beam) 34%, transparent);
+  color: color-mix(in srgb, var(--beam) 68%, #123e52);
+  place-items: center;
 }
 
-.hab-state {
-  margin: calc(-1 * max(6px, 1.6cqw)) 0 0;
+.hab-emblem > svg {
+  width: 0.8em;
+  height: 0.8em;
 }
 
-.hab-why {
-  margin: max(10px, 3cqw) 0 0;
+.hab-emblem-small {
+  width: 1.25em;
+  height: 1.25em;
+  margin: -0.2em 0.25em 0 0;
+  color: color-mix(in srgb, var(--beam) 72%, #123e52);
+  vertical-align: middle;
+}
+
+/* What the year is for, in the owner's words, before anything that is counted. */
+.hab-intention {
+  margin: 0;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(18px, 5.2cqw)) / 1.34 var(--lk-serif);
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+
+.hab-intention > .lk-kicker {
+  display: block;
+  margin-bottom: 3px;
+  color: color-mix(in srgb, var(--beam) 46%, #33505b);
+}
+
+.hab-lately,
+.hab-intention + .hab-why {
+  margin-top: max(8px, 2.2cqw);
+}
+
+/* One plain fact, in the heading's face. */
+.hab-opening {
+  margin: 0;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(17px, 4.9cqw)) / 1.34 var(--lk-serif);
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+
+.hab-history > span {
+  white-space: nowrap;
+}
+
+.hab-group + .hab-group {
+  margin-top: max(16px, 4.4cqw);
+}
+
+.hab-group-name {
+  margin: 0 0 calc(-1 * max(8px, 2.2cqw));
+  color: color-mix(in srgb, var(--beam) 46%, #33505b);
+  font: 700 calc(var(--lk-scale) * max(11px, 3cqw)) / 1.3 var(--lk-sans);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.hab-group:first-of-type > .hab-group-name,
+.hab-group[data-sort='morning'] + .hab-group {
+  margin-top: max(16px, 4.4cqw);
+}
+
+/* ── The last days, under a name ──────────────────────────────────────────── */
+
+/* A line of water with what was recorded standing on it. Where it is bare,
+   nothing was. */
+.hab-trace {
+  display: flex;
+  width: 100%;
+  max-width: 232px;
+  height: 12px;
+  align-items: center;
+  margin-top: max(7px, 1.9cqw);
+  background: linear-gradient(color-mix(in srgb, var(--beam) 24%, var(--lk-line)) 0 0) center / 100% 1px no-repeat;
+}
+
+.hab-trace > span {
+  display: grid;
+  height: 100%;
+  flex: 1;
+  place-items: center;
+}
+
+.hab-trace > span::before {
+  content: none;
+}
+
+.hab-trace > [data-standing='kept']::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--beam);
+  box-shadow: 0 0 0 1.5px #fffdf6;
+  content: '';
+}
+
+.hab-trace[data-mark='lamp'] > [data-standing='kept']::before {
+  background: radial-gradient(circle, white 0 16%, var(--beam) 56% 100%);
+}
+
+.hab-trace[data-mark='dash'] > [data-standing='kept']::before {
+  width: 11px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+/* Two, side by side. */
+.hab-trace[data-mark='pair'] > [data-standing='kept']::before {
+  width: 7px;
+  height: 7px;
+  box-shadow: 4.5px 0 0 color-mix(in srgb, var(--beam) 62%, #b06a10);
+  transform: translateX(-2.25px);
+}
+
+.hab-trace[data-mark='stroke'] > [data-standing='kept']::before {
+  width: 3.5px;
+  height: 12px;
+  border-radius: 1.5px;
+  box-shadow: none;
+}
+
+.hab-trace[data-mark='seed'] > [data-standing='kept']::before {
+  width: 6px;
+  height: 6px;
+  background: color-mix(in srgb, var(--beam) 78%, #fffdf6);
+}
+
+/* A boundary is a line, and a clear day is a length of it, in any place. */
+.hab-group[data-sort='clear'] .hab-trace > [data-standing='kept']::before {
+  width: 100%;
+  height: 4px;
+  border-radius: 0;
+  background: var(--beam);
+  box-shadow: none;
+  transform: none;
+}
+
+.hab-trace > [data-standing='against']::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4c646b;
+  box-shadow: 0 0 0 2.5px var(--lk-paper);
+  content: '';
+}
+
+.hab-group:not([data-sort='clear']) .hab-trace > [data-standing='against']::before {
+  height: 2px;
+  border-radius: 1px;
+}
+
+.hab-trace > [data-today]:not([data-standing='kept'], [data-standing='against'])::before {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid color-mix(in srgb, var(--beam) 46%, #8d9fa2);
+  border-radius: 50%;
+  background: var(--lk-paper);
+  content: '';
+}
+
+/* How each is written. Work is a ledger, the family's are names, and Self is a
+   page with room on it. */
+.hab[data-area='family'] .hab-title,
+.hab[data-area='self'] .hab-words p {
+  font-family: var(--lk-serif);
+  letter-spacing: -0.01em;
+}
+
+.hab[data-area='family'] .hab-title {
+  font-size: calc(var(--lk-scale) * max(17px, 4.9cqw));
+}
+
+.hab[data-area='self'] .hab-words p {
+  color: var(--lk-ink);
+  font-size: calc(var(--lk-scale) * max(18px, 5.2cqw));
+  line-height: 1.36;
+}
+
+.hab[data-area='work'] .hab-list > li + li {
+  border-top-style: dashed;
+}
+
+.hab[data-area='build'] .hab-group[data-sort='finish'] .hab-title {
+  font-weight: 500;
+}
+
+/* ── The morning ──────────────────────────────────────────────────────────── */
+
+/* Work's centrepiece: on its own ground, with what it is for under it. */
+.hab-group[data-sort='morning'] .hab-row {
+  margin: max(12px, 3.4cqw) calc(-1 * max(10px, 2.6cqw)) 0;
+  border-radius: max(14px, 4cqw);
+  padding: max(4px, 1cqw) max(10px, 2.6cqw);
+  background: color-mix(in srgb, var(--beam) 7%, #fffdf6);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--beam) 20%, var(--lk-line));
+}
+
+.hab-group[data-sort='morning'] .hab-title {
+  font: 400 calc(var(--lk-scale) * max(18px, 5.1cqw)) / 1.25 var(--lk-serif);
+  letter-spacing: -0.012em;
+}
+
+.hab-parts {
+  flex: 0 0 100%;
+  margin: 0;
+  border-top: 1px solid color-mix(in srgb, var(--beam) 16%, var(--lk-line));
+  padding: max(4px, 1cqw) 0;
+  list-style: none;
+}
+
+.hab-part {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 11px;
+  margin: 0;
+  border: none;
+  padding: 4px 0;
+  background: none;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(14px, 3.95cqw)) / 1.3 var(--lk-sans);
+  text-align: left;
+}
+
+.hab-part > .hab-ring {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.hab-part > .hab-ring > svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ── A day part done ──────────────────────────────────────────────────────── */
+
+/* Half filled, and not lit: something is known of it, and not that it was done. */
+.hab-ring[data-part][data-standing='blank'],
+.hab-light[data-part][data-standing='blank'] {
+  border-color: color-mix(in srgb, var(--beam) 60%, #4c646b);
+  background: linear-gradient(to top, color-mix(in srgb, var(--beam) 42%, #fffdf6) 50%, #fffdf6 50%);
+}
+
+.hab-light[data-part][data-standing='blank'] {
+  border: 1.5px solid color-mix(in srgb, var(--beam) 60%, #4c646b);
 }
 
 /* ── A light's habits ─────────────────────────────────────────────────────── */
@@ -164,6 +419,25 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+
+.hab-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 16px;
+}
+
+.hab-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: max(6px, 1.6cqw) -0.25em 0;
+}
+
+.hab-words .lk-link {
+  flex: none;
 }
 
 .hab-words p {
@@ -614,7 +888,7 @@ button.hab-mark:active .hab-ring[data-standing='kept'],
   margin: 0;
 }
 
-.now-paper .now-habits h2 > button {
+.now-paper :is(.now-habits h2 > button, .now-commitments) {
   display: flex;
   width: 100%;
   height: 44px;
@@ -622,19 +896,19 @@ button.hab-mark:active .hab-ring[data-standing='kept'],
   gap: calc(3 * var(--u));
 }
 
-.now-habits .now-kicker {
+:is(.now-habits, .now-commitments) .now-kicker {
   color: #637878;
   letter-spacing: 0.135em;
 }
 
-.now-habits h2 > button::after {
+:is(.now-habits h2 > button, .now-commitments)::after {
   height: 1px;
   flex: 1;
   background: #e4decf;
   content: '';
 }
 
-.now-habits h2 > button > svg {
+:is(.now-habits h2 > button, .now-commitments) > svg {
   width: calc(4.5 * var(--u));
   height: calc(4.5 * var(--u));
   order: 1;

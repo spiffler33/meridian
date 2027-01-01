@@ -13,7 +13,7 @@ import type { Area, DayCell, Explanation, LightDetail, LightState } from '../../
 import type { AgendaRowVM, LightVM, NowViewModel } from '../viewModel';
 import { LIGHT_BANDS, LIGHT_STATE_WORDS } from '../viewModel';
 import type { HabitFixtureOptions } from './habitFixture';
-import { EVERY_STATE, ORDINARY, SENTENCES } from './habitScenarios';
+import { EVERY_STATE, INTENTIONS, ORDINARY, SENTENCES } from './habitScenarios';
 
 /** The specimen's separator: a dot with a hard space either side of it, inside ordinary ones. */
 const DOT = ' \u00a0·\u00a0 ';
@@ -255,6 +255,11 @@ const LIVED_IN: NowViewModel = {
   ],
 };
 
+/** And with what the year is for. */
+function detailWithIntention(area: Area): LightDetail {
+  return { ...detailWithSentences(area), sentences: area === 'self' ? [] : SENTENCES[area], intention: { text: INTENTIONS[area], year: 2027, goalId: `year-${area}` } };
+}
+
 export const FIXTURES = {
   reference: { view: REFERENCE, after: DONE, explain: EXPLAIN, lightDetail: detailFor },
   done: { view: DONE, after: REFERENCE, explain: EXPLAIN, lightDetail: detailFor },
@@ -265,6 +270,7 @@ export const FIXTURES = {
   conflict: { view: CONFLICT, explain: EXPLAIN, lightDetail: detailFor },
   'backup-failing': { view: BACKUP_FAILING, after: DONE, explain: EXPLAIN, lightDetail: detailFor },
   habits: { view: LIVED_IN, after: DONE, explain: EXPLAIN, lightDetail: detailWithSentences, habits: ORDINARY },
+  intentions: { view: LIVED_IN, after: DONE, explain: EXPLAIN, lightDetail: detailWithIntention, habits: ORDINARY },
   'habit-states': { view: LIVED_IN, after: DONE, explain: EXPLAIN, lightDetail: detailWithSentences, habits: EVERY_STATE },
 } as const satisfies Record<string, Fixture>;
 

@@ -9,7 +9,8 @@
  *   /dev/now-harness.html?scenario=habits&slow=800&refuse=1&today=2027-01-16
  *
  * `habits` and `habit-states` have habits in them, kept in memory, and
- * `habits=ordinary` or `habits=states` puts the same ones in any other. `slow`
+ * `habits=ordinary` or `habits=states` puts the same ones in any other, and
+ * `habits=morning` those with a work morning, asked about at `at=10:15`. `slow`
  * is how long each write takes to land, `refuse` turns every one of them away,
  * `today` moves the day they are asked about and `week` the day a week starts
  * on. `levels=0.3,0.5,0.65,0.8,1` draws the five lights at those brightnesses,
@@ -34,13 +35,15 @@ import { closeTopLayer, openLayer } from '../../lib/layers';
 import { atLevel } from '../levels';
 import { NowView } from '../NowView';
 import { rippleArea, stillArea } from '../ripple';
+import { CommitmentSheets } from '../../views/tower/Commitments';
 import { NO_HABITS } from '../viewModel';
 import type { NowModel, NowViewModel } from '../viewModel';
 import { FIXTURES, isScenario } from './fixtures';
 import type { Fixture } from './fixtures';
 import { createHabitFixture } from './habitFixture';
 import type { HabitFixture } from './habitFixture';
-import { EVERY_STATE, ORDINARY } from './habitScenarios';
+import { createHabitGateway } from './habitGateway';
+import { EVERY_STATE, ORDINARY, WITH_MORNING } from './habitScenarios';
 
 declare global {
   interface Window {
@@ -66,7 +69,7 @@ const scale = query.get('scale');
 if (scale) document.documentElement.style.setProperty('--lk-scale', scale);
 const waitMs = Number(query.get('wait') ?? 0);
 
-const lent = { ordinary: ORDINARY, states: EVERY_STATE }[query.get('habits') ?? ''] ?? fixture.habits;
+const lent = { ordinary: ORDINARY, states: EVERY_STATE, morning: WITH_MORNING }[query.get('habits') ?? ''] ?? fixture.habits;
 const habits: HabitFixture | undefined =
   lent === undefined
     ? undefined
@@ -77,6 +80,7 @@ const habits: HabitFixture | undefined =
         delayMs: Number(query.get('slow') ?? 0),
         failing: query.has('refuse'),
       });
+const gateway = habits === undefined || lent === undefined ? undefined : createHabitGateway(habits, { ...lent, today: query.get('today') ?? lent.today }, query.get('at') ?? undefined);
 window.nowHarness = { calls, habits, rippleArea, stillArea };
 
 const asLevels = query.get('levels')?.split(',').map(Number);
@@ -198,7 +202,8 @@ function Harness() {
     );
   }
   return (
-    <NowView model={model}>
+    <NowView model={model} gateway={gateway}>
+      <CommitmentSheets />
       <StandInCapture />
     </NowView>
   );

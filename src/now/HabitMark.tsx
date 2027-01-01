@@ -60,7 +60,11 @@ export function HabitMark({ title, kind, day, when, held = false, onTap, ref }: 
   const standing = standingOf(kind, day.status);
   const label = `${title}, ${dayWords(kind, day)} ${when}`;
   const face = (
-    <span className="hab-ring" data-standing={standing} data-held={held ? 'true' : undefined} aria-hidden="true">
+    <span
+      className="hab-ring"
+      data-standing={standing}
+      data-part={day.partial === undefined ? undefined : 'true'}
+      data-held={held ? 'true' : undefined} aria-hidden="true">
       {/* Always there and only sometimes seen, so that it can be drawn when the day is kept. */}
       {kind === 'ceiling' ? <span className="hab-none" /> : <Icon name="check" strokeWidth={2.7} />}
       <Quiet kind={kind} status={day.status} />
@@ -91,13 +95,22 @@ export function HabitMark({ title, kind, day, when, held = false, onTap, ref }: 
   );
 }
 
+interface DayLightProps {
+  kind: HabitKind;
+  status: DayStatus;
+  isToday?: boolean;
+  /** Something was recorded that does not settle the day: a lamp half filled, and not lit. */
+  part?: boolean;
+}
+
 /** The same, small, under a date. A kept day is one lamp whatever the habit; a blank day has nothing, and today's is an open ring. */
-export function DayLight({ kind, status, isToday = false }: { kind: HabitKind; status: DayStatus; isToday?: boolean }) {
+export function DayLight({ kind, status, isToday = false, part = false }: DayLightProps) {
   return (
     <span
       className="hab-light"
       data-standing={standingOf(kind, status)}
       data-today={isToday ? 'true' : undefined}
+      data-part={part ? 'true' : undefined}
       aria-hidden="true"
     >
       <Quiet kind={kind} status={status} />

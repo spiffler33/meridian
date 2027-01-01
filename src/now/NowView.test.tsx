@@ -346,9 +346,9 @@ describe('one tap deeper', () => {
     expect(openLayers()).toEqual(['sheet:light:health']);
     // Named by the area: with habits in it, it is a place the owner goes to do
     // something, and "some evidence this week" is no name for one. The state is
-    // still said, under the name, in the same words as the light's own.
+    // still said, over the name, in the same words as the light's own.
     const sheet = screen.getByRole('dialog', { name: 'Health' });
-    expect(sheet).toHaveTextContent('TodayHealthSome evidence this week');
+    expect(sheet).toHaveTextContent('Some evidence this weekHealth');
     const week = within(sheet).getByRole('list', { name: 'The last seven days' });
     expect(within(week).getAllByRole('listitem').map(day => day.textContent)).toEqual([
       'WWed 6 Jan, something recorded',

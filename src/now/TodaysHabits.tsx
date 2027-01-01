@@ -37,6 +37,9 @@ function Row({ habit, light, habits }: { habit: HabitSummary; light: LightVM; ha
   // as plain from its drawing, so it is there in a word.
   const spoken = habit.today.status === 'confirmed' || habit.today.status === 'missed';
   const said = habit.kind === 'ceiling' && spoken ? statusWords(habit.kind, habit.today.status) : null;
+  // And before it has been told anything, what a tap would say: for a ceiling that is the opposite of what a
+  // bare circle beside its name suggests, and here there is no heading over it to say so.
+  const asks = habit.kind === 'ceiling' && !spoken ? 'clear today?' : null;
   return (
     <li className="now-habit" data-area={light.area} style={{ '--beam': light.color } as React.CSSProperties}>
       <button type="button" className="now-habit-open" aria-haspopup="dialog" onClick={() => openLayer(habitLayer(habit.goalId))}>
@@ -44,6 +47,7 @@ function Row({ habit, light, habits }: { habit: HabitSummary; light: LightVM; ha
         <span className="now-habit-area">
           {light.label}
           {said === null ? null : ` · ${said}`}
+          {asks === null ? null : ` · ${asks}`}
         </span>
         <span className="now-sr">Open its month</span>
       </button>

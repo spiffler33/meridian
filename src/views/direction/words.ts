@@ -9,10 +9,11 @@
  * reach, as something remaining, or as a count so far.
  */
 
-import { isoWeekday } from '../../direction';
-import type { Per } from '../../direction/habitTypes';
+import { isHabit, isoWeekday } from '../../direction';
+import type { Importance } from '../../direction/habitTypes';
 import type { Area, Context, DayWindow, Goal, Provenance } from '../../direction/types';
 import { AREAS, DEFAULT_AREA_LABELS } from '../../direction/types';
+import { asksWords } from './goalForm';
 import type { InboundVerdict, ShareOutcome } from './gateway';
 import { MINUTES_IN_DAY, daysBetween, formatDay, isDay, timeOfMinutes } from './days';
 
@@ -134,27 +135,29 @@ export function windowWords(window: DayWindow): string {
 // Goals
 // ============================================================================
 
-export const KIND_WORDS: Readonly<Record<Goal['kind'], string>> = {
-  commitment: 'protected',
-  wish: 'a wish',
-  limit: 'a limit',
+const IMPORTANCE_WORDS: Readonly<Record<Importance, string | null>> = {
+  essential: 'essential',
+  // What everything is unless somebody says otherwise.
+  important: null,
+  nice: 'nice to have',
 };
 
-function timesWords(count: number, per: Per): string {
-  if (count === 1) return `once a ${per}`;
-  if (count === 2) return `twice a ${per}`;
-  return `${count} times a ${per}`;
-}
-
-/** The structured part of a goal, or null when it has none. */
-export function countWords(goal: Pick<Goal, 'kind' | 'cadence' | 'limit'>): string | null {
-  if (goal.kind === 'limit') {
-    if (goal.limit === undefined) return null;
-    // A ceiling of nothing: "at most 0 times" is a sum, not a sentence.
-    if (goal.limit.max === 0) return goal.limit.per === 'day' ? 'not on any day' : `not in any ${goal.limit.per}`;
-    return `at most ${timesWords(goal.limit.max, goal.limit.per)}`;
-  }
-  return goal.cadence === undefined ? null : `at least ${timesWords(goal.cadence.count, goal.cadence.per)}`;
+/**
+ * What a goal is and what it asks, in the order it is worth reading. Nothing at
+ * all for a sentence nobody has said anything more about: it has said it.
+ */
+export function goalFacts(goal: Goal): string[] {
+  const habit = isHabit(goal);
+  return [
+    goal.importance === undefined
+      ? goal.kind === 'commitment'
+        ? 'protected'
+        : null
+      : IMPORTANCE_WORDS[goal.importance],
+    asksWords(goal) ?? (!habit ? null : goal.outcome === true ? 'done once' : 'counted when it happens'),
+    goal.window ? windowWords(goal.window) : null,
+    goal.intentionYear === undefined ? null : `your intention for ${goal.intentionYear}`,
+  ].filter(fact => fact !== null);
 }
 
 // ============================================================================

@@ -7,6 +7,7 @@
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/sync', () => ({ scheduleFlush: vi.fn() }));
@@ -17,6 +18,7 @@ import { ENTITY, resetSession } from '../lib/entities';
 import type { JournalEvent } from '../lib/journal';
 import { resetLayersForTest } from '../lib/layers';
 import { saveGoal, savePreferences } from '../services/direction';
+import { createLiveGateway } from '../services/directionGateway';
 import { NowView } from './NowView';
 import { useNow } from './useNow';
 import type { UseNowOptions } from './useNow';
@@ -34,7 +36,8 @@ const OPTIONS: UseNowOptions = {
 };
 
 function Scene() {
-  return <NowView model={useNow(OPTIONS)} />;
+  const [live] = useState(() => createLiveGateway({}));
+  return <NowView model={useNow(OPTIONS)} gateway={live.gateway} />;
 }
 
 const settled = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
@@ -121,4 +124,65 @@ it('a habit with no number, a ceiling’s clear day and a sentence are each what
   const self = screen.getByRole('dialog');
   expect(within(self).getAllByText('An hour that belongs to nobody.')).toHaveLength(1);
   expect(within(self).queryByRole('checkbox')).toBeNull();
+});
+
+it('a habit added from inside its light is kept, and can be ticked there', async () => {
+  fireEvent.click(light(/^Self/));
+  await settled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add a habit to Self' }));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mend the nets' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(screen.getByRole('dialog', { name: 'Self' })).toBeInTheDocument());
+  await waitFor(() => expect(circle('Mend the nets')).toBeInTheDocument());
+  fireEvent.click(circle('Mend the nets'));
+  await waitFor(() => expect(circle('Mend the nets')).toBeChecked());
+  expect(await observed()).toHaveLength(1);
+});
+
+it('the morning is covered part by part or whole, by the same reports Direction makes', async () => {
+  // A quarter past ten.
+  vi.setSystemTime(Date.parse('2027-01-12T02:15:00.000Z'));
+  const parts = [
+    { id: 'orders', label: 'Orders that cannot wait' },
+    { id: 'crew', label: 'A word with the crew' },
+  ];
+  const window_ = { startMin: 540, endMin: 840, days: [1, 2, 3, 4, 5] };
+  await act(() => savePreferences({ workMorning: { enabled: true, window: window_, parts } }, 'journal'));
+  await settled();
+  fireEvent.click(light(/^Work/));
+  await settled();
+  const reports = async () =>
+    (await peekOutbox<JournalEvent & OutboxRecord>())
+      .filter(event => event.entity === ENTITY.areaReport)
+      .map(event => `${event.type} ${event.entityId}`);
+
+  fireEvent.click(circle('Morning'));
+  await waitFor(() => expect(circle('Morning')).toBeChecked());
+  expect(await reports()).toEqual(['upsert morning:2027-01-12:all']);
+  await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+  act(() => vi.advanceTimersByTime(1000));
+  fireEvent.click(circle('Morning'));
+  await waitFor(() => expect(circle('Morning')).not.toBeChecked());
+
+  const part = (name: string) => within(screen.getByRole('dialog')).getByRole('checkbox', { name });
+  await waitFor(() => expect(part('A word with the crew')).toBeInTheDocument());
+  fireEvent.click(part('A word with the crew'));
+  await waitFor(() => expect(part('A word with the crew')).toBeChecked());
+  expect(screen.getByRole('dialog')).toHaveTextContent('1 of 2 parts recorded');
+  fireEvent.click(part('Orders that cannot wait'));
+  await waitFor(() => expect(circle('Morning')).toBeChecked());
+  expect((await reports()).slice(-2)).toEqual(['upsert morning:2027-01-12:crew', 'upsert morning:2027-01-12:orders']);
+  expect(await observed()).toEqual([]);
+
+  // It was not one tap, so the circle takes nothing back: it points at what was.
+  await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+  act(() => vi.advanceTimersByTime(1000));
+  const before = (await reports()).length;
+  fireEvent.click(circle('Morning'));
+  await settled();
+  expect((await reports()).length).toBe(before);
+  expect(circle('Morning')).toBeChecked();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Take it back/ }));
+  await waitFor(() => expect(circle('Morning')).not.toBeChecked());
+  expect(screen.getByRole('dialog')).toHaveTextContent('1 of 2 parts recorded');
 });

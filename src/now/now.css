@@ -614,6 +614,23 @@
   }
 }
 
+/* Held by the keyboard, a light has a ring of ink round its head, the way it has
+   one of cream already, and its name is underlined. Never a box on the lake. */
+.now-frame .now-light:focus-visible {
+  outline: none;
+}
+
+.now-frame[data-keys] .now-light:focus-visible .now-beam::before {
+  outline: 2.5px solid var(--lk-ink);
+  outline-offset: 2px;
+}
+
+.now-frame[data-keys] .now-light:focus-visible .now-light-label {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
 /* One that is answering the owner rises with its ring, at the pace of water.
    Every other change is as quick as it was. */
 .now-light[data-answering] .now-beam,

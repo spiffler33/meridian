@@ -39,6 +39,11 @@ export interface SheetProps {
   kicker?: React.ReactNode;
   title?: React.ReactNode;
   /**
+   * The area the sheet belongs to, when it belongs to one. Its paper takes a
+   * little of that light's colour, and `--beam` is there for what is on it.
+   */
+  world?: { area: string; color: string };
+  /**
    * As tall as a sheet can be, whatever is in it. For one whose contents change
    * height as they are used: anchored to the bottom edge, it would otherwise
    * move its own controls out from under the thumb.
@@ -68,6 +73,7 @@ export function Sheet({
   label,
   kicker,
   title,
+  world,
   tall = false,
   behind = false,
   initialFocus = 'close',
@@ -198,6 +204,8 @@ export function Sheet({
       <div
         ref={sheet}
         className={`lk-sheet${tall ? ' lk-sheet-tall' : ''}`}
+        data-area={world?.area}
+        style={world === undefined ? undefined : ({ '--beam': world.color } as React.CSSProperties)}
         role={behind ? undefined : 'dialog'}
         aria-modal={behind ? undefined : 'true'}
         aria-label={title ? undefined : label}

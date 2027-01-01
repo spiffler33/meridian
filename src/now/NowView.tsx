@@ -47,14 +47,17 @@ import { Icon } from '../components/lake/icons';
 import { useLayer } from '../hooks/useLayer';
 import { isLayerOpen } from '../lib/layers';
 import './habits.css';
+import { GoalSheet } from './GoalSheet';
 import { HabitSheet } from './HabitSheet';
 import { Journal } from './Journal';
 import { Lights } from './Lights';
 import './now.css';
 import { BackupSheet, LightSheet, WhySheet } from './sheets';
+import { GatewayContext } from './morning';
 import { createTravel } from './travel';
 import { useHabits } from './useHabits';
 import { usePaperFit } from './usePaperFit';
+import type { DirectionGateway } from '../views/direction/gateway';
 import type { NowModel } from './viewModel';
 
 export interface NowViewProps {
@@ -64,6 +67,8 @@ export interface NowViewProps {
    * capture sheet here, so that it rises inside the same frame as the lake.
    */
   children?: React.ReactNode;
+  /** Direction's door to the store, for changing a habit from inside its light. Without one, that is done in Direction. */
+  gateway?: DirectionGateway;
 }
 
 const PAINTING: React.CSSProperties = { backgroundImage: `url(${lake})` };
@@ -85,7 +90,7 @@ function useHeadingNews(ready: boolean, headline: string, caption: string | null
   return news;
 }
 
-export function NowView({ model, children }: NowViewProps) {
+export function NowView({ model, children, gateway }: NowViewProps) {
   const { view, commands } = model;
   const { ready } = view;
 
@@ -146,15 +151,22 @@ export function NowView({ model, children }: NowViewProps) {
   useLayoutEffect(() => {
     const listening = new AbortController();
     const { signal } = listening;
-    window.addEventListener('keydown', () => (byKey.current = true), { signal, capture: true });
-    window.addEventListener('pointerdown', () => (byKey.current = false), { signal, capture: true });
+    const by = (keys: boolean) => () => {
+      byKey.current = keys;
+      // A light shows that it has the keyboard only to somebody using one. The
+      // browser's own rule is not enough: it can show a ring for focus that was
+      // handed back to a light by a sheet closed with a finger.
+      frame?.toggleAttribute('data-keys', keys);
+    };
+    window.addEventListener('keydown', by(true), { signal, capture: true });
+    window.addEventListener('pointerdown', by(false), { signal, capture: true });
     // Captured, so that it is known before the layers hear the same event.
     window.addEventListener('popstate', event => (browserMoved.current = event.hasUAVisualTransition === true), {
       signal,
       capture: true,
     });
     return () => listening.abort();
-  }, []);
+  }, [frame]);
 
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
@@ -316,14 +328,24 @@ export function NowView({ model, children }: NowViewProps) {
             first render would otherwise draw outside it and then move in. */}
         {frame ? (
           <SheetBoundaryContext.Provider value={frame}>
+          <GatewayContext.Provider value={gateway ?? null}>
             <WhySheet model={model} />
             {view.lights.map(light => (
-              <LightSheet key={light.area} model={model} light={light} habits={habits} />
+              <LightSheet key={light.area} model={model} light={light} habits={habits} editable={gateway !== undefined} />
             ))}
             {/* After the lights' own, because it opens over them. */}
-            <HabitSheet habits={habits} lights={view.lights} ready={ready} goDirection={commands.goDirection} />
+            <HabitSheet
+              habits={habits}
+              lights={view.lights}
+              ready={ready}
+              goDirection={commands.goDirection}
+              editable={gateway !== undefined}
+            />
+            {/* And this over either of them. */}
+            {gateway === undefined ? null : <GoalSheet gateway={gateway} lights={view.lights} />}
             <BackupSheet />
             {children}
+          </GatewayContext.Provider>
           </SheetBoundaryContext.Provider>
         ) : null}
       </main>

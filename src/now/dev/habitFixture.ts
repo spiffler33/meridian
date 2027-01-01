@@ -71,6 +71,8 @@ export type HabitFixtureOptions = {
   today: string;
   goals: readonly FixtureGoal[];
   said?: readonly Said[];
+  /** What was recorded and does not settle its day, by goal and day: `loom 2027-01-12`. */
+  partly?: Readonly<Record<string, NonNullable<HabitDay['partial']>>>;
   /** ISO weekday, 1 = Monday. */
   weekStart?: number;
   /** How long a write takes to land. */
@@ -84,6 +86,10 @@ export interface HabitFixture extends HabitsPort {
   calls: string[];
   /** Turn refusal on or off. */
   refuse: (failing: boolean) => void;
+  /** What there is to keep has been changed in the editor. */
+  keep: (goals: readonly FixtureGoal[]) => void;
+  /** How much of today has been recorded of something that does not settle it, or nothing. */
+  partly: (goalId: string, partial: HabitDay['partial'] | null) => void;
   /** The same facts arriving by another way than these controls: another device, a note. */
   arrive: (said: Said) => void;
   /** A level to draw each light at, so the lake answers in the harness. Invented arithmetic; the engine has its own. */
@@ -154,8 +160,10 @@ export function daysFrom(from: string, to: string): string[] {
 type Span = { from: string; to: string; length: number; endedBy: 'unknown' | 'missed' | null };
 
 export function createHabitFixture(options: HabitFixtureOptions): HabitFixture {
-  const { today, goals, weekStart = 1, delayMs = 0 } = options;
+  const { today, weekStart = 1, delayMs = 0 } = options;
+  let goals = options.goals;
   const said = new Map((options.said ?? []).map(item => [item.id, item]));
+  const partly = new Map(Object.entries(options.partly ?? {}));
   const listeners = new Set<() => void>();
   const calls: string[] = [];
   let failing = options.failing ?? false;
@@ -196,7 +204,8 @@ export function createHabitFixture(options: HabitFixtureOptions): HabitFixture {
       return { ...nothing, status: other.state === 'missed' ? 'missed' : 'excused', sources: about.map(note) };
     }
     const asked = goal.asked === undefined || goal.asked.includes(isoWeekday(day));
-    return { ...nothing, status: asked ? 'unknown' : 'excused' };
+    const partial = partly.get(`${goal.id} ${day}`);
+    return { ...nothing, status: asked ? 'unknown' : 'excused', ...(asked && partial !== undefined ? { partial } : {}) };
   };
 
   const earliest = (goal: FixtureGoal): string =>
@@ -361,6 +370,15 @@ export function createHabitFixture(options: HabitFixtureOptions): HabitFixture {
     calls,
     refuse: next => {
       failing = next;
+    },
+    keep: next => {
+      goals = next;
+      changed();
+    },
+    partly: (goalId, partial) => {
+      if (partial) partly.set(`${goalId} ${today}`, partial);
+      else partly.delete(`${goalId} ${today}`);
+      changed();
     },
     arrive: item => {
       said.set(item.id, item);
