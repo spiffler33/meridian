@@ -11,7 +11,7 @@ import { DateNavigation } from '../components/DateNavigation';
 import { HabitGrid } from '../components/HabitGrid';
 import { HabitStatsPopover } from '../components/HabitStatsPopover';
 import { PacksSection } from '../components/PacksSection';
-import { Reflection } from '../components/Reflection';
+import { DayNote } from '../components/DayNote';
 import { DailyInspiration } from '../components/DailyInspiration';
 import { getHabitCompletionDates } from '../services/data';
 import { calculateHabitStats } from '../utils/habitStats';
@@ -39,7 +39,6 @@ export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: H
     getDailyData,
     toggleHabit,
     toggleHoliday,
-    setReflection,
     getHabitStreak,
     addPack,
     archivePackById,
@@ -182,11 +181,8 @@ export function HabitsView({ selectedDate, onPrevious, onNext, onDateSelect }: H
         onArchivePack={archivePackById}
       />
 
-      {/* Reflection */}
-      <Reflection
-        value={dayData.reflection}
-        onChange={value => setReflection(selectedDate, value)}
-      />
+      {/* What was written that day. It reads the day itself. */}
+      <DayNote date={selectedDate} />
     </div>
   );
 }

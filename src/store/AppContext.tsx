@@ -103,7 +103,8 @@ type Action =
   | { type: 'SET_TASKS'; payload: { window: DateWindow; groups: { date: string; category: MitCategory; tasks: TodoItem[] }[] } }
   | { type: 'SET_YEAR_THEMES'; payload: { year: number; theme: string }[] }
   | { type: 'TOGGLE_HABIT'; payload: { date: string; habitId: HabitId } }
-  | { type: 'SET_REFLECTION'; payload: { date: string; reflection: string } }
+  /** Every day's note, and nothing else about the days. */
+  | { type: 'SET_NOTES'; payload: Record<string, string> }
   | { type: 'SET_HOLIDAY'; payload: { date: string; isHoliday: boolean } }
   | { type: 'UPDATE_SETTINGS'; payload: Partial<AppSettings> }
   | { type: 'SET_YEAR_THEME'; payload: { year: number; theme: string } }
@@ -219,19 +220,14 @@ function appReducer(state: ExtendedAppState, action: Action): ExtendedAppState {
       };
     }
 
-    case 'SET_REFLECTION': {
-      const { date, reflection } = action.payload;
-      const dayData = state.dailyData[date] || createEmptyDailyData(date);
-      return {
-        ...state,
-        dailyData: {
-          ...state.dailyData,
-          [date]: {
-            ...dayData,
-            reflection,
-          },
-        },
-      };
+    case 'SET_NOTES': {
+      const dailyData = { ...state.dailyData };
+      for (const date of new Set([...Object.keys(dailyData), ...Object.keys(action.payload)])) {
+        const reflection = action.payload[date] ?? '';
+        const day = dailyData[date] ?? createEmptyDailyData(date);
+        if (day.reflection !== reflection) dailyData[date] = { ...day, reflection };
+      }
+      return { ...state, dailyData };
     }
 
     case 'SET_HOLIDAY': {
@@ -342,7 +338,6 @@ interface AppContextType {
   updateProfile: (updates: ProfileUpdates) => Promise<void>;
   getDailyData: (date: string) => DailyData;
   toggleHabit: (date: string, habitId: HabitId) => void;
-  setReflection: (date: string, reflection: string) => void;
   toggleHoliday: (date: string) => void;
   updateSettings: (settings: Partial<AppSettings>) => void;
   updateHabits: (habits: HabitDefinition[]) => void;
@@ -555,15 +550,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadLocalData]);
 
   /**
-   * Tower's list, kept true when something outside this provider changes it.
+   * Tower's list and the days' notes, kept true when something outside this
+   * provider changes them.
    *
    * Until Meridian 2027 every Tower write went through the methods below, each
    * of which dispatches its own result. Now completes — and un-completes — an
    * item from the lake, through the direction service, and a pull can land the
    * same change from the other device. Either way the list held here would go
-   * on showing the item as it was until the next full reload.
+   * on showing the item as it was until the next full reload. A day's note is
+   * written the same way, by `services/dayNote`.
    *
-   * Only Tower is re-read: it is the one slice of this state that another
+   * Only those two are re-read: they are the slices of this state that another
    * surface writes. The session announces every fold, so a burst (a commit,
    * then the fold after a pull) is coalesced into one read on the next task.
    */
@@ -576,6 +573,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void getTowerItems().then(
         items => {
           if (live) dispatch({ type: 'SET_TOWER_ITEMS', payload: items });
+        },
+        () => undefined
+      );
+      void getDailyDataRange('0000-01-01', '9999-12-31').then(
+        ({ entries }) => {
+          if (!live) return;
+          dispatch({
+            type: 'SET_NOTES',
+            payload: Object.fromEntries(entries.map(entry => [entry.date, entry.reflection ?? ''])),
+          });
         },
         () => undefined
       );
@@ -678,21 +685,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [state.dailyData]
-  );
-
-  // Set reflection, recorded to the local journal
-  const setReflection = useCallback(
-    async (date: string, reflection: string) => {
-      // Update local state immediately
-      dispatch({ type: 'SET_REFLECTION', payload: { date, reflection } });
-
-      try {
-        await upsertDailyEntry(date, { reflection });
-      } catch (err) {
-        if (import.meta.env.DEV) console.error('Failed to save reflection:', err);
-      }
-    },
-    []
   );
 
   // Toggle holiday mode, recorded to the local journal
@@ -869,7 +861,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateProfile: updateProfileFn,
     getDailyData,
     toggleHabit,
-    setReflection,
     toggleHoliday,
     updateSettings: settings => dispatch({ type: 'UPDATE_SETTINGS', payload: settings }),
     updateHabits: habits => dispatch({ type: 'SET_HABITS', payload: habits }),
