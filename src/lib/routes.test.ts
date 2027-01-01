@@ -21,27 +21,30 @@ describe('where an address lands', () => {
     ['#view=direction', { view: 'direction', date: null, year: null }],
     ['#view=settings', { view: 'settings', date: null, year: null }],
     ['#view=pulse', { view: 'pulse', date: null, year: null }],
-    ['#view=tower', { view: 'tower', date: null, year: null }],
     // The long form, which is what the address bar was left showing.
-    ['#view=tower&date=2027-01-12&year=2027', { view: 'tower', date: '2027-01-12', year: 2027 }],
-    ['#view=habits&date=2026-01-05&year=2026', { view: 'habits', date: '2026-01-05', year: 2026 }],
+    ['#view=pulse&date=2027-01-12&year=2027', { view: 'pulse', date: '2027-01-12', year: 2027 }],
+    ['#view=records', { view: 'records', date: null, year: null }],
+    // The checklist without a day is a record of itself.
+    ['#view=habits', { view: 'records', date: null, year: null }],
     ['#view=year&date=2027-01-12&year=2026', { view: 'year', date: '2027-01-12', year: 2026 }],
     ['#view=year&year=2026', { view: 'year', date: null, year: 2026 }],
     // A day says which year it is in.
-    ['#view=habits&date=2026-01-05', { view: 'habits', date: '2026-01-05', year: 2026 }],
     ['#view=year&date=2026-03-04', { view: 'year', date: '2026-03-04', year: 2026 }],
   ])('%s', (address, lands) => {
-    expect(parseAddress(address)).toEqual({ ...lands, read: null });
+    expect(parseAddress(address)).toEqual({ ...lands, read: null, opens: null });
   });
 
-  it('a day from before there were habits is the same day', () => {
-    // January 2026: one page per day, and it was called `today` whichever day it showed.
-    expect(parseAddress('#view=today&date=2026-01-10&year=2026')).toEqual({
-      view: 'habits',
-      date: '2026-01-10',
-      year: 2026,
-      read: null,
-    });
+  // A day was a page of its own in two builds, under two names. It is a sheet
+  // over its year now, and the address says which day's to open.
+  it.each(['#view=today&date=2026-01-10&year=2026', '#view=habits&date=2026-01-10&year=2026', '#view=habits&date=2026-01-10', '#view=habits&date=2026-01-10&year=2025'])(
+    '%s is that day, over its own year',
+    address => {
+      expect(parseAddress(address)).toEqual({ view: 'year', date: '2026-01-10', year: 2026, read: null, opens: { day: '2026-01-10' } });
+    }
+  );
+
+  it.each(['#view=tower', '#view=tower&date=2026-03-04&year=2025'])('%s is the commitments, over the lake as it is today', address => {
+    expect(parseAddress(address)).toEqual({ view: 'now', date: null, year: null, read: null, opens: 'commitments' });
   });
 
   it('a week from when the week was a page is its year, on its day', () => {
@@ -51,6 +54,7 @@ describe('where an address lands', () => {
       date: '2026-03-04',
       year: 2026,
       read: null,
+      opens: null,
     });
   });
 
@@ -68,12 +72,12 @@ describe('a day in an address', () => {
   it.each(['yesterday', '2026-02-30', '2026-1-5', '2026-13-01', '', '2026-01-05T00:00', '0026-01-05'])(
     'that is not a day is not there: %s',
     day => {
-      expect(parseAddress(`#view=habits&date=${encodeURIComponent(day)}`)).toMatchObject({ view: 'habits', date: null });
+      expect(parseAddress(`#view=habits&date=${encodeURIComponent(day)}`)).toMatchObject({ view: 'records', date: null, opens: null });
     }
   );
 
   it('keeps the last of February in the year that has one', () => {
-    expect(parseAddress('#view=habits&date=2028-02-29').date).toBe('2028-02-29');
+    expect(parseAddress('#view=habits&date=2028-02-29').opens).toEqual({ day: '2028-02-29' });
   });
 
   it.each(['next', '26', '2026.5', '-2026', '99999', 'NaN', 'Infinity'])('nor is a year that is not one: %s', year => {
@@ -89,6 +93,7 @@ describe('a Read address', () => {
         date: null,
         year: null,
         read: { surface, item: ['a-made-up-entry', '4'] },
+        opens: null,
       });
     }
   });
@@ -124,16 +129,17 @@ describe('a Read address', () => {
       date: '2027-01-12',
       year: 2027,
       read: null,
+      opens: null,
     });
   });
 });
 
 describe('an address the app writes', () => {
   it('is one it reads back to the same place', () => {
-    for (const view of ['now', 'direction', 'tower', 'pulse', 'habits', 'year', 'settings'] as const) {
+    for (const view of ['now', 'direction', 'pulse', 'records', 'year', 'settings'] as const) {
       const address = viewAddress(view, '2026-12-24', 2026);
       expect(address).toBe(`#view=${view}&date=2026-12-24&year=2026`);
-      expect(parseAddress(address)).toEqual({ view, date: '2026-12-24', year: 2026, read: null });
+      expect(parseAddress(address)).toEqual({ view, date: '2026-12-24', year: 2026, read: null, opens: null });
     }
   });
 });

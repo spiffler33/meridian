@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 
 import { LANTERN_MORNING, SEEDS } from './dev/seeds';
-import { button, fill, showDirection, tap, turn } from './testing';
+import { button, fill, showDirection, showSetUp, tap, turn } from './testing';
 
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
@@ -28,7 +28,7 @@ const buttons = () =>
 
 describe('setting one up', () => {
   it('is off, and one sentence, until it is asked for', async () => {
-    const { now } = await showDirection(SEEDS.empty);
+    const { now } = await showSetUp(SEEDS.empty);
 
     expect(
       section().getByText('Off. It keeps part of a working day for what matters most there, and stops asking at a cutoff.')
@@ -38,7 +38,7 @@ describe('setting one up', () => {
   });
 
   it('keeps nothing it suggested until it is turned on', async () => {
-    const { gateway, now } = await showDirection(SEEDS.empty);
+    const { gateway, now } = await showSetUp(SEEDS.empty);
 
     await tap(button('Set one up: a work morning'));
     expect(section().getByLabelText('Starts')).toHaveValue('09:00');
@@ -51,7 +51,7 @@ describe('setting one up', () => {
   });
 
   it('takes the window, the days and the parts as they were left', async () => {
-    const { now } = await showDirection(SEEDS.empty);
+    const { now } = await showSetUp(SEEDS.empty);
 
     await tap(button('Set one up: a work morning'));
     fill(section().getByLabelText('Starts'), '08:30');
@@ -75,7 +75,7 @@ describe('setting one up', () => {
   });
 
   it('says so when the cutoff is before the start', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await tap(button('Set one up: a work morning'));
     fill(section().getByLabelText('Cutoff'), '08:00');
     await tap(button('Turn on'));
@@ -87,7 +87,7 @@ describe('setting one up', () => {
   });
 
   it('turns off without forgetting, back on as it was, and is forgotten only on purpose', async () => {
-    const { now } = await showDirection(SEEDS.populated);
+    const { now } = await showSetUp(SEEDS.populated);
 
     await tap(button('Turn off the work morning'));
     expect((await now()).profile.preferences.workMorning).toEqual({ ...LANTERN_MORNING, enabled: false });
@@ -103,7 +103,7 @@ describe('setting one up', () => {
   });
 
   it('keeps the parts it had when it is edited, ids and all', async () => {
-    const { now } = await showDirection(SEEDS.populated);
+    const { now } = await showSetUp(SEEDS.populated);
     await tap(button('Edit the work morning'));
     fill(section().getByLabelText('Part 2'), 'A word with the team');
     await tap(button('Save'));
@@ -128,7 +128,7 @@ describe('covering a morning', () => {
     expect((await now()).morning?.covered).toEqual(['all', 'replies', 'team', 'piece']);
     expect(section().getByRole('status')).toHaveTextContent('The whole morning is covered');
     // Nothing is left to tap but the way back: this is not a list to finish.
-    expect(buttons()).toEqual(['Undo', 'Turn off', 'Edit']);
+    expect(buttons()).toEqual(['Undo']);
     expect(section().queryByText('Tap what is covered')).toBeNull();
 
     await tap(button('Undo covering the whole morning'));
@@ -189,9 +189,14 @@ describe('covering a morning', () => {
 });
 
 describe('outside its window', () => {
-  it('does not ask', async () => {
-    await showDirection(SEEDS.populated);
+  // Direction has nothing to say about a morning that is not now. What was set
+  // up is in Settings, and is not asked about there either.
+  it('does not ask, on either page', async () => {
+    const { unmount } = await showDirection(SEEDS.populated);
+    expect(screen.queryByRole('region', { name: 'Work morning' })).toBeNull();
+    unmount();
 
+    await showSetUp(SEEDS.populated);
     expect(buttons()).toEqual(['Turn off', 'Edit']);
     expect(section().getByText('09:00 to 12:30 on weekdays')).toBeInTheDocument();
     expect(section().getByText('Replies that matter · Direction for the team · One real piece of work')).toBeInTheDocument();
@@ -207,7 +212,7 @@ describe('outside its window', () => {
     });
     await turn();
 
-    expect(buttons()).toEqual(['Turn off', 'Edit']);
-    expect(section().queryByText(/missed|not covered|uncovered/i)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Work morning' })).toBeNull();
+    expect(screen.queryByText(/missed|not covered|uncovered/i)).toBeNull();
   });
 });

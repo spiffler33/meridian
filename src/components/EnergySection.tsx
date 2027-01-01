@@ -10,15 +10,13 @@
  * spent less on family this week" (fence 6). Two adjacent charts and a
  * histogram, and where a comparison is not clean it is simply not drawn.
  *
- * The week is the one the rest of Year is already on, so the stepper here
- * moves the lens above it too. Two week states on one page would let the same
- * screen show two different weeks and call them both "this week".
+ * It is an older record, looked at on purpose, and keeps the week it is on to
+ * itself.
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAsync } from '../hooks/useAsync';
-import { deviceTimeZone } from '../lib/calendar';
 import type { CalendarMirror } from '../lib/calendar';
 import {
   activityTiming,
@@ -35,25 +33,22 @@ import {
   weekWindow,
 } from '../lib/ledger';
 import type { ActivityTiming, CalendarHours, DayKcal, DomainHours, WeekNutrition } from '../lib/ledger';
+import { ownerZone } from '../lib/zone';
 import { getPulses } from '../services/data';
+import { getProfile, subscribeDeviceTier } from '../services/direction';
 import { Section } from './Section';
 import { StepNav } from './StepNav';
-import { getWeekNumber } from '../utils/dates';
+import { addDays, getWeekNumber } from '../utils/dates';
 
 interface EnergySectionProps {
   mirror: CalendarMirror | null;
-  /** Any date in the week being shown — the same one the week lens is on. */
-  selectedDate: string;
-  weekStartsOn: 0 | 1;
-  onPreviousWeek: () => void;
-  onNextWeek: () => void;
+  /** Any date in the week it opens on. */
+  startDate: string;
 }
 
 /**
  * Two accents, spent against needed, plus a faint ghost for the hours that did
- * not count. The dot map in `calendarUi` spends the same palette on calendars;
- * here it separates one chart from another rather than one calendar from
- * another, which is why this is its own list and not an import of that one.
+ * not count. They tell one chart from another.
  */
 const SPENT_TONE = 'bg-accent';
 const NEEDED_TONE = 'bg-cite';
@@ -185,8 +180,7 @@ const HOUR_TICKS = [0, 6, 12, 18];
  * One activity's day, as twenty-four cells.
  *
  * A heat strip rather than bars: the question is "when", and at this size a bar
- * chart of twenty-four columns is a picket fence. The ramp is the year
- * heatmap's own, so the two instruments on this page read as one language.
+ * chart of twenty-four columns is a picket fence.
  */
 function TimingRow({ row }: { row: ActivityTiming }) {
   const busiest = widestOf(row.hours);
@@ -295,13 +289,38 @@ function KcalChart({ nutrition }: { nutrition: WeekNutrition }) {
   );
 }
 
+/**
+ * The ledger's arithmetic knows a week that begins on a Sunday or a Monday. It
+ * is worked out each time from the one the owner chose, which is kept in
+ * Direction's preferences, and never kept here.
+ */
+function useWeekStartsOn(): 0 | 1 {
+  const [start, setStart] = useState<0 | 1>(1);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void getProfile().then(
+        ({ preferences }) => {
+          if (live) setStart(preferences.weekStart === 7 ? 0 : 1);
+        },
+        () => undefined
+      );
+    read();
+    const stop = subscribeDeviceTier(read);
+    return () => {
+      live = false;
+      stop();
+    };
+  }, []);
+  return start;
+}
+
 export function EnergySection({
   mirror,
-  selectedDate,
-  weekStartsOn,
-  onPreviousWeek,
-  onNextWeek,
+  startDate,
 }: EnergySectionProps) {
+  const [selectedDate, setSelectedDate] = useState(startDate);
+  const weekStartsOn = useWeekStartsOn();
   // Read once on mount. Year is a perspective view rather than a capture
   // surface, so nothing written while it is open needs to appear under the
   // owner's hands; leaving the pulse read out of the render path keeps it
@@ -311,7 +330,7 @@ export function EnergySection({
   }, []);
   const data = useAsync(load);
 
-  const timeZone = deviceTimeZone();
+  const timeZone = ownerZone();
   const ledger = useMemo(() => {
     if (data.value === null) return null;
     const { pulses } = data.value;
@@ -355,7 +374,7 @@ export function EnergySection({
     <Section
       label="energy"
       aside={
-        <StepNav onPrev={onPreviousWeek} onNext={onNextWeek} label="week">
+        <StepNav onPrev={() => setSelectedDate(addDays(selectedDate, -7))} onNext={() => setSelectedDate(addDays(selectedDate, 7))} label="week">
           <span className="text-xs tabular-nums text-text-secondary">
             week {getWeekNumber(selectedDate)}
           </span>

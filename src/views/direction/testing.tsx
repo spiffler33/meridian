@@ -7,12 +7,17 @@
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useMemo } from 'react';
 import { expect, vi } from 'vitest';
 
 import { resetLayersForTest } from '../../lib/layers';
-import type { ViewType } from '../../types';
 import { DirectionView } from '../DirectionView';
-import type { DirectionSnapshot } from './gateway';
+import { Assistant } from './Assistant';
+import { Fading } from './Fading';
+import { SettingsFile } from './SettingsFile';
+import { DirectionContext, useSnapshot } from './useDirection';
+import { WorkMorning } from './WorkMorning';
+import type { DirectionGateway, DirectionSnapshot } from './gateway';
 import type { FakeGateway, FakeSeed } from './fakeGateway';
 import { createFakeGateway } from './fakeGateway';
 
@@ -53,7 +58,6 @@ export function button(name: string): HTMLElement {
 
 export interface Shown {
   gateway: FakeGateway;
-  onViewChange: ReturnType<typeof vi.fn<(view: ViewType) => void>>;
   container: HTMLElement;
   unmount: () => void;
   /** What the gateway would answer now. */
@@ -62,10 +66,31 @@ export interface Shown {
 
 export async function showDirection(seed: FakeSeed): Promise<Shown> {
   const gateway = createFakeGateway(seed);
-  const onViewChange = vi.fn<(view: ViewType) => void>();
-  const { container, unmount } = render(<DirectionView gateway={gateway} onViewChange={onViewChange} />);
+  const { container, unmount } = render(<DirectionView gateway={gateway} />);
   await turn();
-  return { gateway, onViewChange, container, unmount, now: () => gateway.load() };
+  return { gateway, container, unmount, now: () => gateway.load() };
+}
+
+/** Direction's share of Settings, which is where what is set up once now is. */
+export function SetUp({ gateway }: { gateway: DirectionGateway }) {
+  const { snapshot, refresh } = useSnapshot(gateway);
+  const screen = useMemo(() => (snapshot ? { gateway, snapshot, refresh } : null), [gateway, snapshot, refresh]);
+  if (screen === null) return null;
+  return (
+    <DirectionContext.Provider value={screen}>
+      <WorkMorning />
+      <Fading />
+      <SettingsFile />
+      <Assistant />
+    </DirectionContext.Provider>
+  );
+}
+
+export async function showSetUp(seed: FakeSeed): Promise<Shown> {
+  const gateway = createFakeGateway(seed);
+  const { container, unmount } = render(<SetUp gateway={gateway} />);
+  await turn();
+  return { gateway, container, unmount, now: () => gateway.load() };
 }
 
 /** What is open over the page is recorded in the history, which outlives a test unless it is told not to. */

@@ -29,7 +29,7 @@ export interface ReadState {
   unread: (items: readonly ReadableItem[]) => number | null;
   /** Whether this one has left the backlog, and can fold behind the reveal. */
   spent: (item: ReadableItem) => boolean;
-  /** The days something was marked read on. What the year heatmap asks for. */
+  /** The days something was marked read on. */
   days: Set<string>;
 }
 

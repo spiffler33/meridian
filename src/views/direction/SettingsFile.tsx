@@ -13,7 +13,7 @@ import { Icon } from '../../components/lake/icons';
 import { Sheet } from '../../components/lake/Sheet';
 import type { Scope } from '../../direction/types';
 import { useLayer } from '../../hooks/useLayer';
-import type { ImportPreview } from './gateway';
+import type { ImportOutcome, ImportPlace, ImportPreview } from './gateway';
 import { Field, Outcome, Problem, Section, Tick } from './parts';
 import { useDirection, useWrite } from './useDirection';
 
@@ -21,7 +21,11 @@ import { useDirection, useWrite } from './useDirection';
 const MAX_FILE_BYTES = 1_000_000;
 
 const KEEPING: { scope: Scope; label: string; hint: string }[] = [
-  { scope: 'device', label: 'This device only', hint: 'Nothing is written to your journal.' },
+  {
+    scope: 'device',
+    label: 'This device only',
+    hint: 'Nothing is written to your journal. Your other devices will not show these until you import the file there too, or keep it in your journal.',
+  },
   {
     scope: 'journal',
     label: 'My journal, on all my devices',
@@ -30,22 +34,68 @@ const KEEPING: { scope: Scope; label: string; hint: string }[] = [
 ];
 
 // ============================================================================
+// What a file comes to, in words
+// ============================================================================
+
+const STAYS = 'These stay as they are unless you keep this file in your journal.';
+
+function counted(count: number, one: string): string {
+  return `${count} ${count === 1 ? one : `${one}s`}`;
+}
+
+/** `17 goals in this file: 12 habits, 5 intentions.` */
+function holdsWords({ goals, habits, intentions }: { goals: number; habits: number; intentions: number }): string {
+  const others = goals - habits - intentions;
+  const kinds = [
+    habits > 0 ? counted(habits, 'habit') : null,
+    intentions > 0 ? counted(intentions, 'intention') : null,
+    others > 0 ? counted(others, 'other') : null,
+  ].filter(words => words !== null);
+  return `${counted(goals, 'goal')} in this file: ${kinds.join(', ')}.`;
+}
+
+/** What becomes of them in one place. */
+function landsWords(inFile: number, { goals }: ImportPlace): string {
+  if (goals.added === inFile) return inFile === 1 ? 'It would be added.' : `All ${inFile} would be added.`;
+  const landing = goals.added + goals.changed;
+  if (landing + goals.kept === 0) return inFile === 1 ? 'It is already here as the file has it.' : 'All of them are already here as the file has them.';
+  const same = inFile - landing - goals.kept;
+  const parts = [
+    landing > 0 ? `${landing} will be added or changed here` : null,
+    goals.kept > 0 ? `${goals.kept} ${goals.kept === 1 ? 'stays as it is' : 'stay as they are'} in your journal` : null,
+    same > 0 ? `${same} ${same === 1 ? 'is' : 'are'} already here as the file has ${same === 1 ? 'it' : 'them'}` : null,
+  ].filter(words => words !== null);
+  return `${parts.join('; ')}.`;
+}
+
+/** What an import did, and what it did not. Only ever the whole of it. */
+function doneWords(scope: Scope, { keptInJournal }: ImportOutcome): string {
+  const done = scope === 'device' ? 'Imported, on this device only.' : 'Imported, into your journal.';
+  const left = keptInJournal.length;
+  if (left === 0) return done;
+  return `${done} ${left === 1 ? 'One was left as it is, because it is' : `${left} were left as they are, because they are`} already in your journal: ${keptInJournal.join('; ')}.`;
+}
+
+// ============================================================================
 // Import
 // ============================================================================
 
-function ImportFlow({ onApplied, onCancel }: { onApplied: (scope: Scope) => void; onCancel: () => void }) {
+function ImportFlow({ onApplied, onCancel }: { onApplied: (scope: Scope, outcome: ImportOutcome) => void; onCancel: () => void }) {
   const { gateway } = useDirection();
   const { failed, run } = useWrite();
   const [text, setText] = useState('');
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>('device');
+  const [chosen, setChosen] = useState(false);
 
   const look = async (source: string) => {
     setProblem(null);
     try {
       const next = await gateway.previewImport(source);
       setPreview(next);
+      // Where the owner has already chosen, a second look does not choose for them.
+      if (next.ok && !chosen) setScope(next.opensOn);
       if (!next.ok) setProblem(next.error);
     } catch {
       setPreview(null);
@@ -71,19 +121,97 @@ function ImportFlow({ onApplied, onCancel }: { onApplied: (scope: Scope) => void
   };
 
   const apply = async (token: string) => {
-    if (await run(() => gateway.applyImport(token, scope))) onApplied(scope);
+    let outcome: ImportOutcome | null = null;
+    const landed = await run(async () => {
+      outcome = await gateway.applyImport(token, scope);
+    });
+    if (landed && outcome !== null) onApplied(scope, outcome);
     // Refused, most often because something moved since the preview was made.
     // What is on screen has to be what a second try would do.
     else await look(text);
   };
 
   if (preview?.ok) {
-    const { changes, ignored, token } = preview;
+    const { places, opensOn, holds, unmentioned, ignored, token } = preview;
+    const place = places[scope];
+    const { changes, keptInJournal } = place;
+    const isNews = Object.values(places).some(one => one.changes.length > 0);
     return (
       <>
         {failed ? <Problem>It was not applied, and nothing has changed. This is what it would do now.</Problem> : null}
+        {holds.goals === 0 ? null : (
+          <p className="lk-text">
+            {holdsWords(holds)} {landsWords(holds.goals, place)}
+          </p>
+        )}
+        {unmentioned.length > 0 ? (
+          <>
+            <p className="lk-small">
+              {unmentioned.length === 1
+                ? 'The one you already have that this file does not mention stays as it is.'
+                : `The ${unmentioned.length} you already have that this file does not mention stay as they are.`}
+              {place.goals.added > 0 ? ' If one of these is also in the file under another id, it would be here twice.' : null}
+            </p>
+            <ul className="lk-small lkd-ignored" aria-label="Not mentioned in this file">
+              {unmentioned.map((name, index) => (
+                <li key={`${index}-${name}`}>{name}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+
+        {ignored.length > 0 ? (
+          <>
+            <h3 className="lk-kicker lkd-sub">Not read</h3>
+            <p className="lk-small">
+              These are in the file and not in anything below. This build does not know them, and nothing will come of them.
+            </p>
+            <ul className="lk-small lkd-ignored">
+              {ignored.map(field => (
+                <li key={field}>{field}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+
+        {isNews ? (
+          <fieldset className="lkd-field lkd-where">
+            <legend className="lkd-label">Where to keep it</legend>
+            {opensOn === 'journal' ? (
+              <p className="lk-small">Some of these are already in your journal, so changes to them have to go there.</p>
+            ) : null}
+            {KEEPING.map(entry => (
+              <Tick
+                key={entry.scope}
+                type="radio"
+                name="import-scope"
+                checked={scope === entry.scope}
+                onChange={() => {
+                  setChosen(true);
+                  setScope(entry.scope);
+                }}
+                hint={entry.hint}
+              >
+                {entry.label}
+              </Tick>
+            ))}
+          </fieldset>
+        ) : null}
+
+        {keptInJournal.length > 0 ? (
+          <>
+            <h3 className="lk-kicker lkd-sub">Already in your journal</h3>
+            <p className="lk-small">{STAYS}</p>
+            <ul className="lk-small lkd-ignored">
+              {keptInJournal.map((name, index) => (
+                <li key={`${index}-${name}`}>{name}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+
         {changes.length === 0 ? (
-          <p className="lk-text">Nothing in this file would change anything.</p>
+          <p className="lk-text">{isNews || keptInJournal.length > 0 ? 'Nothing would change here.' : 'Nothing in this file would change anything.'}</p>
         ) : (
           <>
             <h3 className="lk-kicker lkd-sub">What would change</h3>
@@ -101,35 +229,6 @@ function ImportFlow({ onApplied, onCancel }: { onApplied: (scope: Scope) => void
               ))}
             </ul>
           </>
-        )}
-        {ignored.length > 0 ? (
-          <>
-            <h3 className="lk-kicker lkd-sub">Not read</h3>
-            <p className="lk-small">This build does not know these fields, and leaves them out.</p>
-            <ul className="lk-small lkd-ignored">
-              {ignored.map(field => (
-                <li key={field}>{field}</li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-
-        {changes.length === 0 ? null : (
-          <fieldset className="lkd-field lkd-where">
-            <legend className="lkd-label">Where to keep it</legend>
-            {KEEPING.map(entry => (
-              <Tick
-                key={entry.scope}
-                type="radio"
-                name="import-scope"
-                checked={scope === entry.scope}
-                onChange={() => setScope(entry.scope)}
-                hint={entry.hint}
-              >
-                {entry.label}
-              </Tick>
-            ))}
-          </fieldset>
         )}
 
         <div className="lkd-buttons">
@@ -287,9 +386,9 @@ export function SettingsFile() {
       >
         <ImportFlow
           onCancel={importing.hide}
-          onApplied={scope => {
+          onApplied={(scope, outcome) => {
             setSpent(false);
-            setSaid(scope === 'device' ? 'Imported, on this device only.' : 'Imported, into your journal.');
+            setSaid(doneWords(scope, outcome));
             importing.hide();
           }}
         />

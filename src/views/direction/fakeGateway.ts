@@ -50,10 +50,12 @@ import type {
   Influence,
   MorningState,
   ReportInput,
+  ImportPlace,
   SettingChange,
   ShareOutcome,
 } from './gateway';
-import { areaLabel, countWords, daysWords, spanWords, windowWords } from './words';
+import { asksWords } from './goalForm';
+import { areaLabel, daysWords, spanWords, windowWords } from './words';
 
 // ============================================================================
 // Seeds
@@ -64,6 +66,7 @@ export interface FakeSeed {
   timeZone: string;
   labels?: Partial<Record<Area, string>>;
   workMorning?: WorkMorning | null;
+  oldHabits?: DirectionSnapshot['oldHabits'];
   openContextFadeDays?: number;
   goals?: Goal[];
   contexts?: Context[];
@@ -201,6 +204,13 @@ interface Import {
   profile: Profile;
   revision: number;
 }
+
+const goalsIn = (changes: readonly SettingChange[]) => changes.filter(change => change.path.startsWith('Goal')).length;
+const whole = (changes: SettingChange[]): ImportPlace => ({
+  changes,
+  keptInJournal: [],
+  goals: { added: goalsIn(changes), changed: 0, kept: 0 },
+});
 
 export function createFakeGateway(seed: FakeSeed): FakeGateway {
   const { timeZone } = seed;
@@ -385,7 +395,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
         text,
         provenance: { source: 'import', atMs: nowMs },
       });
-      const count = countWords(goal);
+      const count = asksWords(goal);
       changes.push({
         path: `Goal, ${areaLabel(labels, area)}`,
         before: null,
@@ -508,6 +518,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
         ),
         lights: lights(),
         morning: morning(),
+        oldHabits: seed.oldHabits ?? [],
         canUndoImport: lastImport !== null && lastImport.revision === revision,
         exchangeReady: seed.exchangeReady ?? true,
       });
@@ -527,19 +538,30 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
 
     saveGoal: (goal: GoalDraft) =>
       writeProfile('saveGoal', draft => {
-        const { id, cadence, limit, intentionYear, ...rest } = goal;
+        const { id, area, kind, text, scope, cadence, limit, oldHabits, ...parts } = goal;
         const prior = draft.goals.find(entry => entry.id === id);
         const next: Goal = {
           ...(prior ?? { active: true, provenance: { source: 'direction', atMs: nowMs } }),
-          ...rest,
+          area,
+          kind,
+          text,
+          scope,
           id: id ?? mint('goal'),
         };
-        delete next.cadence;
-        delete next.limit;
-        delete next.intentionYear;
-        if (cadence !== null) next.cadence = cadence;
-        if (limit !== null) next.limit = limit;
-        if (intentionYear !== null) next.intentionYear = intentionYear;
+        // Left out is unchanged, null is none, and a limit has no cadence.
+        const settle = (key: keyof Goal, value: unknown) => {
+          if (value === undefined) return;
+          if (value === null) delete next[key];
+          else Object.assign(next, { [key]: value });
+        };
+        for (const [key, value] of Object.entries(parts)) settle(key as keyof Goal, value);
+        const rate = <T extends { unit?: string | null }>(given: T | null | undefined) =>
+          given ? Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null)) : given;
+        settle('cadence', kind === 'limit' ? null : rate(cadence));
+        settle('limit', kind === 'limit' ? rate(limit) : null);
+        if (oldHabits !== undefined) {
+          settle('counts', { ...next.counts, habits: oldHabits });
+        }
         if (prior) draft.goals[draft.goals.indexOf(prior)] = next;
         else draft.goals.push(next);
       }),
@@ -641,7 +663,16 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
       return {
         ok: true,
         token,
-        changes,
+        // Nothing here is ever matched to what it already holds, so nothing is held back.
+        places: { device: whole(changes), journal: whole(changes) },
+        opensOn: 'device',
+        holds: { goals: goalsIn(changes), habits: goalsIn(changes), intentions: 0 },
+        unmentioned:
+          goalsIn(changes) === 0
+            ? []
+            : profile.goals
+                .filter(goal => !rows(file.goals).some(row => row.area === goal.area && textOf(row.text) === goal.text))
+                .map(goal => goal.name ?? goal.text),
         ignored: Object.keys(file).filter(field => !FILE_FIELDS.includes(field)),
       };
     },
@@ -659,6 +690,7 @@ export function createFakeGateway(seed: FakeSeed): FakeGateway {
       lastImport = { profile: before, revision };
       done.push('applyImport');
       announce();
+      return { keptInJournal: [] };
     },
 
     async undoImport() {

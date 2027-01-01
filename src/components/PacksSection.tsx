@@ -9,11 +9,13 @@
 
 import { useState } from 'react';
 import type { PackWithCount } from '../types';
-import { ROW_TONE_ACTIVE, ROW_TONE_IDLE } from './HabitGrid';
 import { Section } from './Section';
 import { PackLogModal } from './PackLogModal';
 import { PackHistoryModal } from './PackHistoryModal';
 import { PackCreateModal } from './PackCreateModal';
+
+const ROW_TONE_ACTIVE = 'border-accent-rim bg-accent-wash text-text';
+const ROW_TONE_IDLE = 'border-border text-text-secondary hover:border-border-focus';
 
 interface PacksSectionProps {
   packs: PackWithCount[];

@@ -12,8 +12,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
+import { openLayers, resetLayersForTest } from '../lib/layers';
+import { setOwnerZone } from '../lib/zone';
+import { getToday } from '../utils/dates';
 import { useNavigation } from './useNavigation';
 
 function goTo(hash: string) {
@@ -118,7 +121,7 @@ describe('writing a read route', () => {
 
 describe('what a read route does not carry', () => {
   it('holds on to the date the session was already on', () => {
-    goTo('#view=habits&date=2026-01-05&year=2026');
+    goTo('#view=pulse&date=2026-01-05&year=2026');
     const { result } = renderHook(() => useNavigation());
     expect(result.current.selectedDate).toBe('2026-01-05');
 
@@ -144,14 +147,14 @@ describe('what a read route does not carry', () => {
  */
 describe('an address the owner arrived on', () => {
   it('is tidied in place, not written as a new entry', () => {
-    goTo('#view=tower');
+    goTo('#view=pulse');
     const before = window.history.length;
 
     const { result } = renderHook(() => useNavigation());
 
-    expect(result.current.view).toBe('tower');
+    expect(result.current.view).toBe('pulse');
     // The long form, on the SAME entry.
-    expect(window.location.hash).toContain('view=tower');
+    expect(window.location.hash).toContain('view=pulse');
     expect(window.location.hash).toContain('date=');
     expect(window.history.length).toBe(before);
   });
@@ -180,14 +183,14 @@ describe('an address the owner arrived on', () => {
     const { result } = renderHook(() => useNavigation());
     const before = window.history.length;
 
-    act(() => result.current.setView('habits'));
+    act(() => result.current.setView('records'));
 
-    expect(window.location.hash).toContain('view=habits');
+    expect(window.location.hash).toContain('view=records');
     expect(window.history.length).toBe(before + 1);
   });
 
   it('gives Now its own entry when arriving from another view, so Back returns there', () => {
-    goTo('#view=tower');
+    goTo('#view=pulse');
     const { result } = renderHook(() => useNavigation());
     const before = window.history.length;
 
@@ -205,31 +208,85 @@ describe('an address the owner arrived on', () => {
  * there with its own day, in one step, and that Back is still a way out of it.
  */
 describe('an address from an older Meridian', () => {
-  it.each([
-    ['#view=today&date=2026-01-10&year=2026', 'habits', '2026-01-10', 2026],
-    ['#view=habits&date=2026-01-10', 'habits', '2026-01-10', 2026],
-    ['#view=week&date=2026-03-04&year=2025', 'year', '2026-03-04', 2026],
-  ] as const)('%s opens on the day it names, and adds nothing to the history', (address, view, date, year) => {
-    goTo(address);
-    const before = window.history.length;
-
+  it('Tower is the commitments over the lake, and one Back leaves the lake', async () => {
+    window.history.pushState(null, '', '#view=tower&date=2026-01-10&year=2026');
     const { result } = renderHook(() => useNavigation());
 
-    expect(result.current).toMatchObject({ view, selectedDate: date, selectedYear: year });
-    expect(window.location.hash).toBe(`#view=${view}&date=${date}&year=${year}`);
+    expect(result.current.view).toBe('now');
+    expect(result.current.selectedDate).toBe(getToday());
+    expect(window.location.hash).toBe('');
+    expect(openLayers()).toEqual(['sheet:commitments']);
+
+    act(() => window.history.back());
+    await waitFor(() => expect(openLayers()).toEqual([]));
+    expect(result.current.view).toBe('now');
+  });
+
+  it.each(['#view=today&date=2026-01-10&year=2026', '#view=habits&date=2026-01-10'])(
+    '%s opens that day over its year, and one Back leaves the year',
+    async address => {
+      // A step of its own, so that nothing an earlier test left ahead of it counts.
+      window.history.pushState(null, '', address);
+      resetLayersForTest();
+      const before = window.history.length;
+
+      const { result } = renderHook(() => useNavigation());
+
+      expect(result.current).toMatchObject({ view: 'year', selectedDate: '2026-01-10', selectedYear: 2026 });
+      expect(window.location.hash).toBe('#view=year&date=2026-01-10&year=2026');
+      // The sheet is one step over the page it is on, as if it had been tapped.
+      expect(openLayers()).toEqual(['sheet:day:2026-01-10']);
+      expect(window.history.length).toBe(before + 1);
+
+      window.history.back();
+      await vi.waitFor(() => expect(openLayers()).toEqual([]));
+      expect(window.location.hash).toBe('#view=year&date=2026-01-10&year=2026');
+    }
+  );
+
+  it('a week is its year, on its day, with nothing over it', () => {
+    goTo('#view=week&date=2026-03-04&year=2025');
+    resetLayersForTest();
+    const before = window.history.length;
+    const { result } = renderHook(() => useNavigation());
+    expect(result.current).toMatchObject({ view: 'year', selectedDate: '2026-03-04', selectedYear: 2026 });
+    expect(openLayers()).toEqual([]);
     expect(window.history.length).toBe(before);
   });
 
-  it('with a day that never was opens on today, and not on a record nobody can find again', () => {
+  it('with a day that never was opens no day at all', () => {
     goTo('#view=habits&date=2026-02-30');
+    resetLayersForTest();
+    const { result } = renderHook(() => useNavigation());
+    expect(result.current.view).toBe('records');
+    expect(openLayers()).toEqual([]);
+  });
+});
+
+/**
+ * Whose today. The lights went by the zone the owner lives by and the older
+ * pages by the phone's, and after a flight they were on two dates.
+ */
+describe("the owner's day and the phone's", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    setOwnerZone(null);
+  });
+
+  // 23:30 in UTC on the 11th: already the 12th in Singapore, still the 11th in New York.
+  it.each([
+    ['Asia/Singapore', '2027-01-12'],
+    ['America/New_York', '2027-01-11'],
+  ])('a session follows the owner to %s as soon as that is known', (zone, day) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-11T23:30:00Z'));
+    goTo('#view=year');
     const { result } = renderHook(() => useNavigation());
 
-    const now = new Date();
-    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-      .map(part => String(part).padStart(2, '0'))
-      .join('-');
-    expect(result.current.view).toBe('habits');
-    expect(result.current.selectedDate).toBe(today);
+    act(() => setOwnerZone(zone));
+
+    expect(getToday()).toBe(day);
+    expect(result.current.selectedDate).toBe(day);
   });
 });
 
@@ -322,7 +379,7 @@ describe('going from page to page', () => {
   });
 
   it('keeps still while stepping from day to day', async () => {
-    goTo('#view=habits&date=2027-01-12&year=2027');
+    goTo('#view=pulse&date=2027-01-12&year=2027');
     const { result } = renderHook(() => useNavigation());
     await scroll(400);
 
@@ -410,7 +467,7 @@ describe('the day turning while the app is open', () => {
 
   it('leaves a date the owner chose exactly where it is', () => {
     pinClock('2026-12-31T23:59:00');
-    goTo('#view=habits&date=2026-12-20&year=2026');
+    goTo('#view=pulse&date=2026-12-20&year=2026');
     const { result } = renderHook(() => useNavigation());
 
     vi.setSystemTime(new Date('2027-01-01T00:01:00'));
@@ -424,7 +481,7 @@ describe('the day turning while the app is open', () => {
 
   it('restates the address in place rather than adding an entry', () => {
     pinClock('2026-12-31T23:59:00');
-    goTo('#view=habits');
+    goTo('#view=pulse');
     const { result } = renderHook(() => useNavigation());
     const before = window.history.length;
 

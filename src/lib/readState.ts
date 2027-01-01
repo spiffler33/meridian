@@ -73,7 +73,7 @@ export function countUnread(
   return count;
 }
 
-/** The days on which something was marked read. What the year heatmap asks for. */
+/** The days on which something was marked read. */
 export function readDaysOf(rows: readonly { read_at: string }[]): Set<string> {
   const days = new Set<string>();
   for (const row of rows) {

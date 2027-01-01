@@ -1,0 +1,336 @@
+/*
+ * Year, and one day of it. The paper, the rows and the type are Direction's
+ * (direction.css); this is the calendar and the lists under it.
+ */
+
+.year-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.year-head .lk-title {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.year-head > div {
+  display: flex;
+}
+
+.year-step {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--lk-blue);
+  place-items: center;
+}
+
+.year-step > svg {
+  width: 22px;
+  height: 22px;
+}
+
+.year-intentions > li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 0;
+}
+
+.year-intentions .lkd-own {
+  display: block;
+}
+
+/* The habits under an intention, and twelve months of each. */
+.year-intentions > li > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.year-kept > .lk-link > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.year-kept ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.year-kept > ul > li {
+  padding: 4px 0 10px;
+}
+
+.year-kept > ul .lk-small {
+  margin: 0;
+}
+
+/*
+ * Twelve across the narrowest phone, so they take back the room the area's own
+ * mark stands in. Each is a finger tall, and the twelve of them one row.
+ */
+.year-kept .year-twelve {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  margin-left: -20px;
+}
+
+.year-twelve > li > * {
+  /* What is only for a screen reader is placed against this, and not against the page. */
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  border: none;
+  border-radius: 10px;
+  padding: 6px 0 0;
+  background: none;
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(11px, 3cqw)) / 1.3 var(--lk-sans);
+}
+
+.year-twelve > li[data-ahead] > span {
+  color: #7d8f8e;
+}
+
+.year-twelve button:active {
+  background: var(--lk-wash);
+}
+
+.year-count {
+  display: flex;
+  min-height: 1.3em;
+  align-items: center;
+  color: var(--lk-ink);
+  font-size: calc(var(--lk-scale) * max(12px, 3.4cqw));
+  font-variant-numeric: tabular-nums;
+}
+
+.year-month h3 {
+  margin: 0;
+}
+
+.year-areas {
+  text-align: right;
+  text-wrap: balance;
+}
+
+.year-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.year-grid th {
+  padding: 2px 0 4px;
+  color: var(--lk-quiet);
+  font: 400 calc(var(--lk-scale) * max(11px, 3cqw)) / 1.2 var(--lk-sans);
+  text-align: center;
+}
+
+.year-grid td {
+  height: 48px;
+  padding: 0;
+  text-align: center;
+  vertical-align: top;
+}
+
+.year-day {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  border: none;
+  border-radius: 10px;
+  padding: 6px 0 0;
+  background: none;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(13px, 3.8cqw)) / 1.25 var(--lk-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.year-day[data-ahead] {
+  color: #7d8f8e;
+}
+
+.year-day[aria-current='date'] {
+  color: var(--lk-date);
+  font-weight: 700;
+}
+
+button.year-day:active {
+  background: var(--lk-wash);
+}
+
+/* Five dots have to fit a seventh of a small phone. */
+.year-marks {
+  display: flex;
+  height: 8px;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.year-marks .lk-dot {
+  width: 6px;
+  height: 6px;
+}
+
+/* Something recorded that belongs to no area. */
+.year-else {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border: 1.5px solid #5f777c;
+  border-radius: 50%;
+}
+
+.year-habits,
+.day-list {
+  margin: 4px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.year-habits > li,
+.day-list > li {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+}
+
+.year-habits .lk-small,
+.day-list .lk-small {
+  margin-left: auto;
+  text-align: right;
+}
+
+.year-habit {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--lk-ink);
+  font: 400 calc(var(--lk-scale) * max(13px, 3.9cqw)) / 1.3 var(--lk-sans);
+  text-align: left;
+}
+
+.year-habit > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--lk-blue);
+}
+
+/* ── One day ──────────────────────────────────────────────────────────────── */
+
+.day-part {
+  margin-top: 20px;
+}
+
+.day-part > h3 {
+  margin: 0 0 6px;
+}
+
+.day-list .hab-light,
+.day-list .year-else {
+  margin: 0 3px;
+}
+
+.day-list .year-else {
+  width: 9px;
+  height: 9px;
+}
+
+.day-words {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-words > li {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.day-words time {
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-written {
+  margin: 0;
+  color: var(--lk-ink);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.day-also {
+  margin-top: 16px;
+}
+
+.day-writing {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ── Older records ────────────────────────────────────────────────────────── */
+
+.year-habits .records-when {
+  display: block;
+  margin: 0;
+  text-align: left;
+}
+
+.records .year-habits > li {
+  justify-content: space-between;
+  padding: 6px 0;
+}
+
+.records-away {
+  flex: none;
+}
+
+/* The packs and the weeks are older than the kit, and wear its type here. */
+.records section {
+  font-family: var(--lk-sans);
+}
+
+/* ── Earlier texts of a note ──────────────────────────────────────────────── */
+
+.day-versions .lkd-list > li,
+.replaced > li {
+  padding: 14px 0 8px;
+}
+
+.day-versions > .lk-link > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.replaced h3 {
+  margin: 0;
+}
+
+.replaced-text {
+  margin: 10px 0 6px;
+}

@@ -8,11 +8,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+import complete from '../../../docs/meridian-2027/examples/settings-complete.example.json?raw';
+import { closeDb } from '../../lib/db';
+import { resetSession } from '../../lib/entities';
+import { getProfile, saveGoal } from '../../services/direction';
+import { createLiveGateway } from '../../services/directionGateway';
 import { SEEDS } from './dev/seeds';
-import { button, fill, forgetLayers, sheetGone, showDirection, tap, turn, wordsOf } from './testing';
+import { SetUp, button, fill, forgetLayers, sheetGone, showSetUp, tap, turn, wordsOf } from './testing';
 
+vi.mock('../../lib/sync', async load => ({ ...(await load<object>()), scheduleFlush: vi.fn() }));
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
 beforeEach(() => forgetLayers());
@@ -35,6 +41,18 @@ const FILE = {
 
 const TEXT = JSON.stringify(FILE);
 
+/** The real store with nothing in it, whatever the test before left there. */
+async function blank(): Promise<void> {
+  resetSession();
+  await closeDb();
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase('meridian');
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error ?? new Error('deleteDatabase failed'));
+    request.onblocked = () => reject(new Error('deleteDatabase was blocked'));
+  });
+}
+
 function sheet() {
   return within(screen.getByRole('dialog', { name: 'Import settings' }));
 }
@@ -54,16 +72,17 @@ async function preview(text: string): Promise<void> {
 
 describe('the preview', () => {
   it('lists only what would change, and separately what it does not read', async () => {
-    await showDirection(SEEDS.empty);
+    await showSetUp(SEEDS.empty);
     await openImport();
     await preview(TEXT);
 
-    const [changes, ignored] = sheet().getAllByRole('list');
+    // What is not read comes first: it is the one thing the rows cannot show.
+    const [ignored, changes] = sheet().getAllByRole('list');
     expect(within(changes).getAllByRole('listitem').map(wordsOf)).toEqual([
       // `health` is in the file and says what is already true, so it is not here.
       'Area name, BuildBuild →  becomes Workshop',
       'Open-ended contexts fade after7 days →  becomes 10 days',
-      'Goal, Selfnot set →  becomes Screens after supper (at most once a day)',
+      'Goal, Selfnot set →  becomes Screens after supper (At most once a day)',
       'Contextnot set →  becomes Kite festival, 6 February through 8 February',
     ]);
     expect(within(ignored).getAllByRole('listitem').map(item => item.textContent)).toEqual(['lanternToken']);
@@ -71,7 +90,7 @@ describe('the preview', () => {
   });
 
   it('writes nothing when it is cancelled', async () => {
-    const { gateway, now } = await showDirection(SEEDS.empty);
+    const { gateway, now } = await showSetUp(SEEDS.empty);
     const before = await now();
     await openImport();
     await preview(TEXT);
@@ -84,7 +103,7 @@ describe('the preview', () => {
   });
 
   it('offers nothing to apply when the file says nothing new', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await openImport();
     await preview(JSON.stringify({ format: 'meridian-settings', version: 1, openContextFadeDays: 7 }));
 
@@ -100,7 +119,7 @@ describe('the preview', () => {
     ['text that is not a file', 'hello', 'This is not a Meridian settings file.'],
     ['another version', '{"format":"meridian-settings","version":9}', 'This settings file is version 9. This build reads version 1.'],
   ])('refuses %s in the gateway’s own words, and writes nothing', async (_, text, error) => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await openImport();
     await preview(text);
 
@@ -112,7 +131,7 @@ describe('the preview', () => {
   });
 
   it('asks for something to read before trying to read it', async () => {
-    await showDirection(SEEDS.empty);
+    await showSetUp(SEEDS.empty);
     await openImport();
     await tap(sheet().getByRole('button', { name: 'Preview' }));
 
@@ -124,7 +143,7 @@ describe('the preview', () => {
 
 describe('a file', () => {
   it('is read as soon as it is chosen', async () => {
-    await showDirection(SEEDS.empty);
+    await showSetUp(SEEDS.empty);
     await openImport();
     const input = sheet().getByLabelText('Choose a file');
     expect(input).toHaveAttribute('accept', '.json,application/json');
@@ -134,7 +153,7 @@ describe('a file', () => {
   });
 
   it('is not opened at all when it is far too large to be one', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     const look = vi.spyOn(gateway, 'previewImport');
     await openImport();
 
@@ -150,13 +169,18 @@ describe('a file', () => {
 
 describe('applying it', () => {
   it('stays on this device unless told otherwise, and can be taken back exactly', async () => {
-    const { gateway, now } = await showDirection(SEEDS.populated);
+    const { gateway, now } = await showSetUp(SEEDS.populated);
     const before = await now();
     await openImport();
     await preview(TEXT);
 
     expect(sheet().getByLabelText('This device only')).toBeChecked();
-    expect(sheet().getByText('Nothing is written to your journal.')).toBeInTheDocument();
+    expect(
+      sheet().getByText(
+        'Nothing is written to your journal. Your other devices will not show these until you import the file there too, or keep it in your journal.'
+      )
+    ).toBeInTheDocument();
+    expect(sheet().getByText('1 goal in this file: 1 habit. It would be added.')).toBeInTheDocument();
     await tap(sheet().getByRole('button', { name: 'Apply' }));
     await sheetGone();
 
@@ -174,7 +198,7 @@ describe('applying it', () => {
   });
 
   it('goes to the journal when that is what was chosen', async () => {
-    const { now } = await showDirection(SEEDS.empty);
+    const { now } = await showSetUp(SEEDS.empty);
     await openImport();
     await preview(TEXT);
     await tap(sheet().getByLabelText('My journal, on all my devices'));
@@ -186,7 +210,7 @@ describe('applying it', () => {
   });
 
   it('shows what it would do now when something moved since the preview, and applies that', async () => {
-    const { gateway, now } = await showDirection(SEEDS.empty);
+    const { gateway, now } = await showSetUp(SEEDS.empty);
     await openImport();
     await preview(TEXT);
 
@@ -207,7 +231,7 @@ describe('applying it', () => {
   });
 
   it('says so when an import can no longer be undone', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await openImport();
     await preview(TEXT);
     await tap(sheet().getByRole('button', { name: 'Apply' }));
@@ -222,9 +246,112 @@ describe('applying it', () => {
   });
 });
 
+describe('the goals that are here already', () => {
+  const look = async () => {
+    render(<SetUp gateway={createLiveGateway().gateway} />);
+    await turn();
+    await waitFor(() => expect(button('Import settings')).toBeInTheDocument(), { timeout: 10_000 });
+    await openImport();
+    await preview(complete);
+    await waitFor(() => expect(sheet().getByText(/^17 goals in this file/)).toBeInTheDocument(), { timeout: 10_000 });
+  };
+
+  it('are not spoken of on a device that has none', async () => {
+    await blank();
+    await look();
+    expect(sheet().getByText('17 goals in this file: 12 habits, 5 intentions. All 17 would be added.')).toBeInTheDocument();
+    expect(sheet().queryByText(/already have|twice/)).toBeNull();
+  });
+
+  it('are named when the file does not mention them, so a second one of something can be seen coming', async () => {
+    await blank();
+    await saveGoal({ id: 'mine', area: 'health', kind: 'wish', text: 'Row out to the buoy', name: 'Swim' }, 'device');
+    await saveGoal({ id: 'loom', area: 'build', kind: 'wish', text: 'Warp the loom' }, 'journal');
+    await look();
+    expect(
+      sheet().getByText(
+        'The 2 you already have that this file does not mention stay as they are. If one of these is also in the file under another id, it would be here twice.'
+      )
+    ).toBeInTheDocument();
+    const named = within(sheet().getByRole('list', { name: 'Not mentioned in this file' })).getAllByRole('listitem').map(wordsOf);
+    expect(named.sort()).toEqual(['Swim', 'Warp the loom']);
+  });
+});
+
+/** The screen over the real store: what it promises has to be what the store does. */
+describe('a file about goals the journal already has', () => {
+  const JOURNAL = 'My journal, on all my devices';
+  const WHY = 'Some of these are already in your journal, so changes to them have to go there.';
+  const STAYS = 'These stay as they are unless you keep this file in your journal.';
+  const soon = { timeout: 10_000 };
+
+  async function look(): Promise<void> {
+    await openImport();
+    await preview(complete);
+    await waitFor(() => expect(sheet().getByText(/^17 goals in this file: 12 habits, 5 intentions\./)).toBeInTheDocument(), soon);
+  }
+  const apply = async () => {
+    await tap(sheet().getByRole('button', { name: 'Apply' }));
+    await sheetGone();
+  };
+  const arrows = () => sheet().queryAllByText('→').map(arrow => wordsOf(arrow.closest('li') as HTMLElement));
+
+  it('opens on the journal, draws nothing that will not happen, and says what it left alone', async () => {
+    await blank();
+    await saveGoal({ id: 'complete-suppers', area: 'health', kind: 'limit', text: 'Suppers', limit: { max: 3, per: 'week' } }, 'journal');
+    await saveGoal({ id: 'complete-swim', area: 'health', kind: 'wish', text: 'Row out', cadence: { count: 1, per: 'week' } }, 'journal');
+    await saveGoal({ id: 'complete-supper-together', area: 'family', kind: 'wish', text: 'One table', cadence: { count: 1, per: 'week' } }, 'journal');
+    render(<SetUp gateway={createLiveGateway().gateway} />);
+    await turn();
+    await waitFor(() => expect(button('Import settings')).toBeInTheDocument(), soon);
+
+    await look();
+    expect(sheet().getByLabelText(JOURNAL)).toBeChecked();
+    expect(sheet().getByText(WHY)).toBeInTheDocument();
+    expect(sheet().getByText('17 goals in this file: 12 habits, 5 intentions. 17 will be added or changed here.')).toBeInTheDocument();
+    expect(sheet().queryByText(STAYS)).toBeNull();
+    const inJournal = arrows().length;
+
+    await tap(sheet().getByLabelText('This device only'));
+    expect(
+      sheet().getByText('17 goals in this file: 12 habits, 5 intentions. 14 will be added or changed here; 3 stay as they are in your journal.')
+    ).toBeInTheDocument();
+    expect(sheet().getByRole('heading', { name: 'Already in your journal' })).toBeInTheDocument();
+    const kept = within(sheet().getByText(STAYS).nextElementSibling as HTMLElement).getAllByRole('listitem').map(wordsOf);
+    expect(kept).toHaveLength(3);
+    expect(arrows()).toHaveLength(inJournal - 3);
+    for (const name of kept) expect(arrows().some(row => row.startsWith(name))).toBe(false);
+
+    await apply();
+    expect(wordsOf(section().getByRole('status'))).toBe(
+      `Imported, on this device only. 3 were left as they are, because they are already in your journal: ${kept.join('; ')}.`
+    );
+    expect((await getProfile()).goals.find(({ id }) => id === 'complete-suppers')?.limit).toEqual({ max: 3, per: 'week' });
+
+    // Again, into the same place: nothing is offered, and the three are still accounted for.
+    await look();
+    await tap(sheet().getByLabelText('This device only'));
+    expect(arrows()).toEqual([]);
+    expect(sheet().getByText('Nothing would change here.')).toBeInTheDocument();
+    expect(sheet().getByText(STAYS)).toBeInTheDocument();
+    expect(sheet().queryByRole('button', { name: 'Apply' })).toBeNull();
+
+    await tap(sheet().getByLabelText(JOURNAL));
+    await apply();
+    expect(wordsOf(section().getByRole('status'))).toBe('Imported, into your journal.');
+    const { goals } = await getProfile();
+    expect(goals).toHaveLength(17);
+    expect(goals.find(({ id }) => id === 'complete-suppers')?.limit).toEqual({ max: 2, per: 'week', unit: 'days', cap: 0.7 });
+
+    await look();
+    expect(sheet().getByText('Nothing in this file would change anything.')).toBeInTheDocument();
+    expect(sheet().queryByRole('radio')).toBeNull();
+  }, 60_000);
+});
+
 describe('the sheet', () => {
   it('closes on Back, having written nothing', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await openImport();
     expect(window.history.state).toEqual({ layers: ['sheet:direction:import'] });
 
@@ -235,7 +362,7 @@ describe('the sheet', () => {
   });
 
   it('closes on Escape', async () => {
-    await showDirection(SEEDS.empty);
+    await showSetUp(SEEDS.empty);
     await openImport();
     fireEvent.keyDown(sheet().getByLabelText('Or paste its text'), { key: 'Escape' });
     await sheetGone();
@@ -243,7 +370,7 @@ describe('the sheet', () => {
 
   it('comes back at its first step after a reload, never at an empty one', async () => {
     forgetLayers(['sheet:direction:import']);
-    await showDirection(SEEDS.empty);
+    await showSetUp(SEEDS.empty);
 
     expect(sheet().getByLabelText('Or paste its text')).toBeInTheDocument();
     await tap(sheet().getByRole('button', { name: 'Cancel' }));
@@ -265,7 +392,7 @@ describe('export', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       names.push(`${this.href} as ${this.download}`);
     });
-    const { gateway } = await showDirection(SEEDS.populated);
+    const { gateway } = await showSetUp(SEEDS.populated);
 
     await tap(button('Export settings'));
 
@@ -282,7 +409,7 @@ describe('export', () => {
   });
 
   it('says that no secret is in it, and says so when it cannot be made', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     expect(section().getByText(/It never holds a token, a key or any other secret\.$/)).toBeInTheDocument();
     gateway.fake.failNext('exportSettings');
 

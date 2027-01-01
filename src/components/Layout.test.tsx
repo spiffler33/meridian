@@ -33,8 +33,7 @@ const PAGES: readonly Exclude<ViewType, 'now'>[] = [
   'year',
   'settings',
   'pulse',
-  'tower',
-  'habits',
+  'records',
 ];
 
 beforeEach(() => {
@@ -111,8 +110,7 @@ describe('the one navigation', () => {
     // Under none of the five. Saying otherwise would be a guess at where they are.
     ['settings', null],
     ['pulse', null],
-    ['tower', null],
-    ['habits', null],
+    ['records', null],
   ] as const)('on %s it says that here is %s', (view, here) => {
     show(view);
 
@@ -125,7 +123,7 @@ describe('the one navigation', () => {
 });
 
 describe('what the old rail and the old menu led to', () => {
-  // Tower and Habits are older records, opened by address. Pulse history is a
+  // What was Tower is a sheet from the Field Journal, and the older records are opened from Year. Pulse history is a
   // link in the capture sheet. None of them is offered by the shell of any page.
   it.each(PAGES)('is not offered on %s', (view) => {
     show(view);
@@ -157,8 +155,7 @@ describe('where this is', () => {
     ['year', 'Year'],
     ['settings', 'Settings'],
     ['pulse', 'Pulse history'],
-    ['tower', 'Older records / Tower'],
-    ['habits', 'Older records / Habits'],
+    ['records', 'Older records'],
   ] as const)('%s is named %s, in the heading and in the landmark', (view, name) => {
     show(view);
 
@@ -176,8 +173,7 @@ describe('where this is', () => {
   it.each([
     ['settings', 'Direction', 'direction'],
     ['pulse', 'Lakeside', 'now'],
-    ['tower', 'Lakeside', 'now'],
-    ['habits', 'Year', 'year'],
+    ['records', 'Year', 'year'],
   ] as const)('%s hangs off %s and leads back to it', (view, name, back) => {
     const { onViewChange } = show(view);
 
@@ -240,7 +236,7 @@ describe('what stays at the foot', () => {
   );
 
   it("holds the page's own bar outside the page, directly above the destinations", () => {
-    show('tower', bar);
+    show('pulse', bar);
     const docked = screen.getByText('what needs doing?');
 
     expect(screen.getByRole('main').contains(docked)).toBe(false);
@@ -249,7 +245,7 @@ describe('what stays at the foot', () => {
   });
 
   it('leaves a healthy backup as the last quiet line of the page, above all of that', () => {
-    show('tower', bar);
+    show('pulse', bar);
     const line = screen.getByRole('contentinfo');
 
     expect(line).toHaveTextContent('backup line');
@@ -275,16 +271,16 @@ describe('what stays at the foot', () => {
 
   it('once put right stays there to say so, and goes back to the end of the next page', () => {
     backup.trouble = true;
-    const { goTo } = show('tower', bar);
+    const { goTo } = show('pulse', bar);
 
     backup.trouble = false;
-    goTo('tower');
+    goTo('pulse');
     expect(before(screen.getByText('what needs doing?'), screen.getByRole('contentinfo'))).toBe(true);
 
     goTo('read');
     expect(before(screen.getByRole('contentinfo'), screen.getByText('what needs doing?'))).toBe(true);
     // And is not still waiting on the page it was put right on.
-    goTo('tower');
+    goTo('pulse');
     expect(before(screen.getByRole('contentinfo'), screen.getByText('what needs doing?'))).toBe(true);
   });
 });

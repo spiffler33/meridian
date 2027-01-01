@@ -9,10 +9,14 @@
  */
 
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { openLayer } from '../lib/layers';
 import { keepPlaces, leavePlace, returnToPlace, toTop } from '../lib/place';
 import { HOME, READ_HOME, parseAddress, readAddress, viewAddress } from '../lib/routes';
 import type { ReadRoute } from '../lib/routes';
+import { COMMITMENTS_LAYER } from '../views/tower/commitment';
+import { dayLayer } from '../views/year/dayLayer';
 import type { ReadSurface, ViewType } from '../types';
+import { subscribeZone } from '../lib/zone';
 import { addDays, getToday } from '../utils/dates';
 
 interface NavigationState {
@@ -41,11 +45,11 @@ interface UseNavigationReturn extends Omit<NavigationState, 'write'> {
   goToToday: () => void;
   goToPreviousDay: () => void;
   goToNextDay: () => void;
-  goToPreviousWeek: () => void;
-  goToNextWeek: () => void;
   setReadSurface: (surface: ReadSurface) => void;
   setReadRoute: (surface: ReadSurface, item: string[]) => void;
 }
+
+const thisYear = () => Number(getToday().slice(0, 4));
 
 /** The address, with whatever it leaves out filled in from the session and the clock. */
 function readLocation(prev?: NavigationState): NavigationState {
@@ -57,7 +61,7 @@ function readLocation(prev?: NavigationState): NavigationState {
     return {
       view,
       selectedDate: prev?.selectedDate ?? getToday(),
-      selectedYear: prev?.selectedYear ?? new Date().getFullYear(),
+      selectedYear: prev?.selectedYear ?? thisYear(),
       read,
       write,
     };
@@ -65,7 +69,7 @@ function readLocation(prev?: NavigationState): NavigationState {
   return {
     view,
     selectedDate: date ?? getToday(),
-    selectedYear: year ?? new Date().getFullYear(),
+    selectedYear: year ?? thisYear(),
     read: prev?.read ?? READ_HOME,
     write,
   };
@@ -92,7 +96,7 @@ function updateHash(state: NavigationState, previous: NavigationState | null): v
   if (
     state.view === HOME &&
     state.selectedDate === getToday() &&
-    state.selectedYear === new Date().getFullYear()
+    state.selectedYear === thisYear()
   ) {
     if (window.location.hash) {
       if (state.write === 'push' && previous !== null && previous.view !== HOME) {
@@ -138,8 +142,12 @@ export function useNavigation(): UseNavigationReturn {
   // Update URL when state changes
   const synced = useRef<NavigationState | null>(null);
   useEffect(() => {
+    // Asked before the address is tidied, which is what makes it once: what is
+    // left is the page, and the sheet is a layer over it like any other.
+    const { opens } = parseAddress(window.location.hash);
     updateHash(state, synced.current);
     synced.current = state;
+    if (opens !== null) openLayer(opens === 'commitments' ? COMMITMENTS_LAYER : dayLayer(opens.day));
   }, [state]);
 
   /**
@@ -203,6 +211,9 @@ export function useNavigation(): UseNavigationReturn {
       });
     };
     const timer = window.setInterval(check, DAY_CHECK_MS);
+    // And when it turns out whose day it is: the profile is read a moment after
+    // the launch, and the owner may live in another zone than the phone is in.
+    const stopZone = subscribeZone(check);
     const onForeground = () => {
       if (document.visibilityState === 'visible') check();
     };
@@ -210,6 +221,7 @@ export function useNavigation(): UseNavigationReturn {
     window.addEventListener('focus', onForeground);
     return () => {
       window.clearInterval(timer);
+      stopZone();
       document.removeEventListener('visibilitychange', onForeground);
       window.removeEventListener('focus', onForeground);
     };
@@ -243,23 +255,16 @@ export function useNavigation(): UseNavigationReturn {
       ...prev,
       view: HOME,
       selectedDate: getToday(),
-      selectedYear: new Date().getFullYear(),
+      selectedYear: thisYear(),
       write: 'push',
     }));
   }, [leave]);
 
-  // One stepper, four bindings. Each of these used to reimplement
-  // parse-mutate-format for itself, which is the same day arithmetic
-  // `addDays` already owns — and four copies is four places for a
-  // month boundary to be got wrong.
   const step = useCallback((days: number) => {
     setState(prev => ({ ...prev, selectedDate: addDays(prev.selectedDate, days), write: 'push' }));
   }, []);
-
   const goToPreviousDay = useCallback(() => step(-1), [step]);
   const goToNextDay = useCallback(() => step(1), [step]);
-  const goToPreviousWeek = useCallback(() => step(-7), [step]);
-  const goToNextWeek = useCallback(() => step(7), [step]);
 
   return {
     view: state.view,
@@ -272,8 +277,6 @@ export function useNavigation(): UseNavigationReturn {
     goToToday,
     goToPreviousDay,
     goToNextDay,
-    goToPreviousWeek,
-    goToNextWeek,
     setReadSurface,
     setReadRoute,
   };

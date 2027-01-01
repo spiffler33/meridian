@@ -67,16 +67,11 @@ function mirrorOf(events: CalendarEvent[]): CalendarMirror {
   return { generatedAt: 0, window: { start: '', end: '' }, calendars: [], events };
 }
 
-const noop = () => {};
-
 function show(props: Partial<Parameters<typeof EnergySection>[0]> = {}) {
   return render(
     <EnergySection
       mirror={null}
-      selectedDate={IN_WEEK}
-      weekStartsOn={1}
-      onPreviousWeek={noop}
-      onNextWeek={noop}
+      startDate={IN_WEEK}
       {...props}
     />
   );
@@ -225,14 +220,16 @@ describe('the energy section', () => {
     expect(await screen.findByText('3 quieter activities not shown')).toBeInTheDocument();
   });
 
-  it('steps the week through the same handlers the lens above it uses', async () => {
-    const onPreviousWeek = vi.fn();
-    const onNextWeek = vi.fn();
-    show({ onPreviousWeek, onNextWeek });
-    fireEvent.click(await screen.findByLabelText('previous week'));
+  // It was stepped by the page around it, which also had a week open. It is an
+  // older record now and keeps its own.
+  it('steps to another week and back', async () => {
+    mocks.pulses = [block('a', 'db', '2026-08-17T01:00:00.000Z', '2026-08-17T03:00:00.000Z')];
+    show();
+    expect(await screen.findByText('nothing coded this week')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('previous week'));
+    expect(await screen.findByTitle('db')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('next week'));
-    expect(onPreviousWeek).toHaveBeenCalledTimes(1);
-    expect(onNextWeek).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTitle('db')).toBeNull();
   });
 });
 

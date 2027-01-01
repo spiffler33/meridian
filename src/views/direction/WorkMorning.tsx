@@ -1,6 +1,9 @@
 /**
  * The work morning — an optional lens, off until the owner turns it on.
  *
+ * It is in two places. Setting it up is in Settings (`WorkMorning`). Covering it
+ * is on Direction (`MorningNow`), and only while there is a morning to cover.
+ *
  * It protects a stretch of a working day and says what the stretch is for. It
  * is not a checklist: inside the window one tap covers the whole of it, a part
  * can be covered on its own, and past the cutoff the question is not asked at
@@ -13,14 +16,12 @@ import { Icon } from '../../components/lake/icons';
 import type { MorningPart, WorkMorning as Lens } from '../../direction/types';
 import { randomToken } from '../../lib/random';
 import type { MorningState } from './gateway';
+import { WHOLE, cover, coverOf, uncover } from './morning';
 import { Editor, MAX_NAME, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
 import type { WindowText } from './WindowFields';
 import { WindowFields, readWindow, windowText } from './WindowFields';
 import { sentence, windowWords } from './words';
-
-/** What `morningPart` holds for the whole morning in one. */
-const WHOLE = 'all';
 
 /**
  * What the editor opens with the first time. Suggestions on a form, not
@@ -172,11 +173,7 @@ function Cover({ label, part, covered, reportIds }: CoverProps) {
               className="lk-link"
               aria-label={`Undo covering ${whole ? 'the whole morning' : label}`}
               autoFocus={pressed}
-              onClick={() =>
-                act(async () => {
-                  for (const id of reportIds) await gateway.retractReport(id);
-                })
-              }
+              onClick={() => act(() => uncover(gateway, reportIds))}
             >
               Undo
             </button>
@@ -187,7 +184,7 @@ function Cover({ label, part, covered, reportIds }: CoverProps) {
           type="button"
           className="lkd-say"
           autoFocus={pressed}
-          onClick={() => act(() => gateway.report({ areas: ['work'], morningPart: part }))}
+          onClick={() => act(() => cover(gateway, part))}
         >
           {label}
         </button>
@@ -198,12 +195,11 @@ function Cover({ label, part, covered, reportIds }: CoverProps) {
 }
 
 function ThisMorning({ lens, morning }: { lens: Lens; morning: MorningState }) {
-  const reportsOf = (part: string) => morning.reports.filter(report => report.part === part).map(report => report.id);
-  const whole = morning.covered.includes(WHOLE);
+  const whole = coverOf(morning, WHOLE).covered;
   return (
     <div className="lkd-morning">
       {whole ? null : <h3 className="lk-kicker lkd-sub">Tap what is covered</h3>}
-      <Cover label="The whole morning" part={WHOLE} covered={whole} reportIds={reportsOf(WHOLE)} />
+      <Cover label="The whole morning" part={WHOLE} {...coverOf(morning, WHOLE)} />
       {/* The whole contains its parts: once it is covered there is nothing left to say about them. */}
       {whole ? null : (
         <div className="lkd-pills lkd-covers">
@@ -212,8 +208,7 @@ function ThisMorning({ lens, morning }: { lens: Lens; morning: MorningState }) {
               key={part.id}
               label={part.label}
               part={part.id}
-              covered={morning.covered.includes(part.id)}
-              reportIds={reportsOf(part.id)}
+              {...coverOf(morning, part.id)}
             />
           ))}
         </div>
@@ -222,8 +217,21 @@ function ThisMorning({ lens, morning }: { lens: Lens; morning: MorningState }) {
   );
 }
 
+/** Direction's part of it. Outside the window there is nothing to cover and nothing to say about it. */
+export function MorningNow() {
+  const { snapshot } = useDirection();
+  const lens = snapshot.profile.preferences.workMorning;
+  if (!lens?.enabled || !snapshot.morning?.inWindow) return null;
+  return (
+    <Section title="Work morning">
+      <p className="lkd-name">{sentence(windowWords(lens.window))}</p>
+      <ThisMorning lens={lens} morning={snapshot.morning} />
+    </Section>
+  );
+}
+
 // ============================================================================
-// The section
+// Setting it up, in Settings
 // ============================================================================
 
 export function WorkMorning() {
@@ -231,8 +239,6 @@ export function WorkMorning() {
   const { failed, run } = useWrite();
   const { open, show, hide, opener } = useInlineEditor();
   const lens = snapshot.profile.preferences.workMorning;
-  // Outside its window there is nothing to cover and nothing to say about it.
-  const asking = lens?.enabled && snapshot.morning?.inWindow ? snapshot.morning : null;
 
   const switchTo = (enabled: boolean) => {
     if (lens !== null) void run(() => gateway.saveWorkMorning({ ...lens, enabled }));
@@ -248,9 +254,7 @@ export function WorkMorning() {
       {lens !== null && !open ? (
         <div className={lens.enabled ? undefined : 'lkd-off'}>
           <p className="lkd-name">{sentence(windowWords(lens.window))}</p>
-          {asking ? (
-            <ThisMorning lens={lens} morning={asking} />
-          ) : lens.parts.length > 0 ? (
+          {lens.parts.length > 0 ? (
             <p className="lk-small">{lens.parts.map(part => part.label).join(' · ')}</p>
           ) : null}
         </div>

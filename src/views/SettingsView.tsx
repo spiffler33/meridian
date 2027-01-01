@@ -1,133 +1,36 @@
 /**
- * Settings View
+ * Settings — what is set up once and left alone.
  *
- * Configuration. Theme, habits, data.
+ * How it works, what goes in and out as a file, what it is connected to, and
+ * what this device has to say for itself, in that order. It hangs off Direction
+ * and is on no menu. The file it came from offered three personalities and a
+ * list of ten habits to go back to; neither is here, and what was chosen or
+ * written for them stays in the journal.
  */
 
-import { useState, useEffect } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import type { HabitList } from '../store/AppContext';
 import { useTheme, THEMES } from '../store/ThemeContext';
-import type { HabitDefinition, HabitCategory } from '../types';
 import { saveApiKey, loadApiKey, clearApiKey } from '../services/claude';
-import type { AiTone } from '../services/claude';
-import {
-  countPulseCodingWork,
-  createHabit,
-  updateHabit as updateHabitInDb,
-  deleteHabit as deleteHabitInDb,
-} from '../services/data';
+import { countPulseCodingWork } from '../services/data';
+import { savePreferences } from '../services/direction';
 import { clearToken, getDeviceId, getToken, requestPersistence, setMeta, setToken } from '../lib/db';
-import { Records } from '../components/Records';
 import { Section } from '../components/Section';
 import { CaptureSettings } from '../pulse/CaptureSettings';
+import { InterpretationSettings } from '../pulse/InterpretationSettings';
 import { NewslettersSettings } from '../components/NewslettersSettings';
 import { CalendarSettings } from '../components/CalendarSettings';
 import { GITHUB_OWNER, GITHUB_REPO, isJournalDeviceId, listJournal, verifyAccess } from '../lib/github';
-
-interface HabitEditorProps {
-  habit: HabitDefinition;
-  onUpdate: (habit: HabitDefinition) => void;
-  onDelete: () => void;
-}
-
-function HabitEditor({ habit, onUpdate, onDelete }: HabitEditorProps) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [editHabit, setEditHabit] = useState(habit);
-
-  const handleSave = () => {
-    if (editHabit.label.trim()) {
-      onUpdate(editHabit);
-      setIsEditing(false);
-    }
-  };
-
-  const categories: HabitCategory[] = ['health', 'work', 'family', 'learning', 'other'];
-
-  if (isEditing) {
-    return (
-      <div className="p-3 bg-bg-hover rounded border border-border space-y-3">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-text-muted mb-1">label</label>
-            <input
-              type="text"
-              value={editHabit.label}
-              onChange={e => setEditHabit({ ...editHabit, label: e.target.value })}
-              className="w-full px-2 py-1.5 text-sm rounded border border-border bg-bg-card text-text focus:border-accent outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-text-muted mb-1">category</label>
-            <select
-              value={editHabit.category}
-              onChange={e => setEditHabit({ ...editHabit, category: e.target.value as HabitCategory })}
-              className="w-full px-2 py-1.5 text-sm rounded border border-border bg-bg-card text-text focus:border-accent outline-none"
-            >
-              {categories.map(cat => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs text-text-muted mb-1">description</label>
-          <input
-            type="text"
-            value={editHabit.description || ''}
-            onChange={e => setEditHabit({ ...editHabit, description: e.target.value })}
-            className="w-full px-2 py-1.5 text-sm rounded border border-border bg-bg-card text-text focus:border-accent outline-none"
-          />
-        </div>
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={() => { setEditHabit(habit); setIsEditing(false); }}
-            className="px-2 py-1 text-xs text-text-muted hover:text-text"
-          >
-            cancel
-          </button>
-          <button
-            onClick={handleSave}
-            className="px-2 py-1 text-xs text-accent"
-          >
-            save
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex items-center justify-between py-2 group">
-      <div>
-        <div className="text-sm text-text">{habit.label}</div>
-        {habit.description && (
-          <div className="text-xs text-text-muted">{habit.description}</div>
-        )}
-      </div>
-      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          onClick={() => setIsEditing(true)}
-          className="text-xs text-text-muted hover:text-text"
-        >
-          edit
-        </button>
-        <button
-          onClick={onDelete}
-          className="text-xs text-text-muted hover:text-error"
-        >
-          ×
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const AI_TONES: { value: AiTone; label: string; description: string }[] = [
-  { value: 'stoic', label: 'stoic', description: 'minimal, focused on leverage' },
-  { value: 'friendly', label: 'friendly', description: 'warm, supportive coach' },
-  { value: 'wise', label: 'wise', description: 'thoughtful friend, conversational' },
-];
+import { Assistant } from './direction/Assistant';
+import './direction/direction.css';
+import { Fading } from './direction/Fading';
+import type { DirectionGateway } from './direction/gateway';
+import { Pill, PillGroup, Problem, Section as LkSection } from './direction/parts';
+import { SettingsFile } from './direction/SettingsFile';
+import { DirectionContext, useDirection, useSnapshot, useWrite } from './direction/useDirection';
+import { WorkMorning } from './direction/WorkMorning';
+import { ReplacedNotesLink, ReplacedNotesSheet } from './year/ReplacedNotes';
+import './settings.css';
 
 /**
  * What the keys actually do, read off `useKeyboardShortcuts`. A shortcut list
@@ -144,18 +47,9 @@ const SHORTCUTS: { key: string; meaning: string }[] = [
   { key: 'y', meaning: 'year — the long view.' },
   { key: 's', meaning: 'settings — you are here.' },
   { key: '0', meaning: 'back to now, today.' },
-  { key: '←', meaning: 'previous day — in year.' },
-  { key: '→', meaning: 'next day — in year.' },
-  { key: 'w', meaning: 'opens the week inside year.' },
+  { key: '←', meaning: 'previous day — in the pulse history.' },
+  { key: '→', meaning: 'next day — there too.' },
 ];
-
-/** An empty list is one of two things, and only one of them is a decision. */
-const NO_HABITS: Readonly<Partial<Record<HabitList, string>>> = {
-  uninitialised: 'no habits have been recorded on this device.',
-  empty: 'none on the list. what was ticked before is kept, on its own day.',
-};
-
-
 
 /**
  * What the browser says about keeping this origin's data, asked live.
@@ -177,11 +71,52 @@ async function readPersistence(): Promise<PersistenceAnswer> {
   }
 }
 
-export function SettingsView() {
-  const { state, records, habitList, updateSettings, updateHabits, profile, updateProfile } = useApp();
+/** A part of the page. Its sections have names of their own. */
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="settings-group">
+      <p id={id} className="lk-title">
+        {title}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+const WEEK_STARTS = [
+  { day: 1, name: 'Monday' },
+  { day: 6, name: 'Saturday' },
+  { day: 7, name: 'Sunday' },
+] as const;
+
+/**
+ * The first day of a week: for a weekly habit, its run, and every calendar. It is
+ * kept in Direction's preferences, in the journal, and nowhere else.
+ */
+function WeekStart() {
+  const { snapshot } = useDirection();
+  const { failed, run } = useWrite();
+  const chosen = snapshot.profile.preferences.weekStart ?? 1;
+  return (
+    <LkSection title="The week">
+      <PillGroup legend="Begins on">
+        {WEEK_STARTS.map(({ day, name }) => (
+          <Pill key={day} type="radio" name="week-start" checked={chosen === day} onChange={() => void run(() => savePreferences({ weekStart: day }, 'journal'))}>
+            {name}
+          </Pill>
+        ))}
+      </PillGroup>
+      {failed ? <Problem>That was not saved. Nothing has changed; try again.</Problem> : null}
+    </LkSection>
+  );
+}
+
+export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
+  const { records, profile, updateProfile } = useApp();
+  const { snapshot, failed, refresh } = useSnapshot(gateway);
+  const screen = useMemo(() => (snapshot ? { gateway, snapshot, refresh } : null), [gateway, snapshot, refresh]);
   const { theme, setTheme } = useTheme();
-  const [addingHabit, setAddingHabit] = useState(false);
-  const [newHabitLabel, setNewHabitLabel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [apiKeySaving, setApiKeySaving] = useState(false);
@@ -196,13 +131,7 @@ export function SettingsView() {
   const [accessFailed, setAccessFailed] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [persistence, setPersistence] = useState<PersistenceAnswer | null>(null);
-  // Device-local, and off until the store says otherwise: a fresh device must
-  // never apply anything by itself before it has been told to.
-  // Null means "not edited yet", so the field follows the profile until it is.
-  const [usernameDraft, setUsernameDraft] = useState<string | null>(null);
-  const [displayNameDraft, setDisplayNameDraft] = useState<string | null>(null);
   const [kcalTargetDraft, setKcalTargetDraft] = useState<string | null>(null);
-  const [personalContextDraft, setPersonalContextDraft] = useState<string | null>(null);
 
   // A read of the local store, so it costs nothing and needs no tap. Refreshed
   // on mount only: the catch-up runs in the background and this is a status
@@ -220,13 +149,10 @@ export function SettingsView() {
     );
   }, []);
 
-  // The fields below are drawn from the profile, and until it has been read they
-  // are blank over whatever it says. What is typed in one replaces that, so
-  // nothing can be typed in one yet.
+  // The calorie target is drawn from the profile, and until that has been read
+  // the field is blank over whatever it says. What is typed in it replaces that,
+  // so nothing can be typed in it yet.
   const unread = records === 'loading' || records === 'failed';
-  const username = usernameDraft ?? profile?.username ?? '';
-  const displayName = displayNameDraft ?? profile?.display_name ?? '';
-  const personalContext = personalContextDraft ?? profile?.personal_context ?? '';
 
   useEffect(() => {
     loadApiKey().then(key => setApiKey(key));
@@ -258,18 +184,6 @@ export function SettingsView() {
     };
   }, []);
 
-  const handleToneChange = (tone: AiTone) => {
-    updateProfile({ ai_tone: tone });
-  };
-
-  const handleContextSave = () => {
-    if (personalContextDraft === null) return;
-    const next = personalContextDraft;
-    setPersonalContextDraft(null);
-    if (next === (profile?.personal_context ?? '')) return;
-    updateProfile({ personal_context: next });
-  };
-
   /**
    * Save the calorie target, or clear it.
    *
@@ -286,9 +200,6 @@ export function SettingsView() {
     setKcalTargetDraft(null);
     updateProfile({ kcal_target: next });
   };
-
-
-
 
   const handleSaveApiKey = async () => {
     setApiKeySaving(true);
@@ -432,75 +343,46 @@ export function SettingsView() {
     }
   };
 
-  const handleUsernameSave = () => {
-    if (usernameDraft === null) return;
-    const next = usernameDraft.trim();
-    setUsernameDraft(null);
-    if (next === (profile?.username ?? '')) return;
-    updateProfile({ username: next.length === 0 ? null : next });
-  };
-
-  const handleDisplayNameSave = () => {
-    if (displayNameDraft === null) return;
-    const next = displayNameDraft.trim();
-    setDisplayNameDraft(null);
-    if (next === (profile?.display_name ?? '')) return;
-    updateProfile({ display_name: next.length === 0 ? null : next });
-  };
-
-  const handleAddHabit = async () => {
-    if (!newHabitLabel.trim()) return;
-    try {
-      const newHabit = await createHabit({
-        label: newHabitLabel.trim(),
-        description: '',
-        category: 'health',
-        emoji: '',
-      });
-      // Convert to HabitDefinition format and update local state
-      const habitDef: HabitDefinition = {
-        id: newHabit.id,
-        label: newHabit.label,
-        description: newHabit.description || undefined,
-        category: newHabit.category as HabitDefinition['category'],
-        emoji: newHabit.emoji || undefined,
-      };
-      updateHabits([...state.settings.habits, habitDef]);
-      setNewHabitLabel('');
-      setAddingHabit(false);
-    } catch (err) {
-      console.error('Failed to create habit:', err);
-    }
-  };
-
-  const handleUpdateHabit = async (index: number, habit: HabitDefinition) => {
-    try {
-      await updateHabitInDb(habit.id, {
-        label: habit.label,
-        description: habit.description || null,
-        category: habit.category,
-        emoji: habit.emoji || null,
-      });
-      const newHabits = [...state.settings.habits];
-      newHabits[index] = habit;
-      updateHabits(newHabits);
-    } catch (err) {
-      console.error('Failed to update habit:', err);
-    }
-  };
-
-  const handleDeleteHabit = async (index: number) => {
-    const habit = state.settings.habits[index];
-    try {
-      await deleteHabitInDb(habit.id);
-      updateHabits(state.settings.habits.filter((_, i) => i !== index));
-    } catch (err) {
-      console.error('Failed to delete habit:', err);
-    }
-  };
-
   return (
-    <div className="space-y-8">
+    <div className="lkd-kit">
+      <div className="lk lkd">
+        <div className="lkd-body settings">
+          <Group title="How it works">
+            {screen === null ? (
+              failed ? (
+                <p role="alert" className="lk-text">
+                  What is set up could not be read from this device, so it cannot be changed here. Nothing has been lost.{' '}
+                  <button type="button" className="lk-link" onClick={() => void refresh()}>
+                    Try again
+                  </button>
+                </p>
+              ) : null
+            ) : (
+              <DirectionContext.Provider value={screen}>
+                <WeekStart />
+                <WorkMorning />
+                <Fading />
+              </DirectionContext.Provider>
+            )}
+      <Section label="nutrition">
+        <div className="text-xs text-text-muted leading-relaxed">
+          a daily calorie target, printed beside today's total. nothing compares against it and
+          nothing is said about the gap — it is a number next to a number. blank turns it off.
+        </div>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={kcalTargetDraft ?? (profile?.kcal_target === null || profile?.kcal_target === undefined ? '' : String(profile.kcal_target))}
+          readOnly={unread}
+          onChange={e => setKcalTargetDraft(e.target.value)}
+          onBlur={handleKcalTargetSave}
+          placeholder={unread ? 'not read yet' : 'daily kcal target'}
+          aria-label="daily kcal target"
+          className="w-full px-2 py-1.5 text-sm tabular-nums rounded border border-border bg-transparent text-text focus:border-accent outline-none"
+        />
+      </Section>
+
       <Section label="appearance">
         <div className="grid grid-cols-3 gap-2">
           {THEMES.map(t => (
@@ -518,108 +400,21 @@ export function SettingsView() {
           ))}
         </div>
 
-        <div className="space-y-2">
-          <div className="text-xs text-text-secondary">week starts</div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => updateSettings({ weekStartsOn: 1 })}
-              className={`px-3 py-1.5 text-sm rounded border transition-colors ${
-                state.settings.weekStartsOn === 1
-                  ? 'border-accent text-accent'
-                  : 'border-border text-text-muted hover:text-text'
-              }`}
-            >
-              monday
-            </button>
-            <button
-              onClick={() => updateSettings({ weekStartsOn: 0 })}
-              className={`px-3 py-1.5 text-sm rounded border transition-colors ${
-                state.settings.weekStartsOn === 0
-                  ? 'border-accent text-accent'
-                  : 'border-border text-text-muted hover:text-text'
-              }`}
-            >
-              sunday
-            </button>
-          </div>
-        </div>
       </Section>
+          </Group>
 
-      <Section label="habits">
-        {/* A list that could not be read is not offered for changing either. */}
-        <Records>
-          {NO_HABITS[habitList] === undefined ? null : (
-            <p className="text-xs text-text-muted">{NO_HABITS[habitList]}</p>
+          {screen === null ? null : (
+            <Group title="In and out">
+              <DirectionContext.Provider value={screen}>
+                <SettingsFile />
+                <Assistant />
+              </DirectionContext.Provider>
+            </Group>
           )}
-          <div className="divide-y divide-border">
-            {state.settings.habits.map((habit, index) => (
-              <HabitEditor
-                key={habit.id}
-                habit={habit}
-                onUpdate={h => handleUpdateHabit(index, h)}
-                onDelete={() => handleDeleteHabit(index)}
-              />
-            ))}
-          </div>
 
-          {addingHabit ? (
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newHabitLabel}
-                onChange={e => setNewHabitLabel(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') handleAddHabit(); if (e.key === 'Escape') setAddingHabit(false); }}
-                placeholder="habit name"
-                className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-                autoFocus
-              />
-              <button onClick={handleAddHabit} className="text-xs text-accent">add</button>
-              <button onClick={() => setAddingHabit(false)} className="text-xs text-text-muted">cancel</button>
-            </div>
-          ) : (
-            <button
-              onClick={() => setAddingHabit(true)}
-              className="w-full text-xs text-text-muted hover:text-accent text-left"
-            >
-              + add habit
-            </button>
-          )}
-        </Records>
-      </Section>
-
-      <Section label="data">
-        {/* Device */}
+          <Group title="Connections">
+            <Section label="github backup">
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-text-secondary">device</span>
-            {deviceSaved && <span className="text-xs text-text-muted">saved</span>}
-          </div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={deviceId}
-              onChange={e => { setDeviceId(e.target.value); setDeviceSaved(false); setDeviceProblem(''); }}
-              placeholder="device id"
-              className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-            />
-            <button
-              onClick={handleDeviceIdSave}
-              className="px-3 py-1.5 text-sm rounded border border-border text-text-muted hover:text-accent transition-colors"
-            >
-              save
-            </button>
-          </div>
-          {deviceProblem && <div className="text-xs text-error">{deviceProblem}</div>}
-          <div className="text-xs text-text-muted">
-            this id names your journal file in the data repo. changing it starts a
-            new file from the next edit on - the old one stays where it is, with
-            its history intact.
-          </div>
-        </div>
-
-        {/* GitHub backup */}
-        <div className="space-y-2">
-          <div className="text-xs text-text-secondary">github backup</div>
           <div className="flex gap-2">
             <input
               type="password"
@@ -667,79 +462,11 @@ export function SettingsView() {
           </div>
         </div>
 
-        {/* Newsletters, the reading pane's source repo */}
-        <NewslettersSettings />
-
-        <CalendarSettings />
-
-        {/* Storage, and what installing it buys */}
+            </Section>
+            <CaptureSettings />
+            <InterpretationSettings />
+            <Section label="claude">
         <div className="space-y-2">
-          <div className="text-xs text-text-secondary">storage</div>
-          <div className="space-y-3 text-xs text-text-muted">
-            <div className="flex items-center justify-between gap-3">
-              <span>
-                {persistence === 'granted'
-                  ? 'persistent storage granted - this browser will keep the local copy'
-                  : persistence === 'denied'
-                    ? 'persistent storage not granted - this browser may clear the local copy'
-                    : persistence === 'unknown'
-                      ? 'this browser cannot say whether it will keep the local copy'
-                      : ''}
-              </span>
-              <button
-                onClick={handleRequestPersistence}
-                className="text-xs text-text-muted hover:text-accent transition-colors whitespace-nowrap"
-              >
-                ask again
-              </button>
-            </div>
-            <p>
-              the copy in this browser is the convenient one. the durable one is the
-              journal in github - if this browser ever clears its data, that is what
-              brings everything back.
-            </p>
-            <div className="space-y-1">
-              <div className="text-text">install on iphone</div>
-              <div>open meridian in safari, tap share, then "add to home screen".</div>
-              <div>an installed app keeps its data far longer than a tab does.</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Account */}
-        <div className="space-y-2">
-          <div className="text-xs text-text-secondary">account</div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-text-muted mb-1">username</label>
-              <input
-                type="text"
-                value={username}
-                readOnly={unread}
-                onChange={e => setUsernameDraft(e.target.value)}
-                onBlur={handleUsernameSave}
-                className="w-full px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-text-muted mb-1">display name</label>
-              <input
-                type="text"
-                value={displayName}
-                readOnly={unread}
-                onChange={e => setDisplayNameDraft(e.target.value)}
-                onBlur={handleDisplayNameSave}
-                className="w-full px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-              />
-            </div>
-          </div>
-        </div>
-      </Section>
-
-      <Section label="ai">
-        {/* Claude API */}
-        <div className="space-y-2">
-          <div className="text-xs text-text-secondary">claude api key</div>
           <div className="flex gap-2">
             <input
               type={apiKeyVisible ? 'text' : 'password'}
@@ -786,58 +513,14 @@ export function SettingsView() {
           </div>
         </div>
 
-        {/* Tone. Read by the daily insight: `AiInsight` hands it to
-            `generateEnhancedInsight`, which opens the prompt with it. */}
-        <div className="space-y-2">
-          <div className="text-xs text-text-secondary">tone</div>
-          {AI_TONES.map(tone => (
-            <label key={tone.value} className="flex items-start gap-2 cursor-pointer group">
-              <input
-                type="radio"
-                name="ai-tone"
-                value={tone.value}
-                checked={(profile?.ai_tone || 'stoic') === tone.value}
-                onChange={() => handleToneChange(tone.value)}
-                className="mt-0.5 accent-accent"
-              />
-              <div>
-                <span className="text-sm text-text group-hover:text-accent transition-colors">
-                  {tone.label}
-                </span>
-                <span className="text-xs text-text-muted ml-2">
-                  - {tone.description}
-                </span>
-              </div>
-            </label>
-          ))}
-        </div>
+            </Section>
+            <Section label="reading and calendar">
+              <NewslettersSettings />
+              <CalendarSettings />
+            </Section>
+          </Group>
 
-        {/* Personal context — the owner's own words, so the reading face. */}
-        <div className="space-y-2">
-          <div className="text-xs text-text-secondary">personal context</div>
-          <textarea
-            value={personalContext}
-            readOnly={unread}
-            onChange={e => setPersonalContextDraft(e.target.value)}
-            onBlur={handleContextSave}
-            placeholder={unread ? 'not read yet' : 'health goals, struggles, what matters this year...'}
-            className="w-full px-2 py-1.5 font-read text-base rounded border border-border bg-transparent text-text focus:border-accent outline-none resize-none"
-            rows={3}
-          />
-        </div>
-
-      </Section>
-
-      {/*
-        Coding gets its own labelled section, and always prints a NUMBER.
-
-        It first shipped as muted prose at the foot of the "ai" section, under a
-        textarea, saying "every pulse is coded, and current." The owner asked
-        where the count had gone, was told where to look, and still reported not
-        seeing it — which is the answer: a thing you must be told how to find has
-        not been shown. They asked how many; a sentence with no digits in it does
-        not answer that, however true it is.
-      */}
+          <Group title="This device">
       <Section label="coding">
         <div className="text-sm text-text tabular-nums">
           {codingStatus === null
@@ -853,33 +536,70 @@ export function SettingsView() {
         </div>
       </Section>
 
-      {/*
-        Capture's own settings: whether the browser's speech recogniser may be
-        used at all (off unless the owner turns it on, and described for what
-        it is), and what recordings are kept on this device. It draws its own
-        section; this page only gives it a place.
-      */}
-      <CaptureSettings />
-
-      <Section label="nutrition">
-        <div className="text-xs text-text-muted leading-relaxed">
-          a daily calorie target, printed beside today's total. nothing compares against it and
-          nothing is said about the gap — it is a number next to a number. blank turns it off.
+            <Section label="device">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-text-secondary">device</span>
+            {deviceSaved && <span className="text-xs text-text-muted">saved</span>}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={deviceId}
+              onChange={e => { setDeviceId(e.target.value); setDeviceSaved(false); setDeviceProblem(''); }}
+              placeholder="device id"
+              className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
+            />
+            <button
+              onClick={handleDeviceIdSave}
+              className="px-3 py-1.5 text-sm rounded border border-border text-text-muted hover:text-accent transition-colors"
+            >
+              save
+            </button>
+          </div>
+          {deviceProblem && <div className="text-xs text-error">{deviceProblem}</div>}
+          <div className="text-xs text-text-muted">
+            this id names your journal file in the data repo. changing it starts a
+            new file from the next edit on - the old one stays where it is, with
+            its history intact.
+          </div>
         </div>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={kcalTargetDraft ?? (profile?.kcal_target === null || profile?.kcal_target === undefined ? '' : String(profile.kcal_target))}
-          readOnly={unread}
-          onChange={e => setKcalTargetDraft(e.target.value)}
-          onBlur={handleKcalTargetSave}
-          placeholder={unread ? 'not read yet' : 'daily kcal target'}
-          aria-label="daily kcal target"
-          className="w-full px-2 py-1.5 text-sm tabular-nums rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-        />
-      </Section>
 
+            </Section>
+            <Section label="storage">
+        <div className="space-y-2">
+          <div className="space-y-3 text-xs text-text-muted">
+            <div className="flex items-center justify-between gap-3">
+              <span>
+                {persistence === 'granted'
+                  ? 'persistent storage granted - this browser will keep the local copy'
+                  : persistence === 'denied'
+                    ? 'persistent storage not granted - this browser may clear the local copy'
+                    : persistence === 'unknown'
+                      ? 'this browser cannot say whether it will keep the local copy'
+                      : ''}
+              </span>
+              <button
+                onClick={handleRequestPersistence}
+                className="text-xs text-text-muted hover:text-accent transition-colors whitespace-nowrap"
+              >
+                ask again
+              </button>
+            </div>
+            <p>
+              the copy in this browser is the convenient one. the durable one is the
+              journal in github - if this browser ever clears its data, that is what
+              brings everything back.
+            </p>
+            <div className="space-y-1">
+              <div className="text-text">install on iphone</div>
+              <div>open meridian in safari, tap share, then "add to home screen".</div>
+              <div>an installed app keeps its data far longer than a tab does.</div>
+            </div>
+          </div>
+        </div>
+
+            </Section>
       <Section label="shortcuts">
         <div className="space-y-1 text-xs">
           {SHORTCUTS.map(shortcut => (
@@ -889,11 +609,12 @@ export function SettingsView() {
             </div>
           ))}
         </div>
-        <p className="text-xs text-text-muted">
-          a place to steer attention, track habits, and see patterns. nothing more.
-          everything saves automatically.
-        </p>
       </Section>
+            <ReplacedNotesLink />
+          </Group>
+        </div>
+      </div>
+      <ReplacedNotesSheet />
     </div>
   );
 }

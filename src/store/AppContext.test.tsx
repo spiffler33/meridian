@@ -36,9 +36,9 @@ vi.mock('../services/data', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/data')>()
   return {
     ...actual,
-    getHabits: async (...args: Parameters<typeof actual.getHabits>) => {
+    getPacks: async (...args: Parameters<typeof actual.getPacks>) => {
       if (store.refuses) throw new Error('the local store would not open')
-      return actual.getHabits(...args)
+      return actual.getPacks(...args)
     },
   }
 })
@@ -48,18 +48,13 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { GITHUB_API_BASE, GITHUB_OWNER, GITHUB_REPO } from '../lib/github'
 import { closeDb, enqueue, outboxSize, setToken } from '../lib/db'
 import { resetSession } from '../lib/entities'
-import { createHabit, deleteHabit, getHabits, toggleCompletion, upsertDailyEntry } from '../services/data'
+import { createTowerItem, deleteTowerItem } from '../services/data'
 import { FLUSH_DEBOUNCE_MS, installSyncTriggers } from '../lib/sync'
 import { AppProvider, useApp } from './AppContext'
-import { LEGACY_HABITS } from '../types'
-import type { MitCategory } from '../types'
 
 const TOKEN = 'test-token-not-a-real-pat'
 const REPO_BASE = `${GITHUB_API_BASE}/repos/${GITHUB_OWNER}/${GITHUB_REPO}`
 const TODAY = new Date()
-const TODAY_ISO = `${TODAY.getFullYear()}-${String(TODAY.getMonth() + 1).padStart(2, '0')}-${String(
-  TODAY.getDate()
-).padStart(2, '0')}`
 const CURRENT_MONTH = TODAY.toISOString().slice(0, 7)
 
 // ============================================================================
@@ -136,16 +131,16 @@ function fakeGitHub(files: Record<string, string> = {}) {
   return control
 }
 
-function habitEvent(id: string, label: string) {
+function itemEvent(id: string, text: string) {
   return {
     id,
     seq: 1,
     device: 'other-device',
     ts: Date.now() - 1_000,
-    entity: 'habit',
+    entity: 'towerItem',
     entityId: id,
     type: 'upsert' as const,
-    fields: { label, sort_order: 0 },
+    fields: { text, status: 'active', created_at: '2027-01-01T00:00:00Z', last_touched: '2027-01-01T00:00:00Z' },
   }
 }
 
@@ -161,49 +156,27 @@ async function until(predicate: () => boolean, label: string, timeoutMs = 3_000)
 // Probes
 // ============================================================================
 
-/** Renders the habit labels the provider is holding, one per line. */
-function HabitProbe() {
+/** Renders the commitments the provider is holding. */
+function TowerProbe() {
   const { state } = useApp()
-  return createElement(
-    'div',
-    { 'data-testid': 'habits' },
-    state.settings.habits.map((habit) => habit.label).join('|')
-  )
+  return createElement('div', { 'data-testid': 'tower' }, state.tower.map((item) => item.text).join('|'))
 }
 
 /**
  * A button that makes one real edit through the provider, once it has read the
- * store. It used to tick the first habit on the list, which was there because
- * the provider put ten on it: the edit it makes now needs none of them.
+ * store. It was a tick in the old checklist, which is not the provider's now.
  */
-function TogglingProbe() {
-  const { records, toggleHabit } = useApp()
+function EditingProbe() {
+  const { records, addTowerItem } = useApp()
   return createElement(
     'button',
     {
-      'data-testid': 'toggle',
+      'data-testid': 'edit',
       disabled: records !== 'ready',
-      onClick: () => toggleHabit(TODAY_ISO, 'habit-x'),
+      // A write cut off when the test takes the database away is not this test's to report.
+      onClick: () => void addTowerItem({ text: 'Order lantern paper' }).catch(() => undefined),
     },
-    'toggle'
-  )
-}
-
-/** Renders the ticked habits and the MITs for today. */
-function DayProbe() {
-  const { getDailyData } = useApp()
-  const day = getDailyData(TODAY_ISO)
-  const ticked = Object.entries(day.habits)
-    .filter(([, on]) => on)
-    .map(([id]) => id)
-  const mits = (['work', 'self', 'family'] as MitCategory[]).flatMap((category) =>
-    day.mit[category].map((item) => `${category}:${item.text}`)
-  )
-  return createElement(
-    'div',
-    null,
-    createElement('span', { 'data-testid': 'ticked' }, ticked.join('|')),
-    createElement('span', { 'data-testid': 'mits' }, mits.join('|'))
+    'edit'
   )
 }
 
@@ -213,7 +186,6 @@ async function open() {
   await waitFor(() => expect(result.current.records).not.toBe('loading'))
   return result
 }
-const listed = (app: Awaited<ReturnType<typeof open>>) => app.current.state.settings.habits.map((habit) => habit.label)
 
 // ============================================================================
 // Lifecycle
@@ -253,16 +225,16 @@ describe('the provider and the sync module', () => {
     await setToken(TOKEN)
     fakeGitHub({
       [`journal/${CURRENT_MONTH}.other-device.jsonl`]: `${JSON.stringify(
-        habitEvent('from-the-repo', 'Written elsewhere')
+        itemEvent('from-the-repo', 'Written elsewhere')
       )}\n`,
     })
 
-    render(createElement(AppProvider, null, createElement(HabitProbe, null)))
+    render(createElement(AppProvider, null, createElement(TowerProbe, null)))
 
     // Nothing but the pull can put this label on screen: the local store starts
     // empty, and a provider that never pulls has nothing to show.
     await waitFor(() => {
-      expect(screen.getByTestId('habits')).toHaveTextContent('Written elsewhere')
+      expect(screen.getByTestId('tower')).toHaveTextContent('Written elsewhere')
     })
     expect(syncCalls.syncDown).toBeGreaterThan(0)
   })
@@ -270,11 +242,11 @@ describe('the provider and the sync module', () => {
   it('syncs when the tab comes back to the foreground', async () => {
     await setToken(TOKEN)
     const remote = fakeGitHub()
-    await enqueue([habitEvent('queued', 'Queued edit')])
+    await enqueue([itemEvent('queued', 'Queued edit')])
 
-    render(createElement(AppProvider, null, createElement(HabitProbe, null)))
+    render(createElement(AppProvider, null, createElement(TowerProbe, null)))
     await waitFor(() => {
-      expect(screen.getByTestId('habits')).toBeInTheDocument()
+      expect(screen.getByTestId('tower')).toBeInTheDocument()
     })
     expect(syncCalls.installSyncTriggers).toBeGreaterThan(0)
 
@@ -282,22 +254,23 @@ describe('the provider and the sync module', () => {
 
     // Well inside the debounce, so only a real trigger can explain this push.
     await until(() => remote.puts.length === 1, 'the foreground push', 2_000)
-    expect(await outboxSize()).toBe(0)
+    // GitHub has it before the outbox lets go: the file is kept here in between.
+    await waitFor(async () => expect(await outboxSize()).toBe(0))
   })
 
   it('pushes an edit on its own, with no foreground event at all', async () => {
     await setToken(TOKEN)
     const remote = fakeGitHub()
 
-    render(createElement(AppProvider, null, createElement(TogglingProbe, null)))
+    render(createElement(AppProvider, null, createElement(EditingProbe, null)))
     await waitFor(() => {
-      expect(screen.getByTestId('toggle')).toBeEnabled()
+      expect(screen.getByTestId('edit')).toBeEnabled()
     })
 
     const scheduledOnMount = syncCalls.scheduleFlush
     expect(scheduledOnMount).toBeGreaterThan(0)
 
-    fireEvent.click(screen.getByTestId('toggle'))
+    fireEvent.click(screen.getByTestId('edit'))
     await waitFor(async () => {
       expect(await outboxSize()).toBe(1)
     })
@@ -306,7 +279,7 @@ describe('the provider and the sync module', () => {
     // Real time, on purpose. Nothing is dispatched here: if the provider does
     // not schedule its own flush after an edit, nothing ever pushes.
     await until(() => remote.puts.length === 1, 'the self-scheduled push', FLUSH_DEBOUNCE_MS + 4_000)
-    expect(await outboxSize()).toBe(0)
+    await waitFor(async () => expect(await outboxSize()).toBe(0))
     // The debounce is real time, so this one test has to outlast it.
   }, FLUSH_DEBOUNCE_MS + 10_000)
 })
@@ -315,169 +288,35 @@ describe('the provider and the sync module', () => {
 // A reload has to make deletions disappear
 // ============================================================================
 
-describe('reloading the window', () => {
-  /**
-   * The real path: the queued edits go up on focus, the pull brings the file
-   * back down, and only a pull that changed something makes the provider
-   * re-read. Nothing here reaches into the provider.
-   */
-  function reload() {
-    window.dispatchEvent(new Event('focus'))
-  }
+describe('something taken away elsewhere', () => {
+  it('is gone here too', async () => {
+    const item = await createTowerItem({ text: 'Order lantern paper' })
+    render(createElement(AppProvider, null, createElement(TowerProbe, null)))
+    await waitFor(() => expect(screen.getByTestId('tower')).toHaveTextContent('Order lantern paper'))
 
-  it('drops a habit tick that was removed since the last read', async () => {
-    await setToken(TOKEN)
-    fakeGitHub()
-    await toggleCompletion('habit-x', TODAY_ISO, true)
+    await deleteTowerItem(item.id)
 
-    render(createElement(AppProvider, null, createElement(DayProbe, null)))
-    await waitFor(() => {
-      expect(screen.getByTestId('ticked')).toHaveTextContent('habit-x')
-    })
-
-    // The other device untisked it. Locally that is a delete event, so the next
-    // read simply does not mention the date at all.
-    await toggleCompletion('habit-x', TODAY_ISO, false)
-    reload()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('ticked')).toBeEmptyDOMElement()
-    })
-  })
-})
-
-// ============================================================================
-// An empty list of habits
-// ============================================================================
-
-/**
- * It used to have one answer — the ten habits the app came with — whatever the
- * reason the list was empty: a device that had never been used, a pull that
- * brought nothing, a store that would not open, and an owner who had put every
- * one of them away. Each test here fails if those ten come back.
- */
-describe('a list of habits with nothing on it', () => {
-  it('on a device nobody has used is empty because nothing was ever recorded', async () => {
-    const app = await open()
-
-    expect(app.current.records).toBe('ready')
-    expect(app.current.habitList).toBe('uninitialised')
-    expect(listed(app)).toEqual([])
-    // And nothing was written on the owner's behalf to fill it.
-    expect(await outboxSize()).toBe(0)
-  })
-
-  it('says it is not known until the store has answered', async () => {
-    await createHabit({ label: 'Evening walk', category: 'health' })
-    const said: string[] = []
-    function First() {
-      const { habitList } = useApp()
-      if (said.at(-1) !== habitList) said.push(habitList)
-      return null
-    }
-
-    render(createElement(AppProvider, null, createElement(First, null)))
-    await waitFor(() => expect(said.at(-1)).toBe('listed'))
-
-    // Never `uninitialised` on the way: that would be a statement, and for a
-    // moment every launch would have made it.
-    expect(said).toEqual(['loading', 'listed'])
-  })
-
-  it('stays empty after a sync that finds nothing at all', async () => {
-    await setToken(TOKEN)
-    fakeGitHub()
-    const app = await open()
-
-    window.dispatchEvent(new Event('focus'))
-    // Once for the launch and once for coming back to it.
-    await until(
-      () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/contents/journal')).length > 1,
-      'both pulls'
-    )
-
-    expect(app.current.habitList).toBe('uninitialised')
-    expect(listed(app)).toEqual([])
-  })
-
-  it('stays empty after a sync that brings everything except habits', async () => {
-    await setToken(TOKEN)
-    const { id, ...rest } = habitEvent('a-theme', '')
-    fakeGitHub({
-      [`journal/${CURRENT_MONTH}.other-device.jsonl`]: `${JSON.stringify({
-        ...rest,
-        id,
-        entity: 'yearTheme',
-        entityId: '2027',
-        fields: { year: 2027, theme: 'A made-up theme' },
-      })}\n`,
-    })
-    const app = await open()
-
-    // The re-read that follows a pull is where the ten used to come back.
-    await waitFor(() => expect(app.current.getYearTheme(2027)).toBe('A made-up theme'))
-    expect(app.current.habitList).toBe('uninitialised')
-    expect(listed(app)).toEqual([])
-  })
-
-  it('stays empty once every habit has been put away, and keeps every one of them', async () => {
-    const walk = await createHabit({ label: 'Evening walk', category: 'health' })
-    const pages = await createHabit({ label: 'Ten pages', category: 'learning' })
-    await toggleCompletion(walk.id, TODAY_ISO, true)
-    await deleteHabit(walk.id)
-    await deleteHabit(pages.id)
-
-    const app = await open()
-
-    expect(app.current.habitList).toBe('empty')
-    expect(listed(app)).toEqual([])
-    // Put away is not deleted: the same two, under the same ids, and the tick.
-    const kept = await getHabits(true)
-    expect(kept.map(({ id, label }) => [id, label])).toEqual([
-      [walk.id, 'Evening walk'],
-      [pages.id, 'Ten pages'],
-    ])
-    expect(app.current.getDailyData(TODAY_ISO).habits).toEqual({ [walk.id]: true })
-    expect(app.current.getHabitLabel(walk.id)).toBe('Evening walk')
-  })
-
-  it('stays empty when the last one is put away while the app is open', async () => {
-    const walk = await createHabit({ label: 'Evening walk', category: 'health' })
-    const app = await open()
-    expect(app.current.habitList).toBe('listed')
-
-    // What Settings does: the store first, and then the list.
-    await deleteHabit(walk.id)
-    act(() => app.current.updateHabits([]))
-
-    expect(app.current.habitList).toBe('empty')
-    // And an old day can still say what it was.
-    expect(app.current.getHabitLabel(walk.id)).toBe('Evening walk')
+    await waitFor(() => expect(screen.getByTestId('tower')).toBeEmptyDOMElement())
   })
 })
 
 describe('a store that will not answer', () => {
   it('is not an empty one, and says so until it does', async () => {
-    await createHabit({ label: 'Evening walk', category: 'health' })
+    await createTowerItem({ text: 'Order lantern paper' })
     store.refuses = true
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     const app = await open()
-
     expect(app.current.records).toBe('failed')
-    expect(app.current.habitList).toBe('failed')
-    expect(listed(app)).toEqual([])
 
     store.refuses = false
     await act(() => app.current.rereadRecords())
-
     expect(app.current.records).toBe('ready')
-    expect(app.current.habitList).toBe('listed')
-    expect(listed(app)).toEqual(['Evening walk'])
+    expect(app.current.state.tower.map((item) => item.text)).toEqual(['Order lantern paper'])
   })
 
   it('takes nothing away that had been read before', async () => {
-    await createHabit({ label: 'Evening walk', category: 'health' })
+    await createTowerItem({ text: 'Order lantern paper' })
     const app = await open()
     store.refuses = true
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -485,54 +324,14 @@ describe('a store that will not answer', () => {
     await act(() => app.current.rereadRecords())
 
     expect(app.current.records).toBe('behind')
-    expect(app.current.habitList).toBe('listed')
-    expect(listed(app)).toEqual(['Evening walk'])
+    expect(app.current.state.tower.map((item) => item.text)).toEqual(['Order lantern paper'])
   })
 })
 
-// ============================================================================
-// What old days say
-// ============================================================================
-
-describe('a day from before', () => {
-  // A device whose owner never changed the ten ticked them without ever storing
-  // them. Their names are still needed, and that is all that is left of them.
-  it.each(LEGACY_HABITS)('ticked $label without ever storing it, and still says so', async ({ id, label }) => {
-    await toggleCompletion(id, '2026-01-10', true)
-
-    const app = await open()
-
-    expect(app.current.getDailyData('2026-01-10').habits).toEqual({ [id]: true })
-    expect(app.current.getHabitLabel(id)).toBe(label)
-    // A name for an old tick, and not an obligation for today.
-    expect(listed(app)).toEqual([])
-    expect(app.current.habitList).toBe('empty')
-  })
-
-  it("is called what the owner called it, where the owner's name and the old one differ", async () => {
-    const [{ id }] = LEGACY_HABITS
-    await enqueue([{ ...habitEvent(id, 'A name of my own'), fields: { label: 'A name of my own', archived_at: '2026-06-01T00:00:00Z' } }])
-    const app = await open()
-    expect(app.current.getHabitLabel(id)).toBe('A name of my own')
-  })
-
-  it('has its id when nothing here ever knew it, and no name made up for it', async () => {
-    const app = await open()
-    expect(app.current.getHabitLabel('2b7c-not-here')).toBe('2b7c-not-here')
-  })
-
-  // Two weeks were read and no more, so a day from January opened blank, as if
-  // nothing had been recorded on it.
-  it('can be read however old it is', async () => {
-    const walk = await createHabit({ label: 'Evening walk', category: 'health' })
-    await toggleCompletion(walk.id, '2019-03-04', true)
-    await upsertDailyEntry('2019-03-04', { reflection: 'a made-up evening' })
-
-    const app = await open()
-
-    expect(app.current.getDailyData('2019-03-04')).toMatchObject({
-      habits: { [walk.id]: true },
-      reflection: 'a made-up evening',
-    })
+/** The ten habits are not the provider's to bring back any more: it holds none. Where they could be is `services/oldChecklist.test.ts`. */
+describe('a device nobody has used', () => {
+  it('is read, found to hold nothing, and written nothing', async () => {
+    await open()
+    expect(await outboxSize()).toBe(0)
   })
 })

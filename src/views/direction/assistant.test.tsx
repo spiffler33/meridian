@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 
 import { SEEDS } from './dev/seeds';
-import { button, fill, forgetLayers, sheetGone, showDirection, tap, turn } from './testing';
+import { button, fill, forgetLayers, sheetGone, showSetUp, tap, turn } from './testing';
 
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
@@ -36,7 +36,7 @@ const lines = () =>
 
 describe('on a build without an exchange', () => {
   it('is one plain sentence and no dead button', async () => {
-    await showDirection({ ...SEEDS.populated, exchangeReady: false });
+    await showSetUp({ ...SEEDS.populated, exchangeReady: false });
 
     expect(section().getByText('The exchange with an assistant is not set up on this build.')).toBeInTheDocument();
     expect(section().queryByRole('button')).toBeNull();
@@ -45,7 +45,7 @@ describe('on a build without an exchange', () => {
 
 describe('sharing a summary', () => {
   it('shows every line that would go, and shares exactly the ones left in, with the question last', async () => {
-    const { gateway } = await showDirection(SEEDS.populated);
+    const { gateway } = await showSetUp(SEEDS.populated);
     await tap(button('Share a summary'));
 
     expect(lines()).toEqual([
@@ -84,7 +84,7 @@ describe('sharing a summary', () => {
   });
 
   it('asks the platform inside the tap itself, because a share sheet will not open without one', async () => {
-    const { gateway } = await showDirection(SEEDS.populated);
+    const { gateway } = await showSetUp(SEEDS.populated);
     const share = vi.spyOn(gateway, 'shareHandoff');
     await tap(button('Share a summary'));
 
@@ -101,7 +101,7 @@ describe('sharing a summary', () => {
     ['copied', 'Copied. Paste it wherever you like.'],
     ['cancelled', 'Cancelled. Nothing was shared.'],
   ] as const)('reports %s as what it is', async (outcome, words) => {
-    const { gateway } = await showDirection({ ...SEEDS.populated, shareOutcome: outcome });
+    const { gateway } = await showSetUp({ ...SEEDS.populated, shareOutcome: outcome });
     await tap(button('Share a summary'));
     await tap(sheet('Share a summary').getByRole('button', { name: 'Share' }));
 
@@ -114,7 +114,7 @@ describe('sharing a summary', () => {
     ['the platform says it failed', false],
     ['the gateway itself does', true],
   ])('puts the text in reach when %s', async (_, refused) => {
-    const { gateway } = await showDirection({ ...SEEDS.populated, shareOutcome: 'failed' });
+    const { gateway } = await showSetUp({ ...SEEDS.populated, shareOutcome: 'failed' });
     if (refused) gateway.fake.failNext('shareHandoff');
     await tap(button('Share a summary'));
     await tap(sheet('Share a summary').getByRole('button', { name: 'Share' }));
@@ -125,7 +125,7 @@ describe('sharing a summary', () => {
   });
 
   it('covers the week on request, and keeps a question already typed', async () => {
-    const { gateway } = await showDirection(SEEDS.populated);
+    const { gateway } = await showSetUp(SEEDS.populated);
     await tap(button('Share a summary'));
     fill(sheet('Share a summary').getByLabelText('A question to go with it'), 'What can wait?');
     await tap(sheet('Share a summary').getByLabelText('This week'));
@@ -141,7 +141,7 @@ describe('sharing a summary', () => {
       ...SEEDS.empty,
       handoff: { day: { lines: [{ id: 'one', text: 'A single line', included: true }], question: '' } },
     };
-    const { gateway } = await showDirection(seed);
+    const { gateway } = await showSetUp(seed);
     await tap(button('Share a summary'));
     await tap(sheet('Share a summary').getByLabelText('A single line'));
     await tap(sheet('Share a summary').getByRole('button', { name: 'Share' }));
@@ -153,7 +153,7 @@ describe('sharing a summary', () => {
   });
 
   it('says so when the summary cannot be made', async () => {
-    const { gateway } = await showDirection(SEEDS.populated);
+    const { gateway } = await showSetUp(SEEDS.populated);
     gateway.fake.failNext('buildHandoff');
     await tap(button('Share a summary'));
 
@@ -191,7 +191,7 @@ describe('bringing something in', () => {
   }
 
   it('takes only what was ticked, and nothing is ticked to begin with', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     const apply = vi.spyOn(gateway, 'applyInbound');
     await bring(FIRST);
     const dialog = sheet('Bring something in');
@@ -211,7 +211,7 @@ describe('bringing something in', () => {
   });
 
   it('says what each of the rest is, and gives them no tick', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await bring(FIRST);
     await tap(sheet('Bring something in').getByLabelText('Lantern paper arrives'));
     await tap(sheet('Bring something in').getByLabelText('Kite festival tickets'));
@@ -238,7 +238,7 @@ describe('bringing something in', () => {
   });
 
   it('loses only the entry it could not read, and says which field was wrong with it', async () => {
-    await showDirection(SEEDS.empty);
+    await showSetUp(SEEDS.empty);
     await bring({ items: [{ id: 'nameless-1', rev: 1 }, ...FIRST.items] });
     const dialog = sheet('Bring something in');
 
@@ -249,7 +249,7 @@ describe('bringing something in', () => {
   });
 
   it('never offers a tick on those five, whatever the gateway says', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     vi.spyOn(gateway, 'previewInbound').mockResolvedValue({
       ok: true,
       token: 't',
@@ -270,7 +270,7 @@ describe('bringing something in', () => {
   });
 
   it('shows the gateway’s own words for what it cannot read, and keeps the text', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await bring('Dear Meridian,');
 
     const field = sheet('Bring something in').getByLabelText('Paste what the assistant gave you');
@@ -282,7 +282,7 @@ describe('bringing something in', () => {
   });
 
   it('looks again when accepting is refused, and keeps the ticks that still mean something', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await bring(FIRST);
     await tap(sheet('Bring something in').getByLabelText('Lantern paper arrives'));
     await tap(sheet('Bring something in').getByLabelText('Kite festival tickets'));
@@ -306,7 +306,7 @@ describe('bringing something in', () => {
   });
 
   it('writes nothing when it is cancelled', async () => {
-    const { gateway } = await showDirection(SEEDS.empty);
+    const { gateway } = await showSetUp(SEEDS.empty);
     await bring(FIRST);
     await tap(sheet('Bring something in').getByLabelText('Kite festival tickets'));
     await tap(sheet('Bring something in').getByRole('button', { name: 'Cancel' }));

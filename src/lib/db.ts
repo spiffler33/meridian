@@ -82,6 +82,13 @@ export type MetaKey =
   | 'lastBackupErrorKind'
   /** A local state-cache write that failed. Separate: a good push must not clear it. */
   | 'lastStateError'
+  /**
+   * When this device last had the whole journal as it then stood (epoch ms).
+   * Until it is there, or when it is from before the months a warm pull looks
+   * at, months may be missing with nothing to show it, so the pull is of
+   * everything (sync.ts).
+   */
+  | 'pulledWholeAt'
   | 'theme'
   | 'skippedContextPrompt'
   /**

@@ -285,7 +285,13 @@ function statusLine(snap: BackupSnapshot, nowMs: number): Line {
 // Component
 // ============================================================================
 
-export function BackupStatus() {
+/**
+ * `setUp` is whether this is the place to say that no backup has been set up.
+ * That is said once, in Settings, where it can be done something about: a device
+ * that was never asked to have one has nothing wrong with it, and was being told
+ * so at the foot of every page. A failure is said wherever this stands.
+ */
+export function BackupStatus({ setUp = true }: { setUp?: boolean }) {
   const snap = useSyncExternalStore(subscribe, readSnapshot);
   const [now, setNow] = useState(() => Date.now());
 
@@ -299,6 +305,7 @@ export function BackupStatus() {
   }, []);
 
   const line = statusLine(snap, now);
+  if (!setUp && snap.health === 'unconfigured' && !snap.stateFailed) return null;
 
   return (
     <div

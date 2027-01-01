@@ -3,9 +3,9 @@
  *
  * Three promises are pinned. An area's name is the owner's and its identity is
  * not: a rename moves nothing else, and an empty name is a way back. A goal is
- * a sentence first and a number only if one was asked for — and when it is a
- * limit, nothing on the screen can be read as something to reach. And a report
- * is one tap that can be taken back.
+ * a name first and a number only if one was asked for — and when it is a limit,
+ * nothing on the screen can be read as something to reach. And a report is one
+ * tap that can be taken back.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 
 import { AREAS } from '../../direction/types';
 import { SEEDS } from './dev/seeds';
-import { button, fill, openArea, showDirection, tap } from './testing';
+import { button, fill, openArea, showDirection, tap, wordsOf } from './testing';
 
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
@@ -119,65 +119,134 @@ describe('the name', () => {
 });
 
 describe('what enough means', () => {
-  it('adds something protected, with a floor', async () => {
-    const { now } = await showDirection(SEEDS.empty);
-    await openArea('Health');
-    await tap(button('Add to Health'));
+  /** A line of the editor, by what it is called. */
+  const line = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label}: `) });
 
-    fill(screen.getByLabelText('In your own words'), '  Walk somewhere without a reason ');
-    await tap(screen.getByLabelText('Protected'));
-    await tap(screen.getByLabelText('Put a number on it'));
-    fill(screen.getByLabelText('At least, how many times'), '3');
-    await tap(button('Save'));
-
-    expect((await now()).profile.goals).toMatchObject([
-      {
-        area: 'health',
-        kind: 'commitment',
-        text: 'Walk somewhere without a reason',
-        cadence: { count: 3, per: 'week' },
-        scope: 'journal',
-        active: true,
-      },
-    ]);
-    expect(goalRow('Walk somewhere without a reason')).toHaveTextContent('Protected · at least 3 times a week');
-    expect(button('Add to Health')).toHaveFocus();
-  });
-
-  it('adds a wish with no number at all, and starts from a wish', async () => {
+  it('adds one with a name and a tap: counted when it happens, and a habit from then on', async () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Self');
     await tap(button('Add to Self'));
 
-    expect(screen.getByLabelText('A wish')).toBeChecked();
-    fill(screen.getByLabelText('In your own words'), 'An hour with a book');
-    await tap(button('Save'));
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    fill(screen.getByLabelText('Name'), '  An hour with a book ');
+    await tap(button('Add'));
 
     const [goal] = (await now()).profile.goals;
-    expect(goal).toMatchObject({ kind: 'wish', text: 'An hour with a book' });
-    expect(goal.cadence).toBeUndefined();
-    expect(goal.limit).toBeUndefined();
-    expect(goalRow('An hour with a book')).toHaveTextContent('A wish');
+    expect(goal).toMatchObject({
+      area: 'self',
+      kind: 'wish',
+      name: 'An hour with a book',
+      text: 'An hour with a book',
+      sources: { manual: true, pulse: 'ask' },
+      scope: 'journal',
+      active: true,
+    });
+    expect(goalRow('An hour with a book')).toHaveTextContent('Counted when it happens');
+    expect(button('Add to Self')).toHaveFocus();
   });
 
-  it('adds a limit as a ceiling and nothing else', async () => {
-    const { now } = await showDirection(SEEDS.empty);
+  it('has an answer on every line already, and opens one only when it is asked to', async () => {
+    await showDirection({ ...SEEDS.empty, oldHabits: [{ id: 'oars', label: 'Oars out' }] });
     await openArea('Health');
     await tap(button('Add to Health'));
+    await tap(button('More about it'));
+    const form = within(screen.getByRole('form', { name: 'Add to Health' }));
+    expect(form.getAllByRole('button').map(one => one.getAttribute('aria-label') ?? one.textContent)).toEqual([
+      'Enough is: When it happens',
+      'It is: Important',
+      'Asked on: Every day',
+      'Recorded by: My taps, notes ask first',
+      'Also called: Nothing else',
+      'Starts: No particular day',
+      'Old checklist: Not counted here',
+      'In your own words: The name says it',
+      'Kept: On all my devices',
+      'Add',
+      'Cancel',
+    ]);
+    expect(form.queryByRole('radio')).toBeNull();
+    expect(line('Enough is')).toHaveFocus();
+  });
 
-    fill(screen.getByLabelText('In your own words'), 'Late coffees');
-    await tap(screen.getByLabelText('A limit'));
-    expect(screen.getByText('A ceiling, never something to reach.')).toBeInTheDocument();
-    await tap(screen.getByLabelText('Put a number on it'));
-    expect(screen.queryByLabelText('At least, how many times')).toBeNull();
-    fill(screen.getByLabelText('At most, how many times'), '1');
-    await tap(screen.getByLabelText('A day'));
-    await tap(button('Save'));
+  it('says what each line has become as it is chosen, and writes all of it at once', async () => {
+    const { gateway, now } = await showDirection({ ...SEEDS.empty, oldHabits: [{ id: 'oars', label: 'Oars out' }] });
+    await openArea('Health');
+    await tap(button('Add to Health'));
+    await tap(button('More about it'));
+    fill(screen.getByLabelText('Name'), 'Row');
+
+    await tap(line('Enough is'));
+    await tap(screen.getByLabelText('So often'));
+    fill(screen.getByLabelText('At least'), '3');
+    await tap(screen.getByLabelText('Days'));
+    expect(line('Enough is')).toHaveTextContent('3 days a week');
+    await tap(line('It is'));
+    await tap(screen.getByLabelText('Essential'));
+    await tap(line('Asked on'));
+    await tap(screen.getByLabelText('Monday'));
+    await tap(screen.getByLabelText('Thursday'));
+    expect(line('Asked on')).toHaveTextContent('Monday and Thursday');
+    await tap(line('Recorded by'));
+    await tap(screen.getByLabelText('Write it down'));
+    expect(line('Recorded by')).toHaveTextContent('My taps, notes write it down');
+    await tap(line('Also called'));
+    fill(screen.getByLabelText('Other names'), 'the boat\nout on the water');
+    await tap(line('Starts'));
+    fill(screen.getByLabelText('The first day it is asked'), '2027-01-04');
+    await tap(line('Old checklist'));
+    await tap(screen.getByLabelText('Oars out'));
+    expect(gateway.fake.writes()).toEqual([]);
+    await tap(button('Add'));
+
+    expect(gateway.fake.writes()).toEqual(['saveGoal']);
+    expect((await now()).profile.goals).toMatchObject([
+      {
+        kind: 'commitment',
+        name: 'Row',
+        cadence: { count: 3, per: 'week', unit: 'days' },
+        importance: 'essential',
+        days: [1, 4],
+        sources: { manual: true, pulse: 'direct' },
+        aliases: ['the boat', 'out on the water'],
+        startDay: '2027-01-04',
+        counts: { habits: ['oars'] },
+      },
+    ]);
+    expect(goalRow('Row')).toHaveTextContent('Essential · 3 days a week');
+  });
+
+  it('adds a boundary as a ceiling and nothing else, and a ceiling of none as a sentence', async () => {
+    const { now } = await showDirection(SEEDS.empty);
+    await openArea('Work');
+    await tap(button('Add to Work'));
+    await tap(button('More about it'));
+    fill(screen.getByLabelText('Name'), 'Calls on a Sunday');
+    await tap(line('Enough is'));
+    await tap(screen.getByLabelText('No more than'));
+    expect(screen.getByText('A boundary. Its circle says a day was clear.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('At least')).toBeNull();
+    fill(screen.getByLabelText('At most'), '0');
+    await tap(button('Add'));
 
     const [goal] = (await now()).profile.goals;
-    expect(goal.limit).toEqual({ max: 1, per: 'day' });
+    expect(goal).toMatchObject({ kind: 'limit', limit: { max: 0, per: 'week' } });
     expect(goal.cadence).toBeUndefined();
-    expect(goalRow('Late coffees')).toHaveTextContent('A limit · at most once a day');
+    expect(goalRow('Calls on a Sunday')).toHaveTextContent('Not at all');
+  });
+
+  it('keeps a sentence as one, and offers nothing a sentence has no use for', async () => {
+    const { now } = await showDirection(SEEDS.empty);
+    await openArea('Self');
+    await tap(button('Add to Self'));
+    await tap(button('More about it'));
+    fill(screen.getByLabelText('Name'), 'Leave room');
+    await tap(line('Enough is'));
+    await tap(screen.getByLabelText('Only words'));
+    expect(screen.queryByRole('button', { name: /^Recorded by/ })).toBeNull();
+    await tap(button('Add'));
+    const [goal] = (await now()).profile.goals;
+    expect(goal).not.toHaveProperty('sources');
+    expect(wordsOf(goalRow('Leave room'))).toBe('Leave roomEditRemove');
   });
 
   it('never draws a limit as a target, a count so far or something left', async () => {
@@ -185,25 +254,11 @@ describe('what enough means', () => {
     await openArea('Health');
 
     const row = goalRow('Coffee, and only before lunch');
-    expect(row).toHaveTextContent('A limit · at most twice a day');
+    expect(row).toHaveTextContent('At most twice a day');
     for (const word of ['at least', 'goal', 'target', 'left', 'remaining', 'so far', 'of 2', '%']) {
       expect(row.textContent?.toLowerCase()).not.toContain(word);
     }
     expect(container.querySelector('progress, meter, [role="progressbar"], [role="meter"]')).toBeNull();
-  });
-
-  it('accepts a ceiling of none, and words it as a sentence', async () => {
-    const { now } = await showDirection(SEEDS.empty);
-    await openArea('Work');
-    await tap(button('Add to Work'));
-    fill(screen.getByLabelText('In your own words'), 'Calls on a Sunday');
-    await tap(screen.getByLabelText('A limit'));
-    await tap(screen.getByLabelText('Put a number on it'));
-    fill(screen.getByLabelText('At most, how many times'), '0');
-    await tap(button('Save'));
-
-    expect((await now()).profile.goals[0].limit).toEqual({ max: 0, per: 'week' });
-    expect(goalRow('Calls on a Sunday')).toHaveTextContent('A limit · not in any week');
   });
 
   it('says what is missing, on the field it is missing from, and writes nothing', async () => {
@@ -212,21 +267,25 @@ describe('what enough means', () => {
     await tap(button('Add to Health'));
     expect(screen.queryByRole('alert')).toBeNull();
 
-    await tap(button('Save'));
-    const words = screen.getByLabelText('In your own words');
-    expect(words).toHaveAccessibleDescription('Write a few words first.');
-    expect(words).toBeInvalid();
-    expect(words).toHaveFocus();
+    await tap(button('Add'));
+    const name = screen.getByLabelText('Name');
+    expect(name).toHaveAccessibleDescription('Give it a name first.');
+    expect(name).toBeInvalid();
+    expect(name).toHaveFocus();
 
-    fill(words, 'Walk');
-    await tap(screen.getByLabelText('Put a number on it'));
-    fill(screen.getByLabelText('At least, how many times'), 'three');
-    await tap(button('Save'));
-    expect(screen.getByLabelText('At least, how many times')).toHaveAccessibleDescription('A whole number, 1 to 1000.');
-    expect(screen.getByLabelText('At least, how many times')).toHaveFocus();
+    fill(name, 'Walk');
+    await tap(button('More about it'));
+    await tap(line('Enough is'));
+    await tap(screen.getByLabelText('So often'));
+    fill(screen.getByLabelText('At least'), 'three');
+    // Folded away, it is opened again to say so.
+    await tap(line('Enough is'));
+    await tap(button('Add'));
+    expect(screen.getByLabelText('At least')).toHaveAccessibleDescription('A whole number, 1 to 1000.');
+    expect(screen.getByLabelText('At least')).toHaveFocus();
     // One more than any reader of the record would give back.
-    fill(screen.getByLabelText('At least, how many times'), '1001');
-    await tap(button('Save'));
+    fill(screen.getByLabelText('At least'), '1001');
+    await tap(button('Add'));
     expect(gateway.fake.writes()).toEqual([]);
   });
 
@@ -236,23 +295,35 @@ describe('what enough means', () => {
     await showDirection(seed);
     await openArea('Health');
 
-    expect(goalRow('Move enough to sleep well')).toHaveTextContent('Paused · protected · at least 3 times a week');
+    expect(goalRow('Move enough to sleep well')).toHaveTextContent('Paused · Protected · 3 a week');
   });
 
-  it('edits one in place, and a number changes sides with its kind', async () => {
+  it('edits one in place, and a number changes sides with what it is', async () => {
     const { now } = await showDirection(SEEDS.populated);
     await openArea('Health');
 
     await tap(button('Edit Move enough to sleep well'));
-    expect(screen.getByLabelText('In your own words')).toHaveValue('Move enough to sleep well');
-    expect(screen.getByLabelText('At least, how many times')).toHaveValue('3');
-    await tap(screen.getByLabelText('A limit'));
+    expect(screen.getByLabelText('Short name')).toHaveValue('');
+    expect(line('In your own words')).toHaveTextContent('Move enough to sleep well');
+    await tap(line('Enough is'));
+    expect(screen.getByLabelText('At least')).toHaveValue('3');
+    await tap(screen.getByLabelText('No more than'));
     await tap(button('Save'));
 
     const goal = (await now()).profile.goals.find(entry => entry.id === 'g-move');
-    expect(goal).toMatchObject({ kind: 'limit', limit: { max: 3, per: 'week' } });
+    expect(goal).toMatchObject({ kind: 'limit', limit: { max: 3, per: 'week' }, text: 'Move enough to sleep well' });
     expect(goal?.cadence).toBeUndefined();
     expect(button('Edit Move enough to sleep well')).toHaveFocus();
+  });
+
+  it('gives one a short name, and keeps the sentence under it', async () => {
+    await showDirection(SEEDS.populated);
+    await openArea('Health');
+    await tap(button('Edit Move enough to sleep well'));
+    fill(screen.getByLabelText('Short name'), 'Move');
+    await tap(button('Save'));
+    expect(goalRow('Move')).toHaveTextContent('MoveMove enough to sleep well');
+    expect(button('Edit Move')).toBeInTheDocument();
   });
 
   it('leaves everything as it was on Cancel, and on Escape', async () => {
@@ -260,12 +331,12 @@ describe('what enough means', () => {
     await openArea('Health');
 
     await tap(button('Edit Move enough to sleep well'));
-    fill(screen.getByLabelText('In your own words'), 'Something else');
+    fill(screen.getByLabelText('Short name'), 'Something else');
     await tap(button('Cancel'));
     expect(goalRow('Move enough to sleep well')).toBeInTheDocument();
 
     await tap(button('Edit Move enough to sleep well'));
-    fireEvent.keyDown(screen.getByLabelText('In your own words'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByLabelText('Short name'), { key: 'Escape' });
     expect(goalRow('Move enough to sleep well')).toBeInTheDocument();
     expect(gateway.fake.writes()).toEqual([]);
   });
@@ -297,11 +368,13 @@ describe('what enough means', () => {
     await openArea('Work');
 
     await tap(button('Edit Answer what is consequential, then stop'));
+    await tap(line('In your own words'));
     expect(screen.getByLabelText('My intention for 2027')).not.toBeChecked();
     await tap(button('Save'));
     expect((await now()).profile.goals.find(goal => goal.id === 'g-replies')?.intentionYear).toBe(2026);
 
     await tap(button('Edit Answer what is consequential, then stop'));
+    await tap(line('In your own words'));
     await tap(screen.getByLabelText('My intention for 2027'));
     await tap(button('Save'));
     expect((await now()).profile.goals.find(goal => goal.id === 'g-replies')?.intentionYear).toBe(2027);
@@ -327,6 +400,7 @@ describe('where a goal lives', () => {
     const { now } = await showDirection(SEEDS.populated);
     await openArea('Health');
     await tap(button('Edit Move enough to sleep well'));
+    await tap(button('Kept: On all my devices'));
 
     expect(screen.getByText('In your journal, on all your devices.')).toBeInTheDocument();
     await tap(button('Keep on this device only: Move enough to sleep well'));
@@ -340,9 +414,11 @@ describe('where a goal lives', () => {
     const { now } = await showDirection(SEEDS.empty);
     await openArea('Self');
     await tap(button('Add to Self'));
-    fill(screen.getByLabelText('In your own words'), 'Nothing in particular');
+    fill(screen.getByLabelText('Name'), 'Nothing in particular');
+    await tap(button('More about it'));
+    await tap(button('Kept: On all my devices'));
     await tap(screen.getByLabelText('Keep on this device only'));
-    await tap(button('Save'));
+    await tap(button('Add'));
 
     expect((await now()).profile.goals[0].scope).toBe('device');
   });

@@ -11,7 +11,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppProvider } from './store/AppContext';
 import { SKY_BAR, ThemeProvider, barColorFor, paintStatusBar, useTheme } from './store/ThemeContext';
 import { Layout } from './components/Layout';
-import { Records } from './components/Records';
 import { ViewBoundary } from './components/ViewBoundary';
 import { useNavigation } from './hooks/useNavigation';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -19,6 +18,7 @@ import { useCalendar } from './hooks/useCalendar';
 import { useLayer } from './hooks/useLayer';
 import { closeTopLayer, openLayer } from './lib/layers';
 import type { ViewType } from './types';
+import { getToday } from './utils/dates';
 import { NowView } from './now/NowView';
 import { captureSuggestions } from './now/suggestions';
 import { useNow } from './now/useNow';
@@ -29,9 +29,9 @@ import { createLiveGateway } from './services/directionGateway';
 import { createManualExchange } from './services/exchangeBridge';
 import { liveNoteReader } from './services/interpretation';
 import { DirectionView } from './views/DirectionView';
-import TowerView from './views/TowerView';
+import { CommitmentSheets } from './views/tower/Commitments';
 import { PulseView } from './views/PulseView';
-import { HabitsView } from './views/HabitsView';
+import { RecordsView } from './views/RecordsView';
 import { YearView } from './views/YearView';
 import { ReadView } from './views/ReadView';
 import { SettingsView } from './views/SettingsView';
@@ -45,19 +45,11 @@ function AppContent() {
   // so the views that read it share one cache read and one copy of the state.
   const calendar = useCalendar();
 
-  // Whether the week lens on the Year view is open. Held here rather than in
-  // the view because `w` opens it from anywhere, and deliberately out of the
-  // hash: it is a look at the year, not an address.
-  const [weekOpen, setWeekOpen] = useState(false);
   // Destructured rather than reached through `nav`: the hook returns a fresh
   // object every render, so a `[nav]` dependency rebuilds this callback each
   // time and makes `useKeyboardShortcuts` tear down and re-add its key
   // listener on every render. `setView` itself is stable.
   const { setView, goToToday } = nav;
-  const openWeek = useCallback(() => {
-    setWeekOpen(true);
-    setView('year');
-  }, [setView]);
 
   /**
    * Going to Now while already on Now folds whatever is open over it. The
@@ -95,16 +87,17 @@ function AppContent() {
   // The page behind the view, and the status bar above it: the painting's sky
   // while Now is showing, the palette's paper otherwise.
   const { theme } = useTheme();
+  const onPaper = ['direction', 'year', 'records', 'settings'].includes(currentView);
   useEffect(() => {
     const root = document.documentElement;
     if (currentView === 'now') {
       root.setAttribute('data-surface', 'now');
       paintStatusBar(SKY_BAR);
     } else {
-      root.setAttribute('data-surface', currentView === 'direction' ? 'lakeside' : 'view');
-      paintStatusBar(currentView === 'direction' ? '#fffaf0' : barColorFor(theme));
+      root.setAttribute('data-surface', onPaper ? 'lakeside' : 'view');
+      paintStatusBar(onPaper ? '#fffaf0' : barColorFor(theme));
     }
-  }, [currentView, theme]);
+  }, [currentView, onPaper, theme]);
 
   const goDirection = useCallback(() => setView('direction'), [setView]);
   // `setView`, not a surface: Read reopens wherever the owner last left it.
@@ -133,17 +126,17 @@ function AppContent() {
     refreshNow.current = now.refresh;
   }, [now.frame, now.refresh]);
 
-  // Keyboard shortcuts. The arrows step the selected day, which only two
-  // views show: on the lake they used to move a date nobody could see, one
-  // history entry per press, and the next view then opened on the wrong day.
-  const showsDate = currentView === 'habits' || currentView === 'year';
+  // The arrows step the selected day, which only the Pulse history shows one of:
+  // on the lake they used to move a date nobody could see, one history entry per
+  // press, and the next view then opened on the wrong day.
+  const showsDate = currentView === 'pulse';
   useKeyboardShortcuts({
     onViewChange: changeView,
     onCapture: capture,
     onGoToToday: returnToToday,
     onPreviousDay: showsDate ? nav.goToPreviousDay : null,
-    onNextDay: showsDate ? nav.goToNextDay : null,
-    onOpenWeek: openWeek,
+    // It has no tomorrow to step to.
+    onNextDay: showsDate && nav.selectedDate < getToday() ? nav.goToNextDay : null,
   });
 
   /**
@@ -162,7 +155,12 @@ function AppContent() {
   }, [direction, mirror, loaded, configured, calendarError, stale]);
 
   const pulse = useLayer('pulse');
-  const openHistory = useCallback(() => setView('pulse'), [setView]);
+  // From the sheet, whose note is today's, whatever day was last looked at.
+  const { setSelectedDate } = nav;
+  const openHistory = useCallback(() => {
+    setSelectedDate(getToday());
+    setView('pulse');
+  }, [setSelectedDate, setView]);
   const captureSheet = (
     <PulseSheet
       open={pulse.open}
@@ -174,53 +172,40 @@ function AppContent() {
     />
   );
 
-  const handleHabitsDateSelect = (date: string) => {
-    nav.setSelectedDate(date);
-    nav.setView('habits');
-  };
-
   const renderView = () => {
     switch (nav.view) {
       case 'now':
         // Inside the scene, so the sheet rises within the same frame as the lake.
-        return <NowView model={now}>{captureSheet}</NowView>;
-      case 'direction':
-        return <DirectionView onViewChange={changeView} gateway={direction.gateway} />;
-      case 'tower':
         return (
-          <Records>
-            <TowerView mirror={calendar.mirror} />
-          </Records>
+          <NowView model={now} gateway={direction.gateway}>
+            <CommitmentSheets />
+            {captureSheet}
+          </NowView>
         );
+      case 'direction':
+        return <DirectionView gateway={direction.gateway} />;
       case 'pulse':
-        return <PulseView onCapture={capture} />;
-      case 'habits':
         return (
-          <Records>
-            <HabitsView
-              selectedDate={nav.selectedDate}
-              onPrevious={nav.goToPreviousDay}
-              onNext={nav.goToNextDay}
-              onDateSelect={nav.setSelectedDate}
-            />
-          </Records>
+          <PulseView
+            onCapture={capture}
+            selectedDate={nav.selectedDate}
+            onDateSelect={nav.setSelectedDate}
+            reader={liveNoteReader()}
+          />
         );
       case 'year':
         return (
-          <Records>
-            <YearView
-              selectedYear={nav.selectedYear}
-              onYearChange={nav.setSelectedYear}
-              onDateSelect={handleHabitsDateSelect}
-              mirror={calendar.mirror}
-              selectedDate={nav.selectedDate}
-              weekOpen={weekOpen}
-              onWeekOpenChange={setWeekOpen}
-              onPreviousWeek={nav.goToPreviousWeek}
-              onNextWeek={nav.goToNextWeek}
-            />
-          </Records>
+          <YearView
+            selectedYear={nav.selectedYear}
+            onYearChange={nav.setSelectedYear}
+            selectedDate={nav.selectedDate}
+            onViewChange={changeView}
+            lights={now.view.lights}
+            gateway={direction.gateway}
+          />
         );
+      case 'records':
+        return <RecordsView mirror={calendar.mirror} selectedDate={nav.selectedDate} />;
       case 'read':
         return (
           <ReadView
@@ -231,7 +216,7 @@ function AppContent() {
           />
         );
       case 'settings':
-        return <SettingsView />;
+        return <SettingsView gateway={direction.gateway} />;
       default:
         return null;
     }

@@ -1,11 +1,11 @@
 /**
- * Direction — what the owner has said about how they want to live, and why
- * Meridian is pointing where it is.
+ * Direction — a short look at the week: why Meridian is pointing where it is,
+ * the five areas, and whatever is tilting the days just now.
  *
  * Drawn on the same paper as the Field Journal: one column, one headline,
  * hairlines and kickers. It is not a form and there is nothing on it to
- * complete. Every section is a sentence about what is true with a way to change
- * it, and a page nobody has touched is a finished page.
+ * complete, and what is not there is not remarked on. Everything that is set up
+ * once and left alone is in Settings.
  *
  * It imports no store and no service. Everything comes through the gateway
  * (`direction/gateway.ts`), read whole and re-read after every write. The line
@@ -16,26 +16,21 @@
 import { useMemo, useState } from 'react';
 
 import { SheetBoundaryContext } from '../components/lake/Sheet';
-import type { ViewType } from '../types';
 import { Areas } from './direction/Areas';
-import { Assistant } from './direction/Assistant';
 import { Contexts } from './direction/Contexts';
 import './direction/direction.css';
 import type { DirectionGateway } from './direction/gateway';
 import { Problem } from './direction/parts';
-import { SettingsFile } from './direction/SettingsFile';
 import { ThisWeek } from './direction/ThisWeek';
-import { ThisYear } from './direction/ThisYear';
 import { DirectionContext, useSnapshot } from './direction/useDirection';
-import { WorkMorning } from './direction/WorkMorning';
+import { MorningNow } from './direction/WorkMorning';
 
 export interface DirectionViewProps {
-  onViewChange: (view: ViewType) => void;
   /** Keep it referentially stable: a different gateway is a different screen, loaded and listened to afresh. */
   gateway: DirectionGateway;
 }
 
-export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
+export function DirectionView({ gateway }: DirectionViewProps) {
   const { snapshot, failed, refresh } = useSnapshot(gateway);
 
   // Sheets draw in here rather than in the document body, so that what they
@@ -68,12 +63,9 @@ export function DirectionView({ onViewChange, gateway }: DirectionViewProps) {
             {screen ? (
               <DirectionContext.Provider value={screen}>
                 <ThisWeek />
+                <MorningNow />
                 <Areas />
                 <Contexts />
-                <WorkMorning />
-                <ThisYear onViewChange={onViewChange} />
-                <Assistant />
-                <SettingsFile />
               </DirectionContext.Provider>
             ) : null}
           </div>

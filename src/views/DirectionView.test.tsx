@@ -43,7 +43,7 @@ async function showInShell(seed: FakeSeed, before?: (gateway: ReturnType<typeof 
   const onViewChange = vi.fn<(view: ViewType) => void>();
   const { container } = render(
     <Layout currentView="direction" onViewChange={onViewChange} onCapture={vi.fn()}>
-      <DirectionView gateway={gateway} onViewChange={onViewChange} />
+      <DirectionView gateway={gateway} />
     </Layout>
   );
   await turn();

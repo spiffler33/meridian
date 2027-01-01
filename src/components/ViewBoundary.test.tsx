@@ -91,10 +91,10 @@ describe('a view that throws while rendering', () => {
     expect(hrefs).toEqual(WAYS_OUT.filter(({ view }) => view !== dead).map(({ href }) => href));
   });
 
-  it.each(['tower', 'habits'] as const)('calls a dead %s what the page itself is called, and leads to all six', (view) => {
+  it('calls dead older records what the page itself is called, and leads to all six', () => {
     quietly(() => {
       render(
-        <ViewBoundary view={view}>
+        <ViewBoundary view="records">
           <Boom />
         </ViewBoundary>
       );

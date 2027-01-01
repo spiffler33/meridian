@@ -1,17 +1,10 @@
 /**
- * Two things Settings says about the rest of the app.
- *
- * Its list of habits is the real one or a sentence saying why there is none.
- * There used to be a "reset" here that put the app's own ten on it, in place of
- * whatever the owner had and without storing them, so there is no test of that
- * control: there is one that it is gone.
- *
- * And its list of shortcuts is checked against the hook that answers them, key
- * by key, because a list that is wrong is worse than none.
+ * What Settings holds, what it no longer offers, and that its list of shortcuts
+ * is true: that is checked against the hook that answers them, key by key.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 
 /** The store on the morning it will not answer. Off everywhere else. */
 const store = vi.hoisted(() => ({ refuses: false }));
@@ -20,19 +13,24 @@ vi.mock('../services/data', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/data')>();
   return {
     ...actual,
-    getHabits: async (...args: Parameters<typeof actual.getHabits>) => {
+    getPacks: async (...args: Parameters<typeof actual.getPacks>) => {
       if (store.refuses) throw new Error('the local store would not open');
-      return actual.getHabits(...args);
+      return actual.getPacks(...args);
     },
   };
 });
 
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
-import { closeDb } from '../lib/db';
+import { closeDb, peekOutbox } from '../lib/db';
 import { resetSession } from '../lib/entities';
-import { createHabit, getHabits, updateProfile } from '../services/data';
+import { updateProfile } from '../services/data';
+import { getProfile } from '../services/direction';
+import { createLiveGateway } from '../services/directionGateway';
 import { AppProvider } from '../store/AppContext';
 import { ThemeProvider } from '../store/ThemeContext';
+import { LEGACY_HABITS } from '../types';
+import { SEEDS } from './direction/dev/seeds';
+import { createFakeGateway } from './direction/fakeGateway';
 import { SettingsView } from './SettingsView';
 
 beforeEach(() => {
@@ -62,7 +60,7 @@ function show(): void {
   render(
     <ThemeProvider>
       <AppProvider>
-        <SettingsView />
+        <SettingsView gateway={createFakeGateway(SEEDS.empty)} />
       </AppProvider>
     </ThemeProvider>
   );
@@ -71,43 +69,39 @@ function show(): void {
 /** The page, once the local store has been read. */
 async function open(): Promise<HTMLElement> {
   show();
-  await waitFor(() => expect(within(section('habits')).getByRole('button', { name: '+ add habit' })).toBeInTheDocument());
-  return section('habits');
+  return waitFor(() => section('shortcuts'));
 }
 
-describe('the list of habits', () => {
-  it('on a device that has none says so, and offers no list of its own', async () => {
-    const habits = await open();
-
-    expect(habits).toHaveTextContent('no habits have been recorded on this device.');
-    expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
-    expect(habits).not.toHaveTextContent('Smoke-free');
+/** What the old page offered, and what was written for it stays in the journal. */
+describe('what is not here any more', () => {
+  it('is a personality, a paragraph for it, a list of habits and a way to get the ten back', async () => {
+    await open();
+    expect(screen.queryByText(/stoic|friendly|wise/i)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /context/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /reset|add habit/i })).toBeNull();
+    for (const { label } of LEGACY_HABITS.filter(({ label }) => label !== 'Read')) expect(screen.queryByText(label)).toBeNull();
   });
+});
 
-  it('takes one that is added, and when the last is taken off says that it was, and keeps it', async () => {
-    const habits = await open();
-
-    fireEvent.click(within(habits).getByRole('button', { name: '+ add habit' }));
-    fireEvent.change(within(habits).getByPlaceholderText('habit name'), { target: { value: 'Evening walk' } });
-    fireEvent.click(within(habits).getByRole('button', { name: 'add' }));
-    await waitFor(() => expect(within(habits).getByText('Evening walk')).toBeInTheDocument());
-    expect(habits).not.toHaveTextContent('no habits have been recorded');
-
-    fireEvent.click(within(habits).getByRole('button', { name: '×' }));
-    await waitFor(() =>
-      expect(habits).toHaveTextContent('none on the list. what was ticked before is kept, on its own day.')
+describe('the day a week begins on', () => {
+  it('is Monday until it is said otherwise, and is then in the journal', async () => {
+    const live = createLiveGateway();
+    render(
+      <ThemeProvider>
+        <AppProvider>
+          <SettingsView gateway={live.gateway} />
+        </AppProvider>
+      </ThemeProvider>
     );
+    const chosen = await screen.findByRole('radio', { name: 'Monday' });
+    expect(chosen).toBeChecked();
 
-    // Taken off the list. Still on record, under its own id and name.
-    expect(await getHabits()).toEqual([]);
-    expect((await getHabits(true)).map(({ label }) => label)).toEqual(['Evening walk']);
-  });
+    fireEvent.click(screen.getByRole('radio', { name: 'Sunday' }));
 
-  it('is the one that was stored', async () => {
-    await createHabit({ label: 'Evening walk', category: 'health' });
-    const habits = await open();
-    expect(within(habits).getByText('Evening walk')).toBeInTheDocument();
-    expect(habits).not.toHaveTextContent(/none on the list|no habits have been recorded/);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday' })).toBeChecked());
+    expect((await getProfile()).preferences.weekStart).toBe(7);
+    const written = await peekOutbox<{ id: string; seq: number; entity: string; fields: Record<string, unknown> }>();
+    expect(written.map(({ entity, fields }) => [entity, fields.weekStart])).toEqual([['directionPrefs', 7]]);
   });
 });
 
@@ -118,30 +112,14 @@ describe('the list of habits', () => {
  */
 describe('a store that will not answer', () => {
   it('leaves nothing on the page that would write over what it could not read', async () => {
-    await createHabit({ label: 'Evening walk', category: 'health' });
-    await updateProfile({ personal_context: 'A made-up paragraph.', kcal_target: 2100, display_name: 'Sample' });
+    await updateProfile({ kcal_target: 2100 });
     store.refuses = true;
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     show();
 
-    await waitFor(() => expect(within(section('habits')).getByRole('alert')).toHaveTextContent('could not be read'));
-    const habits = section('habits');
-    expect(within(habits).queryByRole('button', { name: '+ add habit' })).toBeNull();
-    const over = () => [
-      within(section('ai')).getAllByRole('textbox').at(-1),
-      screen.getByRole('spinbutton', { name: 'daily kcal target' }),
-      ...within(section('data')).getByText('username').closest('.grid')!.querySelectorAll('input'),
-    ];
-    expect(over()).toHaveLength(4);
-    for (const field of over()) expect(field).toHaveAttribute('readonly');
-
-    store.refuses = false;
-    fireEvent.click(within(habits).getByRole('button', { name: 'try again' }));
-
-    await waitFor(() => expect(within(habits).getByText('Evening walk')).toBeInTheDocument());
-    for (const field of over()) expect(field).not.toHaveAttribute('readonly');
-    expect(over()[0]).toHaveValue('A made-up paragraph.');
-    expect(over()[1]).toHaveValue(2100);
+    const target = await screen.findByRole('spinbutton', { name: 'daily kcal target' });
+    await waitFor(() => expect(target).toHaveAttribute('placeholder', 'not read yet'));
+    expect(target).toHaveAttribute('readonly');
   });
 });
 
@@ -158,7 +136,6 @@ describe('the list of shortcuts', () => {
         onGoToToday: act,
         onPreviousDay: act,
         onNextDay: act,
-        onOpenWeek: act,
       })
     );
     const printed: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→' };

@@ -20,67 +20,22 @@ export interface HabitDefinition {
   emoji?: string; // Optional emoji for visual flair
 }
 
-// A single todo/MIT item
-export interface TodoItem {
-  id: string;
-  text: string;
-  completed: boolean;
-  firstStep?: string; // Tiny first action to reduce activation energy
-}
-
-// MIT categories - the three pillars
+// The old day page's three columns. The journal still holds their tasks.
 export type MitCategory = 'work' | 'self' | 'family';
-
-// Structure for a single day's MITs
-export interface MitData {
-  work: TodoItem[];
-  self: TodoItem[];
-  family: TodoItem[];
-}
-
-// All data for a single day
-export interface DailyData {
-  date: string; // YYYY-MM-DD format
-  focus?: string; // The ONE thing for today
-  mit: MitData;
-  habits: Record<HabitId, boolean>;
-  reflection: string;
-  isHoliday?: boolean; // Rest day - streaks don't break
-}
-
-// Year theme (optional motivational framing)
-export interface YearTheme {
-  year: number;
-  theme: string;
-}
-
-// App-wide settings
-export interface AppSettings {
-  habits: HabitDefinition[];
-  yearThemes: YearTheme[];
-  weekStartsOn: 0 | 1; // 0 = Sunday, 1 = Monday
-}
-
-// Complete app state that gets persisted
-export interface AppState {
-  settings: AppSettings;
-  dailyData: Record<string, DailyData>; // Keyed by YYYY-MM-DD
-}
 
 /**
  * What the app can show. Which address opens which is `lib/routes`.
  *
  * Five of them are destinations, or the page behind one: `now`, `direction`,
  * `read`, `year`, and Pulse, which is a sheet rather than a page — `pulse` here
- * is its history. `settings` is reached from Direction. `tower` and `habits` are
- * older records: kept, readable, and on no menu.
+ * is its history. `settings` is reached from Direction, and `records`, what the
+ * first app kept, from Year.
  */
 export type ViewType =
   | 'now'
   | 'direction'
-  | 'tower'
   | 'pulse'
-  | 'habits'
+  | 'records'
   | 'year'
   | 'read'
   | 'settings';
@@ -155,17 +110,3 @@ export const LEGACY_HABITS: readonly HabitDefinition[] = [
   { id: 'read', label: 'Read', category: 'learning' },
   { id: 'shipped', label: 'Shipped', category: 'work' },
 ];
-
-// Create an empty day's data structure
-export function createEmptyDailyData(date: string): DailyData {
-  return {
-    date,
-    mit: {
-      work: [],
-      self: [],
-      family: [],
-    },
-    habits: {},
-    reflection: '',
-  };
-}

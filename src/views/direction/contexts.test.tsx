@@ -12,7 +12,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 
 import { SEEDS } from './dev/seeds';
 import { seedContext } from './fakeGateway';
-import { button, fill, showDirection, tap, turn } from './testing';
+import { button, fill, showDirection, showSetUp, tap, turn } from './testing';
 
 vi.mock('../../components/BackupStatus', () => ({ BackupStatus: () => <span>backup line</span> }));
 
@@ -34,10 +34,9 @@ const labels = () =>
     .map(item => item.querySelector('p')?.textContent);
 
 describe('the list', () => {
-  it('is one sentence and one way in when there are none', async () => {
+  it('is one way in and not a sentence about having none', async () => {
     await showDirection(SEEDS.empty);
 
-    expect(contexts().getByText(/^None\. A context is anything that tilts the days for a while/)).toBeInTheDocument();
     expect(contexts().queryAllByRole('listitem')).toEqual([]);
     expect(contexts().getAllByRole('button').map(element => element.textContent)).toEqual(['Add a context']);
   });
@@ -420,26 +419,27 @@ describe('changing one', () => {
   });
 });
 
+/** Set once, so it is in Settings; what it does to one context is said on that context. */
 describe('how long an open-ended one lasts', () => {
-  it('is said once, where there is one to say it about, and can be changed', async () => {
-    const { now } = await showDirection(SEEDS.break);
-    expect(contexts().getByText(/An open-ended context fades after 7 days/)).toBeInTheDocument();
+  it('is said in Settings, and can be changed there', async () => {
+    const { now } = await showSetUp(SEEDS.break);
+    expect(screen.getByText(/An open-ended context fades after 7 days/)).toBeInTheDocument();
 
     await tap(button('Change when an open-ended context fades'));
     fill(screen.getByLabelText('Days until it fades'), '0');
     await tap(button('Save'));
-    expect(screen.getByLabelText('Days until it fades')).toHaveAccessibleDescription(
-      'A whole number of days, 1 to 366.'
-    );
+    expect(screen.getByLabelText('Days until it fades')).toHaveAccessibleDescription('A whole number of days, 1 to 366.');
     fill(screen.getByLabelText('Days until it fades'), '1');
     await tap(button('Save'));
 
     expect((await now()).profile.preferences.openContextFadeDays).toBe(1);
-    expect(contexts().getByText(/An open-ended context fades after 1 day,/)).toBeInTheDocument();
+    expect(screen.getByText(/An open-ended context fades after 1 day,/)).toBeInTheDocument();
   });
 
-  it('is not mentioned when nothing is open-ended', async () => {
+  it('is not on Direction, and nor is a sentence about having none', async () => {
     await showDirection(SEEDS.empty);
-    expect(contexts().queryByText(/An open-ended context fades/)).toBeNull();
+    expect(screen.queryByText(/An open-ended context fades/)).toBeNull();
+    expect(screen.queryByText(/^None/)).toBeNull();
+    expect(button('Add a context')).toBeInTheDocument();
   });
 });

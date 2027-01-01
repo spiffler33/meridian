@@ -90,7 +90,7 @@ describe('recording one', () => {
     expect(screen.getByRole('dialog', { name: 'Kite permit form' })).toBeInTheDocument();
     expect(sheet().getByText('Commitment')).toBeInTheDocument();
     // By the owner's own names, each with its dot.
-    expect(sheet().getAllByRole('checkbox').map(box => box.closest('label')?.textContent)).toEqual([
+    expect(sheet().getAllByRole('checkbox').slice(0, 5).map(box => box.closest('label')?.textContent)).toEqual([
       'Health',
       'Work',
       'Family',

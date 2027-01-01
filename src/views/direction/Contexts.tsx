@@ -14,9 +14,9 @@ import type { Context } from '../../direction/types';
 import { ContextEditor } from './ContextEditor';
 import { daysBetween } from './days';
 import { Keeping } from './Keeping';
-import { AreaNames, Editor, Field, Outcome, Problem, Remove, Section } from './parts';
+import { AreaNames, Outcome, Problem, Remove, Section } from './parts';
 import { useDirection, useInlineEditor, useWrite } from './useDirection';
-import { dateWords, daysWords, effectWords, nearDayWords, sentence, spanWords, windowWords } from './words';
+import { dateWords, effectWords, nearDayWords, sentence, spanWords, windowWords } from './words';
 
 // ============================================================================
 // Where a context is in its life
@@ -37,11 +37,6 @@ function phaseOf(context: Context, nowMs: number): Phase {
 function lastDayOf(context: Context, timeZone: string): string {
   if (context.endedAtMs !== undefined) return localDayOf(context.endedAtMs, timeZone);
   return context.endDay ?? context.startDay;
-}
-
-/** Open-ended and soft: it lasts for as long as the owner keeps saying it is true. */
-function fades(context: Context): boolean {
-  return context.endDay === undefined && context.strength === 'soft';
 }
 
 // ============================================================================
@@ -165,79 +160,6 @@ function ContextRow({ context, phase, justEnded, onEnded }: ContextRowProps) {
 }
 
 // ============================================================================
-// The review horizon
-// ============================================================================
-
-/** A year of saying nothing. What is stored reads back only up to here. */
-const MAX_FADE_DAYS = 366;
-
-function FadeEditor({ onDone }: { onDone: () => void }) {
-  const { gateway, snapshot } = useDirection();
-  const { failed, run } = useWrite();
-  const [text, setText] = useState(String(snapshot.profile.preferences.openContextFadeDays));
-  const [attempt, setAttempt] = useState(0);
-
-  const days = text.trim() === '' ? NaN : Number(text);
-  const error =
-    Number.isInteger(days) && days >= 1 && days <= MAX_FADE_DAYS ? null : `A whole number of days, 1 to ${MAX_FADE_DAYS}.`;
-
-  const save = async () => {
-    if (error !== null) {
-      setAttempt(attempt + 1);
-      return;
-    }
-    if (await run(() => gateway.saveFadeDays(days))) onDone();
-  };
-
-  return (
-    <Editor
-      label="When an open-ended context fades"
-      failed={failed}
-      attempt={attempt}
-      onSave={() => void save()}
-      onCancel={onDone}
-    >
-      <Field label="Days until it fades" error={attempt > 0 ? error : null}>
-        {wiring => (
-          <input
-            {...wiring}
-            type="text"
-            inputMode="numeric"
-            className="lk-field lkd-short"
-            autoFocus
-            value={text}
-            onChange={event => setText(event.target.value)}
-          />
-        )}
-      </Field>
-    </Editor>
-  );
-}
-
-function Fading() {
-  const { snapshot } = useDirection();
-  const { open, show, hide, opener } = useInlineEditor();
-  if (open) return <FadeEditor onDone={hide} />;
-  return (
-    <div className="lkd-said">
-      <p className="lk-small">
-        An open-ended context fades after {daysWords(snapshot.profile.preferences.openContextFadeDays)}, unless you say
-        it is still true.
-      </p>
-      <button
-        ref={opener}
-        type="button"
-        className="lk-link"
-        aria-label="Change when an open-ended context fades"
-        onClick={show}
-      >
-        Change
-      </button>
-    </div>
-  );
-}
-
-// ============================================================================
 // The section
 // ============================================================================
 
@@ -262,7 +184,6 @@ export function Contexts() {
   const ended = placed('ended')
     .filter(context => daysBetween(lastDayOf(context, timeZone), localDay) <= RECENT_DAYS)
     .sort((a, b) => byStart(b, a));
-  const none = active.length + upcoming.length + ended.length === 0;
 
   const list = (contexts: Context[], place: Phase) => (
     <ul className="lkd-list lkd-open">
@@ -280,12 +201,6 @@ export function Contexts() {
 
   return (
     <Section title="Contexts">
-      {none && !adding ? (
-        <p className="lk-small">
-          None. A context is anything that tilts the days for a while: it has a beginning and, if you know it, an end.
-        </p>
-      ) : null}
-      {!none && active.length === 0 ? <p className="lk-small">None in force right now.</p> : null}
       {active.length > 0 ? list(active, 'active') : null}
       {upcoming.length > 0 ? (
         <>
@@ -299,7 +214,6 @@ export function Contexts() {
           {list(ended, 'ended')}
         </>
       ) : null}
-      {[...active, ...upcoming].some(fades) ? <Fading /> : null}
       {adding ? (
         <ContextEditor onDone={hide} />
       ) : (

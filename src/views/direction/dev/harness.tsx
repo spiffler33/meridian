@@ -6,12 +6,11 @@
  * script can move its clock or make a write fail.
  */
 
-import { StrictMode, useState } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import '../../../index.css';
 import '../../../styles/lakeside.css';
-import type { ViewType } from '../../../types';
 import { DirectionView } from '../../DirectionView';
 import type { FakeGateway, FakeSeed } from '../fakeGateway';
 import { createFakeGateway } from '../fakeGateway';
@@ -33,21 +32,8 @@ const gateway = createFakeGateway({
 window.directionGateway = gateway;
 document.documentElement.style.setProperty('--lk-scale', params.get('scale') ?? '1');
 
-/** Stands in for the shell: says where a route would have gone. */
-function Harness() {
-  const [left, setLeft] = useState<ViewType | null>(null);
-  if (left !== null) {
-    return (
-      <p style={{ padding: 24 }}>
-        harness: the app would now show “{left}”. <button onClick={() => setLeft(null)}>back to direction</button>
-      </p>
-    );
-  }
-  return <DirectionView onViewChange={setLeft} gateway={gateway} />;
-}
-
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Harness />
+    <DirectionView gateway={gateway} />
   </StrictMode>
 );

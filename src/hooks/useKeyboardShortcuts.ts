@@ -5,8 +5,9 @@
  * Shortcuts are disabled when user is typing in an input/textarea.
  *
  * One letter for each of the five destinations — `n` `d` `p` `r` `y` — and the
- * few things beside them. `t` and `h` opened Tower and Habits, which are older
- * records now and on no menu; a letter is a menu too, so neither has one.
+ * few things beside them. `t`, `h` and `w` opened Tower, Habits and the week,
+ * which are on no menu now; a letter is a menu too, so none of them has one. The
+ * arrows step a day where a page is on one.
  */
 
 import { useEffect, useCallback } from 'react';
@@ -23,8 +24,6 @@ interface UseKeyboardShortcutsOptions {
    */
   onPreviousDay: (() => void) | null;
   onNextDay: (() => void) | null;
-  /** The week is a lens on the year now, so `w` opens it rather than a view. */
-  onOpenWeek: () => void;
 }
 
 export function useKeyboardShortcuts({
@@ -33,7 +32,6 @@ export function useKeyboardShortcuts({
   onGoToToday,
   onPreviousDay,
   onNextDay,
-  onOpenWeek,
 }: UseKeyboardShortcutsOptions) {
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
@@ -78,10 +76,6 @@ export function useKeyboardShortcuts({
           event.preventDefault();
           onViewChange('year');
           break;
-        case 'w':
-          event.preventDefault();
-          onOpenWeek();
-          break;
         case 's':
           event.preventDefault();
           onViewChange('settings');
@@ -102,7 +96,7 @@ export function useKeyboardShortcuts({
           break;
       }
     },
-    [onViewChange, onCapture, onGoToToday, onPreviousDay, onNextDay, onOpenWeek]
+    [onViewChange, onCapture, onGoToToday, onPreviousDay, onNextDay]
   );
 
   useEffect(() => {

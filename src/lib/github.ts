@@ -604,14 +604,18 @@ function retryDelay(index: number, conflict: GitHubError | null): number {
   return Math.min(Math.max(asked, jittered), MAX_RETRY_DELAY_MS);
 }
 
-async function appendOnce(token: string, path: string, lines: string[]): Promise<PutResult> {
+/** What an accepted append left on GitHub: the whole file as it now reads, and its sha. */
+export type Appended = { text: string; sha: string };
+
+async function appendOnce(token: string, path: string, lines: string[]): Promise<Appended> {
   const current = await getFile(token, path);
   const next = appendTo(current === null ? '' : current.text, lines);
-  return putFileRaw(token, path, next, current === null ? null : current.sha);
+  const { sha } = await putFileRaw(token, path, next, current === null ? null : current.sha);
+  return { text: next, sha };
 }
 
 /** Returns null when there is nothing to append — no request is made at all. */
-export async function appendLines(token: string, path: string, lines: string[]): Promise<PutResult | null> {
+export async function appendLines(token: string, path: string, lines: string[]): Promise<Appended | null> {
   if (lines.length === 0) return null;
   assertAppendable(lines, path);
 

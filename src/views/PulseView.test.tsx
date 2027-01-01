@@ -12,13 +12,13 @@
  * write rather than inventing its own — and so no real timer or network
  * survives the test.
  *
- * The real `AppProvider` wraps every render, as `TowerView.test.tsx` does it
+ * The real `AppProvider` wraps every render, as `tower/noCoder.test.tsx` does it
  * and for the same reason: the profile is app state, the phase 5 calorie line
  * reads a field off it, and a stubbed context would prove nothing about the
  * wiring between a profile write and what the line prints.
  *
  * Every test captures its OWN line, and a coder that answers a coding answers
- * only for that line (`answerFor`), exactly as `TowerView.test.tsx` does it.
+ * only for that line (`answerFor`), exactly as `tower/noCoder.test.tsx` does it.
  * Capture fires its coding without awaiting it (fence 3), so a test ends with
  * one still walking `buildCoderContext` and it reaches `codePulse` inside a
  * LATER test — against a fresh database, where the enrichment resurrects a

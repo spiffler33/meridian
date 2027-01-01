@@ -17,7 +17,7 @@ describe('a goal', () => {
 
   it('keeps each field that reads and drops only the one that does not', () => {
     const fields = {
-      name: 'Gym', aliases: ['lifting'], importance: 'essential', days: [1, 3], measure: { unit: 'hours', atLeast: 1 },
+      name: 'Mast', aliases: ['rigging'], importance: 'essential', days: [1, 3], measure: { unit: 'hours', atLeast: 1 },
       outcome: true, sources: { manual: true, pulse: 'direct' }, startDay: '2027-01-04',
     };
     expect(toGoalRow('g', { ...GOAL, ...fields })).toMatchObject(fields);

@@ -9,7 +9,7 @@
  * path can take a captured line back off the screen.
  *
  * Every test captures its OWN line, and its coder answers only for that line
- * (`answerFor`), exactly as `views/TowerView.test.tsx` does it. That is not
+ * (`answerFor`), exactly as `views/tower/noCoder.test.tsx` does it. That is not
  * decoration: capture and the sweep both fire their coding without awaiting it
  * (fence 3), so a test ends with a coding still walking `buildCoderContext`,
  * and it reaches `codePulse` inside a LATER test — against a fresh database.
@@ -363,7 +363,14 @@ describe('a capture is never lost to a refresh that started before it (D8)', () 
       release = resolve;
     });
 
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    // Every list the page was ever drawn with. A line that goes and is put back
+    // a moment later by another read has still gone.
+    const drawn: string[][] = [];
+    const { result } = renderHook(() => {
+      const pulses = usePulses(DAY, ZONE);
+      drawn.push(pulses.today.map((row) => row.text));
+      return pulses;
+    });
     await act(async () => {
       await entered;
     });
@@ -371,12 +378,21 @@ describe('a capture is never lost to a refresh that started before it (D8)', () 
     await act(async () => {
       await result.current.capture(CAPTURED);
     });
-    expect(result.current.today.map((row) => row.text)).toEqual([CAPTURED]);
+    // It used to be the only one here until the held read came back. Saving it
+    // is a change of session, and the page reads again for those now, so the
+    // other may be here already. What may never happen is the same: at no point
+    // is this line not on the page.
+    expect(result.current.today.map((row) => row.text)).toContain(CAPTURED);
+    const since = drawn.length;
 
     await act(async () => {
       release?.();
       await entered;
+      // Long enough for the older answer to reach the list, if it can, and not
+      // for another read to come and put it right: `act` draws once, at its end.
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
     });
+    for (const list of drawn.slice(since - 1)) expect(list).toContain(CAPTURED);
 
     // "Your line disappeared" is the one failure capture must not have: the
     // held read predates it, and the store's answer for everything else must

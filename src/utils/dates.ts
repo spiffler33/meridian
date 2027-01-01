@@ -5,6 +5,8 @@
  * Uses native Date objects - no external dependencies.
  */
 
+import { ownerDay } from '../lib/zone';
+
 /**
  * Format a Date object as YYYY-MM-DD (our canonical date format).
  */
@@ -24,10 +26,11 @@ export function parseDate(dateStr: string): Date {
 }
 
 /**
- * Get today's date as YYYY-MM-DD.
+ * Today, as YYYY-MM-DD, in the zone the owner lives by (`lib/zone`) and not in
+ * whichever one the phone has landed in.
  */
 export function getToday(): string {
-  return formatDate(new Date());
+  return ownerDay(Date.now());
 }
 
 /**
@@ -37,19 +40,6 @@ export function addDays(dateStr: string, days: number): string {
   const date = parseDate(dateStr);
   date.setDate(date.getDate() + days);
   return formatDate(date);
-}
-
-/**
- * Format a date for display (e.g., "Thursday, 15 January 2026").
- */
-export function formatDisplayDate(dateStr: string): string {
-  const date = parseDate(dateStr);
-  return date.toLocaleDateString('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
 }
 
 /**
@@ -111,83 +101,6 @@ export function getWeekDates(dateStr: string, weekStartsOn: 0 | 1 = 1): string[]
   }
 
   return dates;
-}
-
-/**
- * Check if a date is today.
- */
-export function isToday(dateStr: string): boolean {
-  return dateStr === getToday();
-}
-
-/**
- * Check if a date is in the future.
- */
-export function isFuture(dateStr: string): boolean {
-  return dateStr > getToday();
-}
-
-/**
- * Get all dates in a year for the heatmap.
- * Returns an array of arrays, where each inner array is a week.
- * @param year - The year to get dates for
- * @param weekStartsOn - 0 for Sunday, 1 for Monday
- */
-export function getYearCalendarGrid(year: number, weekStartsOn: 0 | 1 = 1): string[][] {
-  const weeks: string[][] = [];
-
-  // Start from the first day of the year
-  const current = new Date(year, 0, 1);
-
-  // Adjust to the start of that week
-  const firstDayOfWeek = current.getDay();
-  let daysToSubtract: number;
-  if (weekStartsOn === 1) {
-    daysToSubtract = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1;
-  } else {
-    daysToSubtract = firstDayOfWeek;
-  }
-  current.setDate(current.getDate() - daysToSubtract);
-
-  // Generate weeks until we're past the year
-  while (current.getFullYear() <= year) {
-    const week: string[] = [];
-    for (let i = 0; i < 7; i++) {
-      const dateStr = formatDate(current);
-      // Only include dates from the target year
-      if (current.getFullYear() === year) {
-        week.push(dateStr);
-      } else {
-        week.push(''); // Empty placeholder for dates outside the year
-      }
-      current.setDate(current.getDate() + 1);
-    }
-
-    // Only add the week if it has at least one date from the year
-    if (week.some(d => d !== '')) {
-      weeks.push(week);
-    }
-  }
-
-  return weeks;
-}
-
-/**
- * Get the month abbreviation for display (e.g., "Jan", "Feb").
- */
-export function getMonthAbbr(month: number): string {
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return months[month];
-}
-
-/**
- * Get days remaining until end of year.
- */
-export function getDaysUntilEndOfYear(dateStr: string = getToday()): number {
-  const date = parseDate(dateStr);
-  const endOfYear = new Date(date.getFullYear(), 11, 31);
-  const diff = endOfYear.getTime() - date.getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
 }
 
 // ============================================================================

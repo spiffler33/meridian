@@ -65,10 +65,13 @@ describe('the answer to why now?', () => {
     expect(whyNow().getAllByRole('listitem')).toHaveLength(2);
   });
 
-  it('is that no context is in force only when there is no reason either', async () => {
+  // It said "No context is in force." An absence is not an answer, so where
+  // there is none the question is not asked.
+  it('is not asked for when there is no reason and nothing in force', async () => {
     await showDirection({ ...SEEDS.empty, heading: { title: 'Today', detail: null, reason: null } });
 
-    expect(answer()).toBe('No context is in force.');
+    expect(screen.queryByText('Why now?')).toBeNull();
+    expect(screen.queryByText(/no context/i)).toBeNull();
   });
 });
 

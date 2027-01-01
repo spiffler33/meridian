@@ -105,6 +105,7 @@
 }
 
 .shell-backup {
+  font-family: var(--lk-sans);
   padding-bottom: 12px;
 }
 

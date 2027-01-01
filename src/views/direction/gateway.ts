@@ -23,6 +23,7 @@
  *     Monday.
  */
 
+import type { HabitSources, Importance, Per, Unit } from '../../direction/habitTypes';
 import type {
   Area,
   Context,
@@ -87,6 +88,11 @@ export interface DirectionSnapshot {
   morning: MorningState | null;
   /** The last import can still be taken back exactly. */
   canUndoImport: boolean;
+  /**
+   * Habits of the old checklist that have ticks in them, by name. Empty for
+   * anybody who never had one. A goal counts the ticks of the ones it names.
+   */
+  oldHabits: readonly { id: string; label: string }[];
   /** False until an exchange implementation is wired; the assistant section then says so plainly. */
   exchangeReady: boolean;
 }
@@ -96,8 +102,9 @@ export interface DirectionSnapshot {
 // ============================================================================
 
 /**
- * A goal as the editor leaves it. `null` clears an optional part. On an update
- * the fields that are not here (`window`, `counts`, `active`) stay as they were.
+ * A goal as the editor leaves it. `null` clears an optional part, and a part
+ * that is not mentioned stays as it was, as do the ones that have no place here
+ * at all (`window`, `active`, and what else a goal `counts`).
  */
 export interface GoalDraft {
   /** Absent on a new goal. */
@@ -106,12 +113,27 @@ export interface GoalDraft {
   kind: Goal['kind'];
   /** The owner's own sentence: trimmed, never empty, never parsed. */
   text: string;
-  /** "At least". Always null on a limit. */
-  cadence: NonNullable<Goal['cadence']> | null;
-  /** "At most". Always null on anything but a limit. `max` may be 0: none at all. */
-  limit: NonNullable<Goal['limit']> | null;
+  /** "At least". Never on a limit. A `unit` of null is a number of times, and one left out is unchanged. */
+  cadence?: { count: number; per: Per; unit?: Unit | null } | null;
+  /** "At most". Only on a limit. `max` may be 0: none at all. */
+  limit?: { max: number; per: Per; unit?: Unit | null; cap?: number | null } | null;
+  /** What one day has to come to. */
+  measure?: NonNullable<Goal['measure']> | null;
+  /** Doing it is the whole of it. */
+  outcome?: true | null;
+  /** What its row calls it. */
+  name?: string | null;
+  importance?: Importance;
+  /** ISO weekdays it is asked on; null is every day. */
+  days?: number[] | null;
+  sources?: HabitSources | null;
+  /** Other names it goes by, for reading notes. Never matched here. */
+  aliases?: string[];
+  startDay?: string | null;
+  /** Every old checklist habit whose ticks count toward it: the whole list. */
+  oldHabits?: string[];
   /** The year it is the area's intention for, or null. */
-  intentionYear: number | null;
+  intentionYear?: number | null;
   scope: Scope;
 }
 
@@ -174,11 +196,40 @@ export type ImportPreview =
       ok: true;
       /** Names this preview, so what is applied is what was shown. */
       token: string;
-      /** ONLY what would change. Empty when the file says nothing new. */
-      changes: SettingChange[];
+      /** What the file would do in each of the two places it can be kept. They are not the same. */
+      places: Record<Scope, ImportPlace>;
+      /** The place to open on: the journal where some of what would change already lives there. */
+      opensOn: Scope;
+      /** What the file holds, in goals. */
+      holds: { goals: number; habits: number; intentions: number };
+      /**
+       * Goals that are here and that the file does not mention, by name, when it
+       * holds goals at all. Whether one is the same as one in the file under
+       * another id is the owner's to see: nothing here can know it.
+       */
+      unmentioned: string[];
       /** Fields the file had and this build does not read. Never applied. */
       ignored: string[];
     };
+
+/** What keeping a file in one place would do. */
+export interface ImportPlace {
+  /** ONLY what would change, and nothing that would not. Empty when the file says nothing new there. */
+  changes: SettingChange[];
+  /**
+   * What the file says otherwise and this place cannot take, by name: the
+   * journal already holds it, and the journal's copy is the one that counts.
+   */
+  keptInJournal: string[];
+  /** Of the file's goals: new there, already there and changing, and left to the journal. */
+  goals: { added: number; changed: number; kept: number };
+}
+
+/** What an import did. */
+export interface ImportOutcome {
+  /** By name, whatever was left as it is in the journal. Empty when all of it landed. */
+  keptInJournal: string[];
+}
 
 // ============================================================================
 // The assistant
@@ -303,7 +354,7 @@ export interface DirectionGateway {
   /** Validates and compares. Writes nothing, whatever the text is. */
   previewImport(text: string): Promise<ImportPreview>;
   /** Applies exactly the preview the token names. Rejects when that preview no longer holds. */
-  applyImport(token: string, scope: Scope): Promise<void>;
+  applyImport(token: string, scope: Scope): Promise<ImportOutcome>;
   /** Takes the last import back exactly. False when it no longer can. */
   undoImport(): Promise<boolean>;
   /** The settings as JSON. Never a token, a key or any other secret. */

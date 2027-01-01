@@ -10,7 +10,12 @@
  * before typing. Escape gives the keyboard back to the rest of the app, which is
  * otherwise unreachable while a field has focus.
  *
- * Today only. Yesterday belongs to the year and to the ledger phase 3 builds.
+ * It opens on today and steps back a day at a time. The box and the day's eating
+ * belong to today: a line said now is about now, and a day that is over is only
+ * read and put right. Any line can be corrected or deleted on any day. Where the
+ * owner has something switched on that reads notes, one saved here, typed or
+ * corrected, is read once, and what it said is shown under it. Any other line is
+ * read only for their own tap on that line.
  *
  * What was recorded or half-typed and never saved is the exception: it is shown
  * whatever day it is from, between the stream and the box, because it is not
@@ -29,22 +34,34 @@ import type { Pulses } from '../hooks/usePulses';
 import { dayNutrition, kcalLabel } from '../lib/ledger';
 import type { DayNutrition } from '../lib/ledger';
 import { effectChipLabel, effectKey, vocabChipLabel } from '../lib/pulse';
+import type { NoteReader } from '../pulse/contract';
 import { useIsHistoryPage } from '../pulse/historyPage';
 import { KeptRecordings } from '../pulse/KeptRecordings';
 import { LineEditor } from '../pulse/LineEditor';
+import { Receipt } from '../pulse/Receipt';
 import { usePending } from '../pulse/usePending';
-import { getToday } from '../utils/dates';
+import { useReadings } from '../pulse/useReadings';
+import type { Readings } from '../pulse/useReadings';
+import { addDays, getToday, parseDate } from '../utils/dates';
 import type { PulseRow } from '../lib/entities';
 
 export interface PulseViewProps {
   /** Opens the capture sheet, from the owner's tap. Without it there is no microphone here to tap. */
   onCapture?: () => void;
+  /** The day to show. Today when left out, and for a day that has not come. */
+  selectedDate?: string;
+  onDateSelect?: (day: string) => void;
+  /** Reads a note saved here, when the owner has switched that on. */
+  reader?: NoteReader;
 }
 
-export function PulseView({ onCapture }: PulseViewProps) {
+export function PulseView({ onCapture, selectedDate, onDateSelect, reader }: PulseViewProps) {
   const today = getToday();
+  const day = selectedDate !== undefined && selectedDate < today ? selectedDate : today;
+  const isToday = day === today;
   const timeZone = deviceTimeZone();
-  const pulses = usePulses(today, timeZone);
+  const readings = useReadings(reader);
+  const pulses = usePulses(day, timeZone, readings.read);
   const { waiting, unread } = usePending();
   const { profile } = useApp();
   useIsHistoryPage();
@@ -56,14 +73,15 @@ export function PulseView({ onCapture }: PulseViewProps) {
   //
   // Correcting an older line is the one change that is not an arrival. The
   // owner is up there reading it, so the page stays where they are until
-  // something new is said.
+  // something new is said. Nor does a day that is over have a foot to stand at.
   const newest = pulses.today.at(-1)?.id;
   const heldWhile = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
+    if (!isToday) return;
     if (heldWhile.current !== undefined && heldWhile.current === newest) return;
     heldWhile.current = undefined;
     window.scrollTo(0, document.body.scrollHeight);
-  }, [pulses.today, waiting, newest]);
+  }, [pulses.today, waiting, newest, isToday]);
 
   const actions: Pulses = {
     ...pulses,
@@ -75,16 +93,75 @@ export function PulseView({ onCapture }: PulseViewProps) {
 
   return (
     <>
-      <PulseStream pulses={pulses.today} timeZone={timeZone} actions={actions} />
+      {onDateSelect === undefined ? null : (
+        <DayBar day={day} today={today} onSelect={onDateSelect} />
+      )}
+      <PulseStream key={day} pulses={pulses.today} timeZone={timeZone} actions={actions} readings={readings} />
+      {pulses.today.length > 0 ? null : (
+        // What this device has, which is all that can be said of it: another's may still be on their way.
+        <p role="status" className="lk-sans text-sm text-text-muted">
+          {pulses.known ? 'No notes on this device for this day.' : 'Looking for this day’s notes.'}
+        </p>
+      )}
       <KeptRecordings waiting={waiting} unread={unread} timeZone={timeZone} />
-      <Dock>
-        <NutritionLine
-          total={dayNutrition(pulses.today, today, timeZone)}
-          target={profile?.kcal_target ?? null}
-        />
-        <PulseCapture onCapture={pulses.capture} onSpeak={onCapture} />
-      </Dock>
+      {isToday ? (
+        <Dock>
+          <NutritionLine
+            total={dayNutrition(pulses.today, today, timeZone)}
+            target={profile?.kcal_target ?? null}
+          />
+          <PulseCapture onCapture={pulses.capture} onSpeak={onCapture} />
+        </Dock>
+      ) : null}
     </>
+  );
+}
+
+/** `Tuesday 12 January`, and the year only when it is another one. */
+function dayTitle(day: string, today: string): string {
+  return parseDate(day).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' as const }),
+  });
+}
+
+/** Which day this is, and the ways to another. There is none after today: nothing has been said tomorrow. */
+function DayBar({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string) => void }) {
+  return (
+    <div className="lk pc-day">
+      <h2 className="lk-title">{day === today ? 'Today' : dayTitle(day, today)}</h2>
+      <div className="pc-day-steps">
+        <button type="button" className="pc-day-step" aria-label="previous day" onClick={() => onSelect(addDays(day, -1))}>
+          <Icon name="chevron-left" size={22} />
+        </button>
+        <span className="pc-day-step">
+          <Icon name="calendar-days" size={20} />
+          <input
+            type="date"
+            aria-label="select date"
+            value={day}
+            max={today}
+            onClick={(event) => {
+              // A laptop opens its picker only from the small mark inside the field, which is not seen here.
+              try {
+                event.currentTarget.showPicker();
+              } catch {
+                // Where it cannot be asked for, the tap itself does it.
+              }
+            }}
+            onChange={(event) => {
+              const picked = event.target.value;
+              if (picked.length > 0) onSelect(picked > today ? today : picked);
+            }}
+          />
+        </span>
+        <button type="button" className="pc-day-step" aria-label="next day" disabled={day === today} onClick={() => onSelect(addDays(day, 1))}>
+          <Icon name="chevron-right" size={22} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -92,8 +169,8 @@ export function PulseView({ onCapture }: PulseViewProps) {
  * The day's stream.
  *
  * A ledger, not a feed: mono clock, the line as it was said, and nothing else
- * on it. Nothing is shown when nothing has been captured — the box's own
- * placeholder is the only instruction an empty day needs.
+ * on it. An empty day is one line above this, said only once the store has
+ * answered.
  *
  * Nothing here edits a line. Behind a kebab are the two ways to be rid of a
  * wrong one: `delete`, and `correct`, which puts new words in its place at the
@@ -106,10 +183,12 @@ function PulseStream({
   pulses,
   timeZone,
   actions,
+  readings,
 }: {
   pulses: readonly PulseRow[];
   timeZone: string;
   actions: Pulses;
+  readings: Readings;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [correctingId, setCorrectingId] = useState<string | null>(null);
@@ -151,13 +230,24 @@ function PulseStream({
               onLeave={() => setCorrectingId(null)}
             />
           ) : (
-            <span className="font-read text-base text-text">
+            <span className="lk-sans text-base text-text">
               {pulse.text}
             </span>
           )}
           <span className="flex items-baseline gap-3">
             {openId === pulse.id && (
               <>
+                {readings.on && readings.of(pulse.id) === null ? (
+                  <button
+                    onClick={() => {
+                      setOpenId(null);
+                      readings.read({ id: pulse.id, at: pulse.at, text: pulse.text });
+                    }}
+                    className="text-xs text-accent hover:underline"
+                  >
+                    read it
+                  </button>
+                ) : null}
                 <button
                   onClick={() => {
                     setOpenId(null);
@@ -188,9 +278,20 @@ function PulseStream({
             </button>
           </span>
           <PulseChips pulse={pulse} actions={actions} />
+          <PulseReading of={readings.of(pulse.id)} />
         </li>
       ))}
     </ul>
+  );
+}
+
+/** What the line above was understood to say, for one just saved here. The sheet's own receipt, on the page's paper. */
+function PulseReading({ of }: { of: ReturnType<Readings['of']> }) {
+  if (of === null) return null;
+  return (
+    <div className="lk pc-on-page col-start-2 col-span-2">
+      <Receipt reading={of.reading} acts={of.acts} />
+    </div>
   );
 }
 
@@ -332,7 +433,7 @@ function PulseCapture({
         }}
         placeholder="what's happening…"
         aria-label="capture a pulse"
-        className="w-full bg-transparent font-read text-base text-text placeholder:text-text-muted focus:outline-none"
+        className="lk-sans w-full bg-transparent text-base text-text placeholder:text-text-muted focus:outline-none"
       />
       {onSpeak !== undefined && (
         // Its reach is a finger's, and the row keeps the height it has without it.

@@ -22,7 +22,7 @@ vi.mock('./entities', async (importOriginal) => {
  * Faults injected into the local store, so the paths that run AFTER GitHub has
  * accepted a push can be made to fail on demand.
  */
-const dbFaults = vi.hoisted(() => ({ getToken: false, removeFromOutbox: false }))
+const dbFaults = vi.hoisted(() => ({ getToken: false, removeFromOutbox: false, putCachedFile: false }))
 
 vi.mock('./db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./db')>()
@@ -32,6 +32,10 @@ vi.mock('./db', async (importOriginal) => {
       if (dbFaults.getToken) return Promise.reject(new Error('the store will not open'))
       return actual.getToken()
     },
+    putCachedFile: (record: Parameters<typeof actual.putCachedFile>[0]) => {
+      if (dbFaults.putCachedFile) return Promise.reject(new Error('the quota is exhausted'))
+      return actual.putCachedFile(record)
+    },
     removeFromOutbox: (ids: string[]) => {
       if (dbFaults.removeFromOutbox) return Promise.reject(new Error('the quota is exhausted'))
       return actual.removeFromOutbox(ids)
@@ -40,19 +44,19 @@ vi.mock('./db', async (importOriginal) => {
 })
 
 /** Counts the data-layer calls the React test needs to see exactly once. */
-const dataCalls = vi.hoisted(() => ({ getHabits: 0, toggleCompletion: 0 }))
+const dataCalls = vi.hoisted(() => ({ getPacks: 0, createTowerItem: 0 }))
 
 vi.mock('../services/data', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/data')>()
   return {
     ...actual,
-    getHabits: (...args: Parameters<typeof actual.getHabits>) => {
-      dataCalls.getHabits += 1
-      return actual.getHabits(...args)
+    getPacks: (...args: Parameters<typeof actual.getPacks>) => {
+      dataCalls.getPacks += 1
+      return actual.getPacks(...args)
     },
-    toggleCompletion: (...args: Parameters<typeof actual.toggleCompletion>) => {
-      dataCalls.toggleCompletion += 1
-      return actual.toggleCompletion(...args)
+    createTowerItem: (...args: Parameters<typeof actual.createTowerItem>) => {
+      dataCalls.createTowerItem += 1
+      return actual.createTowerItem(...args)
     },
   }
 })
@@ -284,10 +288,11 @@ beforeEach(() => {
   // Zeroed after the reset, so the reset itself is not counted.
   resetSession()
   spies.resetSession = 0
-  dataCalls.getHabits = 0
-  dataCalls.toggleCompletion = 0
+  dataCalls.getPacks = 0
+  dataCalls.createTowerItem = 0
   dbFaults.getToken = false
   dbFaults.removeFromOutbox = false
+  dbFaults.putCachedFile = false
 })
 
 afterEach(async () => {
@@ -375,6 +380,9 @@ describe('pulling the journal down', () => {
     // month with a stale sha, so a broken month filter would show up as a fetch.
     await setState({})
     await putCachedFile({ path: paths.old, text: '', sha: 'stale', fetchedAt: 1 })
+    // And, since a cut-off restore was found to look just like the two above,
+    // the word of a full pull that finished.
+    await setMeta('pulledWholeAt', Date.now())
     const remote = remoteWithEverything()
 
     const result = await syncDown()
@@ -462,6 +470,83 @@ describe('pulling the journal down', () => {
     expect(Object.keys(currentState().habit ?? {}).length).toBeGreaterThan(0)
   })
 
+  describe('until one full pull has finished whole', () => {
+    const MONTHS = ['2026-01', '2026-02', '2026-03', '2026-04', CURRENT_MONTH]
+    const five = MONTHS.map((month) => `journal/${month}.laptop.jsonl`)
+    const files = Object.fromEntries(
+      MONTHS.map((month, at) => [five[at], `${JSON.stringify(upsert({ id: month, seq: at + 1, device: 'laptop', ts: midMonth(month) }))}\n`])
+    )
+    /** The connection drops as a file is asked for, and everything after it finds no network either. */
+    const dropAt = (path: string) => {
+      const through = globalThis.fetch
+      let gone = false
+      vi.stubGlobal('fetch', vi.fn((input: string, init?: RequestInit) => {
+        gone ||= input.includes(encodeURIComponent(path)) || input.includes(path)
+        return gone ? Promise.reject(new TypeError('gone')) : through(input, init)
+      }))
+      return () => vi.stubGlobal('fetch', through)
+    }
+    const held = async () => {
+      resetSession()
+      await hydrate()
+      return Object.keys(currentState().habit ?? {}).sort()
+    }
+
+    it('asks for everything again when the first one was cut off, whatever did land', async () => {
+      await setToken(TOKEN)
+      const remote = fakeGitHub({ files })
+      // A new phone with an edit already made, which is what gives it a folded state.
+      await setState({ habit: {} })
+      await enqueue([upsert({ id: 'edit', seq: 1, device: 'phone', ts: NOW.getTime() })])
+      const reconnect = dropAt(five[3])
+      await expect(syncDown()).rejects.toBeDefined()
+      expect(remote.gets).toEqual(five.slice(0, 3))
+
+      reconnect()
+      resetSession()
+      expect(await syncDown()).toEqual({ cold: true, listed: 5, fetched: 2 })
+      expect(await held()).toEqual([...MONTHS, 'edit'].sort())
+      // Earned, and only now.
+      expect(await syncDown()).toEqual({ cold: false, listed: 5, fetched: 0 })
+    })
+
+    it('finds an older month that never landed, even where the recent ones have', async () => {
+      await setToken(TOKEN)
+      const remote = fakeGitHub({ files })
+      await setState({ habit: {} })
+      remote.failGets.add(five[1])
+      // One file that will not be read keeps nothing else back.
+      await expect(syncDown()).rejects.toBeDefined()
+      expect(await held()).toEqual(MONTHS.filter((month) => month !== '2026-02').sort())
+      remote.failGets.clear()
+      expect(await syncDown()).toEqual({ cold: true, listed: 5, fetched: 1 })
+      expect(await held()).toEqual([...MONTHS].sort())
+    })
+
+    it('looks at everything once after a long time away, when what was missed is in months it no longer looks at', async () => {
+      await setToken(TOKEN)
+      const remote = fakeGitHub({ files })
+      await setState({ habit: {} })
+      // Last whole in February, when the laptop still had March and April to write.
+      await setMeta('pulledWholeAt', midMonth('2026-02'))
+      for (const at of [0, 1]) await putCachedFile({ path: five[at], text: files[five[at]], sha: `sha${at + 1}`, fetchedAt: 1 })
+      expect(await syncDown()).toEqual({ cold: true, listed: 5, fetched: 3 })
+      expect(remote.gets).toEqual(five.slice(2))
+      expect(await held()).toEqual([...MONTHS].sort())
+      expect(await syncDown()).toMatchObject({ cold: false })
+    })
+
+    it('costs a device that was whole before there was a mark one look at the listing, and no file', async () => {
+      await setToken(TOKEN)
+      const remote = fakeGitHub({ files })
+      await setState({ habit: {} })
+      for (const [at, path] of five.entries()) await putCachedFile({ path, text: files[path], sha: `sha${at + 1}`, fetchedAt: 1 })
+      expect(await syncDown()).toMatchObject({ fetched: 0 })
+      expect(remote.gets).toEqual([])
+      expect(await syncDown()).toEqual({ cold: false, listed: 5, fetched: 0 })
+    })
+  })
+
   it('caches nothing and resets nothing when the listing itself fails', async () => {
     await setToken(TOKEN)
     vi.stubGlobal(
@@ -519,6 +604,7 @@ describe('flushing the outbox', () => {
     fakeGitHub()
     // Warm: this device already has a picture, so the pull below takes the
     // two-month window rather than everything.
+    await setMeta('pulledWholeAt', Date.now())
     await setState({})
     await putCachedFile({
       path: `journal/${PREVIOUS_MONTH}.phone.jsonl`,
@@ -757,6 +843,97 @@ describe('flushing the outbox', () => {
 // Triggers
 // ============================================================================
 
+describe('what was pushed stays on the device', () => {
+  const NOW_MS = NOW.getTime()
+  const path = `journal/${CURRENT_MONTH}.phone.jsonl`
+  const mine = (id: string, seq: number) => upsert({ id, seq, device: 'phone', ts: NOW_MS })
+  /** A tab that has just been opened: nothing but what the cache and the outbox hold. */
+  const reopened = async () => {
+    resetSession()
+    await hydrate()
+    return Object.keys(currentState().habit ?? {}).sort()
+  }
+
+  beforeEach(() => setToken(TOKEN))
+
+  it('reads the same after a backup as before it, with no network at all', async () => {
+    const remote = fakeGitHub({ files: { [path]: `${JSON.stringify(mine('earlier', 1))}\n` } })
+    await enqueue([mine('check', 2), mine('note', 3)])
+    await flushOutbox()
+    expect(await outboxSize()).toBe(0)
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
+    expect(await reopened()).toEqual(['check', 'earlier', 'note'])
+    expect((await getCachedFile(path))?.text).toBe(remote.text(path))
+  })
+
+  it('keeps the sha GitHub returned, so the next pull fetches nothing', async () => {
+    const remote = fakeGitHub()
+    await enqueue([mine('check', 1)])
+    await flushOutbox()
+    expect((await getCachedFile(path))?.sha).toBe('sha1')
+    remote.gets.length = 0
+    expect(await syncDown()).toMatchObject({ listed: 1, fetched: 0 })
+    expect(remote.gets).toEqual([])
+  })
+
+  it.each([500, 401, 409])('touches neither the cache nor the outbox when the push is refused (%i)', async (status) => {
+    const remote = fakeGitHub()
+    remote.failPuts = [status, status, status]
+    const held = { path, text: 'as it was\n', sha: 'old', fetchedAt: 1 }
+    await putCachedFile(held)
+    await enqueue([mine('check', 1)])
+    await flushOutbox()
+    expect(await getCachedFile(path)).toEqual(held)
+    expect(await outboxSize()).toBe(1)
+  }, 20_000)
+
+  it('applies an event once when it is in both, and lets go of none it could not keep', async () => {
+    fakeGitHub()
+    await enqueue([mine('check', 1)])
+    dbFaults.removeFromOutbox = true
+    await flushOutbox()
+    expect(await outboxSize()).toBe(1)
+    expect(await reopened()).toEqual(['check'])
+
+    dbFaults.removeFromOutbox = false
+    dbFaults.putCachedFile = true
+    await enqueue([mine('later', 2)])
+    expect(await flushOutbox()).toMatchObject({ remaining: 2 })
+    expect(await getMeta('lastBackupError')).toContain('quota')
+    expect(await reopened()).toEqual(['check', 'later'])
+  })
+
+  it('files each side of a month under its own month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 31, 23, 59) })
+    fakeGitHub()
+    await enqueue([mine('january', 1)])
+    await flushOutbox()
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 0, 1))
+    await enqueue([mine('february', 2)])
+    await flushOutbox()
+    expect((await getCachedFile('journal/2027-01.phone.jsonl'))?.text).toContain('january')
+    const second = (await getCachedFile('journal/2027-02.phone.jsonl'))?.text
+    expect(second).toContain('february')
+    expect(second).not.toContain('january')
+    expect(await reopened()).toEqual(['february', 'january'])
+  })
+
+  it('does not take a new device that pushed first for one that has pulled', async () => {
+    const old = `journal/${OLD_MONTH}.laptop.jsonl`
+    const remote = fakeGitHub({ files: { [old]: `${JSON.stringify(upsert({ id: 'old', seq: 1, device: 'laptop', ts: 5 }))}\n` } })
+    await setState({ habit: {} })
+    await enqueue([mine('check', 1)])
+    await flushOutbox()
+    // The first try does not get through, and the second still wants everything.
+    remote.failGets.add(old)
+    await expect(syncDown()).rejects.toBeDefined()
+    remote.failGets.clear()
+    expect(await syncDown()).toMatchObject({ cold: true, fetched: 1 })
+    expect(await reopened()).toEqual(['check', 'old'])
+    expect(await syncDown()).toMatchObject({ cold: false, fetched: 0 })
+  })
+})
+
 describe('the sync triggers', () => {
   async function queueOneEdit() {
     await setToken(TOKEN)
@@ -847,23 +1024,21 @@ describe('one edit, one event', () => {
     expect(await outboxSize()).toBe(0)
   })
 
-  it('queues exactly one event per toggle through the provider, and loads once under StrictMode', async () => {
+  it('queues exactly one event per edit through the provider, and loads once under StrictMode', async () => {
     const { StrictMode, createElement } = await import('react')
     const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react')
     const { AppProvider, useApp } = await import('../store/AppContext')
 
-    const today = '2026-08-24'
-
-    // Ready when the store has been read. It used to wait for the first of the
-    // ten habits an empty device was given, and there are none now.
+    // The edit was a tick in the old checklist, which the provider no longer
+    // holds. A commitment is the edit it still makes.
     function Probe() {
-      const { records, toggleHabit } = useApp()
+      const { records, addTowerItem } = useApp()
       return createElement(
         'button',
         {
           'data-testid': 'toggle',
           disabled: records !== 'ready',
-          onClick: () => void toggleHabit(today, 'habit-1'),
+          onClick: () => void addTowerItem({ text: 'Order lantern paper' }),
         },
         'toggle'
       )
@@ -879,7 +1054,7 @@ describe('one edit, one event', () => {
     })
 
     // StrictMode mounts, unmounts and remounts. The load must still be once.
-    expect(dataCalls.getHabits).toBe(1)
+    expect(dataCalls.getPacks).toBe(1)
 
     fireEvent.click(screen.getByTestId('toggle'))
 
@@ -888,7 +1063,7 @@ describe('one edit, one event', () => {
       expect(await outboxSize()).toBe(1)
     })
 
-    expect(dataCalls.toggleCompletion).toBe(1)
+    expect(dataCalls.createTowerItem).toBe(1)
     expect(await peekOutbox()).toHaveLength(1)
 
     cleanup()

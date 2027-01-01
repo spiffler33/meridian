@@ -19,9 +19,11 @@
  *   #view=read                      Read, where it was left
  *   #view=settings                  Settings
  *   #view=pulse                     Pulse history
- *   #view=tower                     older records: Tower
- *   #view=habits&date=D             older records: the checklist for D
+ *   #view=tower                     Now, with the commitments open over it
+ *   #view=habits&date=D             Year, with the sheet for D open over it
  *   #view=today&date=D              the same. The first builds called a day this
+ *   #view=habits                    older records: the checklist, as a record
+ *   #view=records                   the same
  *   #view=week&date=D               Year, on D's year. A week was a page once
  *   anything else                   Now
  *
@@ -51,6 +53,12 @@ export interface Address {
   date: string | null;
   year: number | null;
   read: ReadRoute | null;
+  /**
+   * What is opened over the page the address lands on. A day used to be a page,
+   * and so did Tower; both are sheets now, so each is asked for once, on
+   * arriving.
+   */
+  opens: { day: string } | 'commitments' | null;
 }
 
 /** Where a launch with nothing in the address lands, and what `0` returns to. */
@@ -69,10 +77,11 @@ const NAMED: Readonly<Record<string, ViewType>> = {
   read: 'read',
   settings: 'settings',
   pulse: 'pulse',
-  tower: 'tower',
-  habits: 'habits',
+  records: 'records',
   // Retired names. Nothing writes these any more.
-  today: 'habits',
+  tower: 'now',
+  habits: 'records',
+  today: 'records',
   week: 'year',
 };
 
@@ -125,7 +134,7 @@ export function parseAddress(hash: string): Address {
 
   const read = readPath(text);
   // A read address carries no day and no year, and says so.
-  if (read !== null) return { view: 'read', date: null, year: null, read };
+  if (read !== null) return { view: 'read', date: null, year: null, read, opens: null };
 
   const params = new URLSearchParams(text);
   const name = params.get('view') ?? '';
@@ -137,7 +146,11 @@ export function parseAddress(hash: string): Address {
   // On an old week address the year was the Year page's, left over from the
   // last visit to it. The week it shows is the day's.
   const year = name === 'week' ? (implied ?? said) : (said ?? implied);
-  return { view, date, year, read: null };
+  // A day's own page, from either of the builds that had one.
+  if (date !== null && (name === 'habits' || name === 'today')) return { view: 'year', date, year: implied, read: null, opens: { day: date } };
+  // What is to be done was never a day's, whatever day the address was left showing.
+  if (name === 'tower') return { view, date: null, year: null, read: null, opens: 'commitments' };
+  return { view, date, year, read: null, opens: null };
 }
 
 // ============================================================================

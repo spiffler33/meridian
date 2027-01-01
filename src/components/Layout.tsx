@@ -43,12 +43,11 @@ const PAGES: Readonly<Record<Exclude<ViewType, 'now'>, Page>> = {
     paper: true,
   },
   read: { title: 'Read', here: 'read' },
-  year: { title: 'Year', here: 'year' },
-  settings: { title: 'Settings', back: { view: 'direction', label: 'Direction' } },
+  year: { title: 'Year', here: 'year', paper: true },
+  settings: { title: 'Settings', back: { view: 'direction', label: 'Direction' }, paper: true },
   pulse: { title: 'Pulse history', back: { view: 'now', label: 'Lakeside' } },
   // Kept, readable, and on no menu. Each hangs off what took its place.
-  tower: { title: 'Older records / Tower', back: { view: 'now', label: 'Lakeside' } },
-  habits: { title: 'Older records / Habits', back: { view: 'year', label: 'Year' } },
+  records: { title: 'Older records', back: { view: 'year', label: 'Year' }, paper: true },
 };
 
 interface LayoutProps {
@@ -144,7 +143,7 @@ export function Layout({ currentView, onViewChange, onCapture, children }: Layou
       {/* On an ordinary day the backup is the last quiet line of the page. */}
       {pinned ? null : (
         <footer className="shell-column shell-backup">
-          <BackupStatus />
+          <BackupStatus setUp={currentView === 'settings'} />
         </footer>
       )}
 
@@ -162,7 +161,7 @@ export function Layout({ currentView, onViewChange, onCapture, children }: Layou
         <div ref={setDock} className="shell-column" />
         {pinned ? (
           <footer className="shell-column shell-backup shell-trouble">
-            <BackupStatus />
+            <BackupStatus setUp={currentView === 'settings'} />
           </footer>
         ) : null}
         <div className="lk shell-dock">

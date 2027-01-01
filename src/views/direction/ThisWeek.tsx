@@ -128,13 +128,13 @@ export function ThisWeek() {
       <h1 className="lk-title">{heading.title}</h1>
       {heading.detail ? <p className="lk-text">{heading.detail}</p> : null}
 
-      <h2 className="lk-kicker lkd-sub" tabIndex={-1} data-focus-home>
-        Why now?
-      </h2>
-      {/* The reason is the answer. Beside it, "no context" would read as "no
-          reason", so that is said only when there is neither. */}
+      {/* Asked only where there is an answer. */}
+      {heading.reason || rows.length > 0 ? (
+        <h2 className="lk-kicker lkd-sub" tabIndex={-1} data-focus-home>
+          Why now?
+        </h2>
+      ) : null}
       {heading.reason ? <p className="lk-text">{heading.reason}</p> : null}
-      {!heading.reason && rows.length === 0 ? <p className="lk-text">No context is in force.</p> : null}
       {rows.length > 0 ? (
         <ul className="lkd-list">
           {rows.map((row, index) =>

@@ -17,6 +17,7 @@ import {
   allCachedFiles,
   deleteMeta,
   getCachedFile,
+  getMeta,
   getState,
   getToken,
   peekOutbox,
@@ -26,7 +27,7 @@ import {
 } from './db'
 import type { OutboxRecord } from './db'
 import { appendLines, getFile, GitHubError, listJournal } from './github'
-import type { GitHubErrorKind } from './github'
+import type { Appended, GitHubErrorKind } from './github'
 import { resetSession } from './entities'
 import type { JournalEvent } from './journal'
 
@@ -173,9 +174,19 @@ export interface SyncDownResult {
 /**
  * Fetch journal files into the local cache.
  *
- * COLD — nothing folded locally, or nothing cached — takes every file the
- * remote lists. The month window below would silently lose everything older
- * than two months on a fresh device, which is exactly the restore drill.
+ * COLD — no pull of the whole journal has ever finished here, or none since
+ * the months below began, or nothing is folded, or nothing is cached — takes
+ * every file the remote lists. The month
+ * window below would silently lose everything older than two months on a fresh
+ * device, which is exactly the restore drill.
+ *
+ * Whether one has finished is written down (`pulledWholeAt`) and never guessed
+ * from what is lying about. A phone whose restore was cut off has files cached,
+ * an edit made in the meantime has given it a folded state, and its own pushes
+ * put a file there too: it looked warm, and the months it had not reached were
+ * never asked for again. A laptop left shut for a season had the same gap: what
+ * was written after it last looked is in months it no longer looks at. A device from before the mark has one more cold pull,
+ * which costs it the listing: a file it holds at the listed sha is not fetched.
  *
  * WARM — the device already has a picture — takes only the current and
  * previous month, for every device. Older months cannot change: a journal is
@@ -190,16 +201,18 @@ async function runSyncDown(): Promise<SyncDownResult | null> {
   const token = await getToken()
   if (token === undefined || token.length === 0) return null
 
-  const [state, cached] = await Promise.all([getState(), allCachedFiles()])
-  const cold = state === undefined || cached.length === 0
+  const startedAt = Date.now()
+  const [state, cached, wholeAt] = await Promise.all([getState(), allCachedFiles(), getMeta<number>('pulledWholeAt')])
+  const months = recentMonths(startedAt)
+  const cold = wholeAt === undefined || !months.includes(monthOf(wholeAt)) || state === undefined || cached.length === 0
 
   const listed = await listJournal(token)
-  const months = recentMonths(Date.now())
   const wanted = cold ? listed : listed.filter((file) => months.includes(file.month))
 
   let fetched = 0
-  try {
-    for (const file of wanted) {
+  let failure: unknown = null
+  for (const file of wanted) {
+    try {
       // The remote sha is in the listing, so an unchanged file costs nothing.
       const existing = await getCachedFile(file.path)
       if (existing !== undefined && existing.sha === file.sha) continue
@@ -215,13 +228,23 @@ async function runSyncDown(): Promise<SyncDownResult | null> {
         fetchedAt: Date.now(),
       })
       fetched += 1
+    } catch (error) {
+      failure ??= error
+      // One file that cannot be read must not keep the others from arriving,
+      // today's among them. A wall every file would meet is not one file's.
+      if (!(error instanceof GitHubError) || isGlobalFailure(error)) break
     }
-  } catch (error) {
+  }
+
+  if (failure !== null) {
     // Files that did land are invisible to every reader until the memoised
     // session is dropped, so drop it before the failure propagates.
     if (fetched > 0) resetSession()
-    throw error
+    throw failure
   }
+  // Everything there is, in the cache. Only a pull that got here may say so, and
+  // it says when it began: what was written since may not have been listed.
+  await setMeta('pulledWholeAt', startedAt)
 
   // Without this the session folded before the fetch serves this tab for the
   // rest of its life, and the owner sees pre-sync data until a reload.
@@ -257,9 +280,20 @@ export interface FlushResult {
  * groups through, so one stuck file cannot wedge the whole outbox. Either way
  * every event not actually written stays queued for the next attempt.
  *
+ * What GitHub took is put in the local cache before it leaves the outbox. A
+ * session is rebuilt from those two and nothing else, so an event in neither is
+ * gone from this device until the next pull: checked, backed up, and missing on
+ * the train. In both for a moment is harmless, because the fold applies an
+ * event once.
+ *
  * Returns null when no token is configured.
  */
 export const flushOutbox = onceInFlight(() => serialized(runFlush))
+
+/** The file as GitHub now holds it, so that the next pull finds the sha it already has. */
+async function keepWritten(path: string, { text, sha }: Appended): Promise<void> {
+  await putCachedFile({ path, text, sha, fetchedAt: Date.now() })
+}
 
 async function runFlush(): Promise<FlushResult | null> {
   let token: string | undefined
@@ -296,12 +330,22 @@ async function runFlush(): Promise<FlushResult | null> {
   }
 
   const written: string[] = []
+  /** Taken by GitHub, and kept in the cache: only these may leave the outbox. */
+  const settled: string[] = []
+  let notKept: unknown = null
   let failure: string | null = null
   let failureKind: GitHubErrorKind | null = null
   for (const [path, group] of groups) {
     try {
-      await appendLines(token, path, group.lines)
+      const appended = await appendLines(token, path, group.lines)
       written.push(...group.ids)
+      try {
+        if (appended !== null) await keepWritten(path, appended)
+        settled.push(...group.ids)
+      } catch (error) {
+        // Still queued, so still on this device. Pushing them again is harmless.
+        notKept = error
+      }
     } catch (error) {
       // The first reason is the one worth reporting; anything after it may be
       // a knock-on.
@@ -316,7 +360,8 @@ async function runFlush(): Promise<FlushResult | null> {
   try {
     // Only the ids GitHub actually took. A re-push of a duplicate would be
     // deduped by the fold anyway, so erring toward keeping them is safe.
-    if (written.length > 0) await removeFromOutbox(written)
+    if (settled.length > 0) await removeFromOutbox(settled)
+    if (notKept !== null) throw notKept
 
     if (failure === null) {
       await setMeta('lastBackupAt', Date.now())
@@ -335,7 +380,7 @@ async function runFlush(): Promise<FlushResult | null> {
 
   if (failure !== null) await noteFlushFailure(failure, failureKind)
 
-  return { pushed: written.length, remaining: events.length - written.length, error: failure }
+  return { pushed: written.length, remaining: events.length - (notKept === null ? written : settled).length, error: failure }
 }
 
 // ============================================================================

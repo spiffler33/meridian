@@ -153,10 +153,13 @@ export interface FieldWiring {
   id: string;
   'aria-describedby': string | undefined;
   'aria-invalid': true | undefined;
+  'aria-label': string | undefined;
 }
 
 interface FieldProps {
   label: string;
+  /** What is just above it has said the label already, so it is the field's name and is not drawn. */
+  quiet?: boolean;
   hint?: React.ReactNode;
   /** Shown under the field and announced with it. */
   error?: string | null;
@@ -164,20 +167,23 @@ interface FieldProps {
   children: (wiring: FieldWiring) => React.ReactNode;
 }
 
-export function Field({ label, hint, error, children }: FieldProps) {
+export function Field({ label, quiet = false, hint, error, children }: FieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const described = [error ? errorId : null, hint ? hintId : null].filter(part => part !== null).join(' ');
   return (
     <div className="lkd-field">
-      <label htmlFor={id} className="lkd-label">
-        {label}
-      </label>
+      {quiet ? null : (
+        <label htmlFor={id} className="lkd-label">
+          {label}
+        </label>
+      )}
       {children({
         id,
         'aria-describedby': described === '' ? undefined : described,
         'aria-invalid': error ? true : undefined,
+        'aria-label': quiet ? label : undefined,
       })}
       {error ? <Problem id={errorId}>{error}</Problem> : null}
       {hint ? (
@@ -221,15 +227,17 @@ export function Pill({ type, name, checked, onChange, label, children }: PillPro
 
 interface PillGroupProps {
   legend: string;
+  /** As on a `Field`. */
+  quiet?: boolean;
   hint?: React.ReactNode;
   children: React.ReactNode;
 }
 
-export function PillGroup({ legend, hint, children }: PillGroupProps) {
+export function PillGroup({ legend, quiet = false, hint, children }: PillGroupProps) {
   const id = useId();
   return (
-    <fieldset className="lkd-field" aria-describedby={hint ? id : undefined}>
-      <legend className="lkd-label">{legend}</legend>
+    <fieldset className="lkd-field" aria-label={quiet ? legend : undefined} aria-describedby={hint ? id : undefined}>
+      {quiet ? null : <legend className="lkd-label">{legend}</legend>}
       <div className="lkd-pills">{children}</div>
       {hint ? (
         <p id={id} className="lk-small">

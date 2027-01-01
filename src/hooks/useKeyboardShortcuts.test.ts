@@ -6,11 +6,11 @@
  * and not a stray letter: typing the word "read" into a field must not throw the
  * owner out of the field and into the pane.
  *
- * Three of these letters have changed what they do, and the tests that held the
+ * Four of these letters have changed what they do, and the tests that held the
  * old meaning are replaced here by ones that hold the new. `p` opened the Pulse
  * page; Pulse is a sheet now, over wherever the owner is, so `p` opens that.
- * `t` and `h` opened Tower and Habits; those are older records on no menu, so
- * the two letters do nothing, and say so by leaving the key to the browser.
+ * `t`, `h` and `w` opened Tower, Habits and the week, which are on no menu, so
+ * the three letters do nothing, and say so by leaving the key to the browser.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +25,6 @@ function mount({ dated = true }: { dated?: boolean } = {}) {
     onGoToToday: vi.fn(),
     onPreviousDay: vi.fn(),
     onNextDay: vi.fn(),
-    onOpenWeek: vi.fn(),
   };
   renderHook(() =>
     useKeyboardShortcuts({
@@ -74,13 +73,7 @@ describe('the letters', () => {
     expect(asked(called)).toEqual(['onCapture']);
   });
 
-  it('w opens the week as a look at the year, not as a view of its own', () => {
-    const called = mount();
-    expect(press('w')).toBe('taken');
-    expect(asked(called)).toEqual(['onOpenWeek']);
-  });
-
-  it.each(['t', 'h'])('%s opens nothing any more, and is left to the browser', (key) => {
+  it.each(['t', 'h', 'w'])('%s opens nothing any more, and is left to the browser', (key) => {
     const called = mount();
     expect(press(key)).toBe('left');
     expect(asked(called)).toEqual([]);

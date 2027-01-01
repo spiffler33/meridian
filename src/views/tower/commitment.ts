@@ -10,6 +10,11 @@ import { clockLabel, localDay } from '../../direction';
 import type { AreaLinkRow } from '../../lib/directionRows';
 import { daysBetween, formatDay } from '../direction/days';
 
+/** The list of what the owner has said they will do. `#view=tower` lands on it. */
+export const COMMITMENTS_LAYER = 'sheet:commitments';
+/** What is not on that list any more: put by, or done. */
+export const OLDER_LAYER = 'sheet:older-commitments';
+
 /** The layer a commitment sheet is: one id, and the item it is about, so a reload still knows. */
 const LAYER = 'sheet:tower:commit:';
 

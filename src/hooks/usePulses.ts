@@ -6,16 +6,16 @@
  * path. A push happens later — on the debounce, on the next foreground — and
  * the line is already the owner's either way.
  *
- * It reads on mount, like `useReadState` and for the same reason: a mount is
- * when the answer can have changed. A pulse captured on the other device
- * therefore shows up on this one after a sync and a remount, not the instant
- * the pull lands. That is the cross-tab staleness the architecture already
- * documents, and it is survivable here because a pulse is only ever written by
- * the device its owner is holding.
+ * It reads on mount, and again whenever the session changes: a pull landing with
+ * another device's notes, a fold, a write made elsewhere in this tab. It used to
+ * read once, and a first open could then show an empty page until it was opened
+ * again. Another TAB's write is still unseen until this one's session is reset,
+ * which is the staleness the architecture documents.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { subscribeSession } from '../lib/entities';
 import type { PulseEffect, PulseRow } from '../lib/entities';
 import { pulsesForDay } from '../lib/pulse';
 import { scheduleFlush } from '../lib/sync';
@@ -43,6 +43,8 @@ const SWEEP_MIN_INTERVAL_MS = 5 * 60 * 1000;
 export interface Pulses {
   /** The day's pulses, oldest first — the page reads downward into the box. */
   today: PulseRow[];
+  /** The store has answered at least once. Until then an empty day is not known to be empty. */
+  known: boolean;
   /** Capture one. Resolves false when nothing was saved, so the box can keep the text. */
   capture: (text: string) => Promise<boolean>;
   remove: (id: string) => void;
@@ -66,8 +68,10 @@ export interface Pulses {
   dismissVocab: (pulseId: string) => void;
 }
 
-export function usePulses(day: string, timeZone: string): Pulses {
+/** `onSaved` hears of each line the owner has just saved on this page, typed or corrected, once it is durable. */
+export function usePulses(day: string, timeZone: string, onSaved?: (saved: PulseRow) => void): Pulses {
   const [rows, setRows] = useState<PulseRow[]>([]);
+  const [known, setKnown] = useState(false);
 
   // Nothing may be set after the view closes: a capture is a write to
   // IndexedDB and its answer outlives whatever the owner typed it into.
@@ -94,6 +98,10 @@ export function usePulses(day: string, timeZone: string): Pulses {
    * took away stays away, whichever read lands last.
    */
   const gone = useRef(new Set<string>());
+  /** Lines saved on this page that no read has come back with yet. */
+  const fresh = useRef(new Set<string>());
+  /** Which read was asked for last. One that began earlier and ends later has older news. */
+  const reads = useRef(0);
 
   /**
    * Re-read the store into the list, without losing a line captured while the
@@ -103,19 +111,27 @@ export function usePulses(day: string, timeZone: string): Pulses {
    * landed, a delete that stuck. But a capture that resolved after this read
    * started is only in `previous`, and replacing the list wholesale would take
    * it off the screen until something else refreshed. "Your line disappeared"
-   * is the one failure capture must not have.
+   * is the one failure capture must not have. That is for lines saved here and
+   * for no others: one that was on screen and is not in the store any more was
+   * deleted or corrected on another device, and goes.
    *
    * No name table any more: the chips that named a habit or a tower item left
    * with phase 4, and resolving those ids is exactly the reading fence 9
    * forbids. One chip is left and it names nothing.
    */
   const refresh = useCallback(async () => {
+    reads.current += 1;
+    const mine = reads.current;
     const stored = await getPulses();
-    if (!live.current) return;
+    if (!live.current || mine !== reads.current) return;
     const removed = new Set(gone.current);
+    // As they stood for this read, before the ones it did bring back are struck off.
+    const unseen = new Set(fresh.current);
+    for (const { id } of stored) fresh.current.delete(id);
+    setKnown(true);
     setRows((previous) => {
       const known = new Set(stored.map((row) => row.id));
-      const missed = previous.filter((row) => !known.has(row.id));
+      const missed = previous.filter((row) => !known.has(row.id) && unseen.has(row.id));
       const rows = missed.length === 0 ? stored : [...stored, ...missed];
       return removed.size === 0 ? rows : rows.filter((row) => !removed.has(row.id));
     });
@@ -206,6 +222,18 @@ export function usePulses(day: string, timeZone: string): Pulses {
     };
   }, [sweepThenRefresh]);
 
+  // Whatever changed the record, what is on the page is asked for again. A read
+  // and nothing else: no note is coded or sent for having arrived.
+  useEffect(
+    () =>
+      subscribeSession(() => {
+        refresh().catch((error: unknown) => {
+          if (import.meta.env.DEV) console.error('Failed to re-read pulses:', error);
+        });
+      }),
+    [refresh]
+  );
+
   /**
    * Read again when a note is saved somewhere other than the box below: the
    * capture sheet over this page, or a recording typed out on it. A read and
@@ -244,7 +272,9 @@ export function usePulses(day: string, timeZone: string): Pulses {
     // An edit that never reaches the journal is an edit the other device
     // never sees. The debounce inside collapses a burst into one push.
     scheduleFlush();
-    if (live.current) setRows((previous) => [...previous, saved]);
+    fresh.current.add(saved.id);
+    if (live.current) setRows((previous) => [...previous.filter((row) => row.id !== saved.id), saved]);
+    onSaved?.(saved);
     // "Coding runs on-save when online" — this line, not the whole history.
     // Fired, not awaited: capture has already resolved by the time this
     // settles, network dead or not (O1). It is not tied to the mount the way
@@ -259,7 +289,7 @@ export function usePulses(day: string, timeZone: string): Pulses {
       }
     })();
     return true;
-  }, [refresh]);
+  }, [refresh, onSaved]);
 
   const remove = useCallback((id: string) => {
     // Optimistic, and put back on a throw. The delete either happened or it
@@ -312,7 +342,9 @@ export function usePulses(day: string, timeZone: string): Pulses {
 
     gone.current.add(id);
     scheduleFlush();
-    if (live.current) setRows((previous) => [...previous.filter((row) => row.id !== id), corrected]);
+    fresh.current.add(corrected.id);
+    if (live.current) setRows((previous) => [...previous.filter((row) => row.id !== id && row.id !== corrected.id), corrected]);
+    onSaved?.(corrected);
     void (async () => {
       try {
         await codeCapturedPulse(corrected.id);
@@ -322,7 +354,7 @@ export function usePulses(day: string, timeZone: string): Pulses {
       }
     })();
     return true;
-  }, [refresh]);
+  }, [refresh, onSaved]);
 
   /**
    * Act on a chip, then re-read.
@@ -370,5 +402,5 @@ export function usePulses(day: string, timeZone: string): Pulses {
 
   const today = useMemo(() => pulsesForDay(rows, day, timeZone), [rows, day, timeZone]);
 
-  return { today, capture, remove, correct, applyEffect, dismissEffect, applyVocab, dismissVocab };
+  return { today, known, capture, remove, correct, applyEffect, dismissEffect, applyVocab, dismissVocab };
 }

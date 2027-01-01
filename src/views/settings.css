@@ -1,0 +1,14 @@
+/* Settings: four groups on Direction's paper. */
+
+.settings-group + .settings-group {
+  margin-top: 56px;
+}
+
+.settings-group > .lk-title {
+  margin: 8px 0 0;
+  font-size: calc(var(--lk-scale) * max(20px, 5.6cqw));
+}
+
+.settings-group > .lkd-section:first-of-type {
+  margin-top: 20px;
+}
