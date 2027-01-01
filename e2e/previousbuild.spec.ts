@@ -15,7 +15,9 @@ import { transformWithEsbuild } from 'vite'
 
 import { oarDeadline } from './fixtures/exchange'
 import { populated } from './fixtures/scenarios'
+import { CompassDevice } from './support/compass'
 import { directionReady } from './support/direction'
+import { DAY, sgtDay } from './support/instants'
 import { REPO_ROOT } from './support/origin'
 import { queuedEvents, seed } from './support/seed'
 import { expect, test } from './support/test'
@@ -27,7 +29,7 @@ const KNOWN = [
   'profile', 'habit', 'dailyEntry', 'habitCompletion', 'task', 'yearTheme',
   'towerItem', 'pack', 'packSession', 'readItem', 'pulse', 'pulseVocab',
 ]
-const ADDED = ['directionPrefs', 'goal', 'context', 'areaLink', 'areaReport', 'exchange']
+const ADDED = ['directionPrefs', 'goal', 'context', 'areaLink', 'areaReport', 'exchange', 'observation']
 
 interface PreviousJournal {
   parseJournalLines: (text: string) => { events: unknown[]; warnings: unknown[] }
@@ -48,7 +50,12 @@ test('the previous build reads the same state out of a journal this one has writ
   const { code } = await transformWithEsbuild(source!, 'journal.ts')
   const previous = (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)) as PreviousJournal
 
-  await seed(page, wire, { ...populated(), tokens: { journal: true, mirror: true } }, '/#view=direction')
+  const scenario = populated()
+  // What was said about a goal on a day, as the lights record it, with the fields a goal has gained. The build before knows neither.
+  const since = new CompassDevice('fade0008')
+    .countable(scenario.at - 2 * DAY, 'goal-sit-outside', { area: 'self', name: 'Sit outside', text: 'Sit outside a while', cadence: { count: 2, per: 'month', unit: 'days' } })
+    .tap('goal-sit-outside', sgtDay(scenario.at - DAY), scenario.at - DAY)
+  await seed(page, wire, { ...scenario, events: [...scenario.events, ...since.events], tokens: { journal: true, mirror: true } }, '/#view=direction')
   const readBack = () => {
     const events: unknown[] = []
     const warnings: unknown[] = []

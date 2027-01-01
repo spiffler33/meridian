@@ -90,7 +90,10 @@ installed('4. a note and the change approved with it are there once, reopened wi
   const begun = Date.parse(String(queued[0].fields?.at))
   expect(begun - AT, 'the minute it was begun, not the minute it was saved').toBeLessThan(60_000)
 
-  await page.keyboard.press('p')
+  // `p` is the sheet now. The history behind it is an address.
+  await page.evaluate(() => {
+    location.hash = '#view=pulse'
+  })
   const line = page.getByRole('listitem').filter({ hasText: 'Signed the project off' })
   await expect(line).toHaveCount(1)
   await expect(line).toContainText('14:15')
@@ -181,7 +184,8 @@ test('two taps on what is offered are one change, and it can be taken back', asy
     (await queuedEvents(page)).filter(event => event.entity === 'towerItem').map(event => event.fields?.status)
   expect(await statuses()).toEqual(['done'])
   await sheet.getByRole('button', { name: 'Undo Mark Project sign-off done' }).click()
-  await expect(sheet.getByRole('button', { name: 'Mark Project sign-off done', exact: true })).toBeVisible()
+  // It is drawn again at once and switched off until the write has landed, so being able to press it is the answer.
+  await expect(sheet.getByRole('button', { name: 'Mark Project sign-off done', exact: true })).toBeEnabled()
   expect(await statuses()).toEqual(['done', 'active'])
 
   // An area is one tap, two areas are both kept, and neither touches the words.

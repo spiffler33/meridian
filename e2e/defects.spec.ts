@@ -12,6 +12,7 @@
  * reproduced on every run.
  */
 
+import { EDITING_AT, makeAnEdit } from './support/edits'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
 import { launch, readStore, seed } from './support/seed'
@@ -22,12 +23,10 @@ const AFTERNOON = sgt('2027-01-12', '14:15')
 test('Q6: two open tabs back an edit up once', async ({ context, page, wire }) => {
   test.fail(true, 'both read the outbox before either has the push lock, so both append the same line')
   const device = new FakeDevice().towerItem(sgt('2027-01-10', '09:00'), 'item-permit', { text: 'Kite permit form' })
-  await seed(page, wire, { name: 'tabs', at: AFTERNOON, events: device.events, tokens: { journal: true } }, '/#view=tower')
+  await seed(page, wire, { name: 'tabs', at: AFTERNOON, events: device.events, tokens: { journal: true } }, EDITING_AT)
   const other = await context.newPage()
-  await launch(other, '/#view=tower')
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill('Wind the clock')
-  await box.press('Enter')
+  await launch(other, EDITING_AT)
+  await makeAnEdit(page, 'Wind the clock')
   await expect.poll(async () => (await readStore(page, 'outbox')).length).toBe(1)
 
   // The first tab is part way through its push when the second is looked at.

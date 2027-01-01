@@ -16,6 +16,7 @@
 
 import type { Page } from '@playwright/test'
 
+import { EDITING_AT, makeAnEdit } from './support/edits'
 import { sgt } from './support/instants'
 import { FakeDevice, journalFiles } from './support/journal'
 import { appReady, FAKE_TOKEN, launch, readMeta, readStore, seed, startClock, writeStores } from './support/seed'
@@ -34,16 +35,6 @@ function connected(): Scenario {
   return { name: 'connected', at: AT, events: device.events, tokens: { journal: true } }
 }
 
-/** Type a commitment into Tower, and wait until it is durable rather than until it is drawn. */
-async function addItem(page: Page, text: string): Promise<void> {
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill(text)
-  await box.press('Enter')
-  await expect
-    .poll(async () => (await outbox(page)).some(event => event.fields?.text === text), { message: `${text} is queued` })
-    .toBe(true)
-}
-
 interface Queued {
   id: string
   fields?: { text?: string }
@@ -59,9 +50,9 @@ const status = (page: Page) => page.getByRole('contentinfo')
 const retry = (page: Page) => status(page).getByRole('button', { name: 'retry' })
 
 test('a push that fails says so, survives a reload, keeps the edit, and can be retried', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
+  await seed(page, wire, connected(), EDITING_AT)
   wire.github.standingTrouble = 'server-error'
-  await addItem(page, LADDER)
+  await makeAnEdit(page, LADDER)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
 
   await expect(status(page)).toContainText('backup failed — something went wrong on the last push.')
@@ -76,7 +67,7 @@ test('a push that fails says so, survives a reload, keeps the edit, and can be r
   await launch(page, '/#view=year')
   await expect(status(page)).toContainText(/backup failed|not backed up — no connection/)
   await expect(retry(page)).toBeEnabled()
-  await launch(page, '/#view=tower')
+  await launch(page, EDITING_AT)
   await expect(retry(page)).toBeEnabled()
   await expect(page.getByText(LADDER)).toHaveCount(1)
   expect(await outbox(page)).toHaveLength(1)
@@ -91,8 +82,8 @@ test('a push that fails says so, survives a reload, keeps the edit, and can be r
 })
 
 test('a conflict is retried over the other device’s line, and drains once', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
-  await addItem(page, LADDER)
+  await seed(page, wire, connected(), EDITING_AT)
+  await makeAnEdit(page, LADDER)
   wire.github.failNextWrites('conflict')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
 
@@ -107,8 +98,8 @@ test('a conflict is retried over the other device’s line, and drains once', as
 })
 
 test('once it has landed, nothing sends it again', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
-  await addItem(page, LADDER)
+  await seed(page, wire, connected(), EDITING_AT)
+  await makeAnEdit(page, LADDER)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect.poll(() => wire.github.writes.map(write => write.status)).toEqual([200])
 
@@ -127,8 +118,8 @@ test('once it has landed, nothing sends it again', async ({ page, wire }) => {
 })
 
 test('a burst of edits is one push', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
-  for (const text of ['Wind the clock', 'Post the seed order', LADDER]) await addItem(page, text)
+  await seed(page, wire, connected(), EDITING_AT)
+  for (const text of ['Wind the clock', 'Post the seed order', LADDER]) await makeAnEdit(page, text)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect.poll(() => wire.github.writes.length).toBe(1)
   expect(await outbox(page)).toEqual([])
@@ -136,8 +127,8 @@ test('a burst of edits is one push', async ({ page, wire }) => {
 })
 
 test('a rate limit is not the token’s fault, and says when to try again', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
-  await addItem(page, LADDER)
+  await seed(page, wire, connected(), EDITING_AT)
+  await makeAnEdit(page, LADDER)
   wire.github.failNextWrites('rate-limit')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect(status(page)).toContainText("github's rate limit. the token is fine; try again in 2 minutes.")
@@ -145,8 +136,8 @@ test('a rate limit is not the token’s fault, and says when to try again', asyn
 })
 
 test('a refused token is the one failure that points at the token', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
-  await addItem(page, LADDER)
+  await seed(page, wire, connected(), EDITING_AT)
+  await makeAnEdit(page, LADDER)
   wire.github.failNextWrites('refused-token')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect(status(page)).toContainText('github rejected the token')
@@ -156,9 +147,9 @@ test('a refused token is the one failure that points at the token', async ({ pag
 })
 
 test('no connection reads as ordinary, and catches up by itself', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
+  await seed(page, wire, connected(), EDITING_AT)
   wire.setDown(true)
-  await addItem(page, LADDER)
+  await makeAnEdit(page, LADDER)
   await page.clock.runFor(PAST_THE_DEBOUNCE)
   await expect(status(page)).toContainText('not backed up — no connection. it will catch up.')
   expect(await outbox(page)).toHaveLength(1)
@@ -174,15 +165,15 @@ test('no connection reads as ordinary, and catches up by itself', async ({ page,
 })
 
 test('a change made just before the page closes is sent by the next one', async ({ context, page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
+  await seed(page, wire, connected(), EDITING_AT)
   // Closed while GitHub is unreachable, so nothing can have slipped out on the way.
   wire.setDown(true)
-  await addItem(page, LADDER)
+  await makeAnEdit(page, LADDER)
   await page.close()
   wire.setDown(false)
 
   const next = await context.newPage()
-  await launch(next, '/#view=tower')
+  await launch(next, EDITING_AT)
   await expect(next.getByText(LADDER)).toHaveCount(1)
   await next.clock.runFor(PAST_THE_DEBOUNCE)
   await expect.poll(async () => (await outbox(next)).length).toBe(0)
@@ -191,8 +182,8 @@ test('a change made just before the page closes is sent by the next one', async 
 })
 
 test('an answer lost on the way back does not become a second item', async ({ page, wire }) => {
-  await seed(page, wire, connected(), '/#view=tower')
-  await addItem(page, LADDER)
+  await seed(page, wire, connected(), EDITING_AT)
+  await makeAnEdit(page, LADDER)
   // GitHub has it. The app cannot know that, so it must keep it and send it again.
   wire.github.failNextWrites('lost-answer')
   await page.clock.runFor(PAST_THE_DEBOUNCE)
@@ -203,7 +194,7 @@ test('an answer lost on the way back does not become a second item', async ({ pa
 
   // The same line twice in the file is the documented price of never losing
   // one; the fold drops the repeat by id. One item, here and after a restore.
-  await launch(page, '/#view=tower')
+  await launch(page, EDITING_AT)
   await expect(page.getByText(LADDER)).toHaveCount(1)
 })
 
@@ -223,7 +214,7 @@ test('a blank device with a token restores every month there is', async ({ page,
   const github = wire.connectGitHub()
   for (const { path, text } of files) github.files.set(path, text)
 
-  await page.goto('/#view=tower')
+  await page.goto(EDITING_AT)
   await expect(page.getByText('Hang the paper lantern')).toBeVisible()
   await page.getByRole('button', { name: 'Someday (1)' }).click()
   await expect(page.getByText('Varnish the little boat')).toBeVisible()
@@ -239,7 +230,7 @@ test('something deleted does not come back when an old line is delivered again',
     page,
     wire,
     { name: 'deleted', at: AT, events: phone.events, tokens: { journal: true } },
-    '/#view=tower'
+    EDITING_AT
   )
   await expect(page.getByText('Sell the spare oars')).toHaveCount(0)
 
@@ -247,7 +238,7 @@ test('something deleted does not come back when an old line is delivered again',
   for (const { path, text } of journalFiles(laptop.events)) wire.github.files.set(path, text)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect.poll(async () => (await readStore(page, 'journalCache')).length).toBe(2)
-  await launch(page, '/#view=tower')
+  await launch(page, EDITING_AT)
   await expect(page.getByText('nothing needs attention right now')).toBeVisible()
   await expect(page.getByText('Sell the spare oars')).toHaveCount(0)
 })

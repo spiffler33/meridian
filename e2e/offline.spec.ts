@@ -16,6 +16,7 @@
 import type { Page } from '@playwright/test'
 
 import { facesSettled, workerInControl } from './support/assets'
+import { EDITING_AT, editShown, makeAnEdit } from './support/edits'
 import { sgt } from './support/instants'
 import { nextBuild } from './support/origin'
 import { appReady, queuedEvents, startClock } from './support/seed'
@@ -72,31 +73,25 @@ test('a first-ever visit needs the network, and nothing here says otherwise', as
 
 test('what is written offline is there after an offline reload, once', async ({ page, origin }) => {
   await startClock(page, AT)
-  await page.goto(`${origin.url}/#view=tower`)
+  await page.goto(`${origin.url}${EDITING_AT}`)
   await appReady(page)
   await workerInControl(page)
   await origin.stop()
   await page.reload()
 
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill('Return the borrowed ladder')
-  await box.press('Enter')
-  await expect.poll(async () => (await queuedEvents(page)).length).toBe(1)
+  await makeAnEdit(page, 'Return the borrowed ladder')
   await page.reload()
 
-  await expect(page.getByText('Return the borrowed ladder')).toHaveCount(1)
+  await expect(editShown(page, 'Return the borrowed ladder')).toHaveCount(1)
   expect((await queuedEvents(page)).map(event => event.fields?.text)).toEqual(['Return the borrowed ladder'])
 })
 
 test('a new build takes over once, and what was queued survives it', async ({ page, origin }) => {
   await startClock(page, AT)
-  await page.goto(`${origin.url}/#view=tower`)
+  await page.goto(`${origin.url}${EDITING_AT}`)
   await appReady(page)
   await workerInControl(page)
-  const box = page.getByPlaceholder('what needs doing?')
-  await box.fill('Return the borrowed ladder')
-  await box.press('Enter')
-  await expect.poll(async () => (await queuedEvents(page)).length).toBe(1)
+  await makeAnEdit(page, 'Return the borrowed ladder')
 
   await origin.deploy(nextBuild())
   const mark = page.locator('meta[name="e2e-build"]')
@@ -108,7 +103,7 @@ test('a new build takes over once, and what was queued survives it', async ({ pa
   await page.reload()
   await expect(mark).toHaveCount(1)
   await appReady(page)
-  await expect(page.getByText('Return the borrowed ladder')).toHaveCount(1)
+  await expect(editShown(page, 'Return the borrowed ladder')).toHaveCount(1)
   expect(await queuedEvents(page)).toHaveLength(1)
 
   // The reload the update caused is the only one: no loop.

@@ -72,7 +72,7 @@ const CORS: Record<string, string> = {
 let certificate: ReturnType<typeof mintCertificate> | null = null
 
 /** The whole body, or null for a request that was cut off part way through. */
-async function readBody(request: http.IncomingMessage): Promise<string | null> {
+export async function readBody(request: http.IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = []
   try {
     for await (const chunk of request) chunks.push(chunk as Buffer)

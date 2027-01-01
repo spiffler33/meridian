@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test'
 
 import { fresh, walkthroughB } from './fixtures/scenarios'
 import { workerInControl } from './support/assets'
+import { EDITING_AT, editBox, editShown, makeAnEdit } from './support/edits'
 import { sgt } from './support/instants'
 import { FakeDevice } from './support/journal'
 import { deployBehind } from './support/origin'
@@ -33,6 +34,9 @@ for (const route of ['/#view=tower', '/#view=pulse', '/#view=direction', '/#view
   })
 }
 
+const oneHabit = () =>
+  new FakeDevice().habit(sgt('2026-12-01', '09:00'), 'habit-stretch', { label: 'Stretch', category: 'health' }).events
+
 test.describe('Q3: an app left open over New Year', () => {
   const overMidnight = async (page: Page, route = '/') => {
     await startClock(page, sgt('2026-12-31', '23:59'))
@@ -41,18 +45,23 @@ test.describe('Q3: an app left open over New Year', () => {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   }
 
-  test('opens Habits on the new day and Year on the new year', async ({ page }) => {
+  // Habits has no key any more, so the day is read where every dated page keeps
+  // it, which is its address.
+  test('opens Year on the new day and the new year', async ({ page }) => {
     await overMidnight(page)
-    await page.keyboard.press('h')
-    await expect(page.getByText('1 January 2027')).toBeVisible()
     await page.keyboard.press('y')
     await expect(page.getByText('2027', { exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/date=2027-01-01&year=2027$/)
   })
 
-  test('a tick made after midnight belongs to the new day', async ({ page }) => {
-    await overMidnight(page, '/#view=habits')
+  // It ticked one of the ten habits an empty device used to be given. There are
+  // none now, so the device has one of its own.
+  test('a tick made after midnight belongs to the new day', async ({ page, wire }) => {
+    await seed(page, wire, { name: 'one-habit', at: sgt('2026-12-31', '23:59'), events: oneHabit() }, '/#view=habits')
+    await expect(page.getByText('0/1 habits completed')).toBeVisible()
+    await jumpTo(page, sgt('2027-01-01', '00:01'))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(page.getByText('1 January 2027')).toBeVisible()
-    await page.getByText('0/10 habits completed').waitFor()
     await page.locator('main button', { hasText: /^[○●]$/ }).first().click()
     await expect.poll(async () => (await queuedEvents(page)).map(event => event.fields?.date)).toEqual(['2027-01-01'])
   })
@@ -89,12 +98,13 @@ test('Q7: the arrow keys do nothing on the lake', async ({ page }) => {
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowLeft')
   expect(await page.evaluate(() => history.length)).toBe(before)
-  await page.keyboard.press('h')
-  await expect(page.getByText('12 January 2027')).toBeVisible()
+  // The day they used to move unseen is the one the next dated page opens on.
+  await page.keyboard.press('y')
+  await expect(page).toHaveURL(/date=2027-01-12&/)
 })
 
 test('Q9: an update waits for the owner to finish typing, and then happens', async ({ page, origin }) => {
-  await page.goto(`${origin.url}/#view=tower`)
+  await page.goto(`${origin.url}${EDITING_AT}`)
   await appReady(page)
   await workerInControl(page)
   const finish = await deployBehind(origin)
@@ -103,7 +113,7 @@ test('Q9: an update waits for the owner to finish typing, and then happens', asy
   let loads = 0
   page.on('domcontentloaded', () => (loads += 1))
 
-  const box = page.getByPlaceholder('what needs doing?')
+  const box = editBox(page)
   await box.fill('half a sentence, not yet')
   finish()
   await page.waitForTimeout(3_000)
@@ -127,16 +137,14 @@ test('Q11: Settings lists the keys for Now and Direction', async ({ page }) => {
 })
 
 test('Q12: one thing added to Tower is one row', async ({ page }) => {
-  await launch(page, '/#view=tower')
-  const box = page.getByPlaceholder('what needs doing?')
+  await launch(page, EDITING_AT)
   for (const text of ['Wind the clock', 'Post the seed order']) {
-    await box.fill(text)
-    await box.press('Enter')
-    await expect(page.getByText(text)).toHaveCount(1)
+    await makeAnEdit(page, text)
+    await expect(editShown(page, text)).toHaveCount(1)
   }
   await page.waitForTimeout(500)
-  await expect(page.getByText('Wind the clock')).toHaveCount(1)
-  await expect(page.getByText('Post the seed order')).toHaveCount(1)
+  await expect(editShown(page, 'Wind the clock')).toHaveCount(1)
+  await expect(editShown(page, 'Post the seed order')).toHaveCount(1)
   expect(await queuedEvents(page)).toHaveLength(2)
 })
 
@@ -220,19 +228,22 @@ test('Q17: Forward does not open the microphone', async ({ page, wire }) => {
   })
   await seed(page, wire, walkthroughB(), '/', startWallClock)
   const { pulse, sheet } = await sceneReady(page)
+  const asked = () => page.evaluate(() => (window as unknown as { e2eAsked: number }).e2eAsked)
   await pulse.click()
   await expect(sheet).toBeVisible()
+  // The tap did ask. Going back before it had would leave nothing for Forward to be compared with.
+  await expect.poll(asked).toBe(1)
   await page.goBack()
   await expect(sheet).toHaveCount(0)
   await page.goForward()
   await expect(sheet).toBeVisible()
   await page.waitForTimeout(400)
-  expect(await page.evaluate(() => (window as unknown as { e2eAsked: number }).e2eAsked)).toBe(1)
+  expect(await asked()).toBe(1)
 })
 
-test('Q8: typing in a drop-down chooses an option and does not change view', async ({ page }) => {
-  await launch(page, '/#view=settings')
-  await page.getByText('Smoke-free').hover()
+test('Q8: typing in a drop-down chooses an option and does not change view', async ({ page, wire }) => {
+  await seed(page, wire, { name: 'one-habit', at: AFTERNOON, events: oneHabit() }, '/#view=settings')
+  await page.getByText('Stretch').hover()
   await page.getByRole('button', { name: 'edit' }).first().click({ force: true })
   await page.getByRole('combobox').first().focus()
   await page.keyboard.press('w')

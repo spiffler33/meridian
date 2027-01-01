@@ -56,7 +56,7 @@ export async function mouseDrag(
 
 declare global {
   interface Window {
-    nowHarness?: { calls: string[] }
+    nowHarness?: { calls: string[]; habits?: { calls: string[] } }
     /** Every value `--travel` has been given since recording began, with the time. */
     travelled?: { at: number; p: number }[]
     recorder?: MutationObserver

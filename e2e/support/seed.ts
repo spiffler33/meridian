@@ -14,6 +14,7 @@
  * it.
  */
 
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 import { blobSha } from './github'
@@ -62,9 +63,28 @@ export async function appReady(page: Page): Promise<void> {
   await page.locator('#root > *').first().waitFor({ state: 'attached' })
 }
 
+/**
+ * Go to the page that is not the app.
+ *
+ * This build of WebKit sometimes answers the navigation with "WebKit
+ * encountered an internal error" and nothing else, on a static file, before the
+ * step being tested has begun. That one message, here, is tried once more and
+ * written to the test's annotations, so that it can be counted. Anything else,
+ * and the same thing twice, fails.
+ */
+async function goQuiet(page: Page): Promise<void> {
+  try {
+    await page.goto(QUIET_PAGE)
+  } catch (error) {
+    if (!String(error).includes('WebKit encountered an internal error')) throw error
+    test.info().annotations.push({ type: 'webkit internal error', description: `on ${QUIET_PAGE}, tried once more` })
+    await page.goto(QUIET_PAGE)
+  }
+}
+
 /** Open the app at a route as a fresh document load — never a hash change. */
 export async function launch(page: Page, route = '/'): Promise<void> {
-  await page.goto(QUIET_PAGE)
+  await goQuiet(page)
   await page.goto(route)
   await appReady(page)
 }
@@ -290,7 +310,7 @@ export async function seed(
     }
   }
 
-  await page.goto(QUIET_PAGE)
+  await goQuiet(page)
   await writeStores(page, writesFor(scenario))
   await page.goto(route)
   await appReady(page)

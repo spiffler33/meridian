@@ -45,6 +45,8 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   // Generated and throwaway: a copied build, recordings, a spec being tried out.
   testIgnore: '**/.artifacts/**',
+  // Before anything else: is the server on this port serving the build made here?
+  globalSetup: './e2e/support/identity.ts',
   outputDir: 'test-results',
   // One at a time: every test owns the origin's IndexedDB and service worker.
   fullyParallel: false,

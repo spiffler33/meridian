@@ -2,7 +2,7 @@
  * A production preview the test can switch off.
  *
  * `vite preview` over `dist/`, exactly as `npm run preview` serves it, on a
- * free loopback port that belongs to one test. Three things the shared server
+ * free loopback port that belongs to one test. Four things the shared server
  * in playwright.config.ts cannot do:
  *
  *  - **stop.** "Offline" is claimed here by there being no server left to
@@ -12,15 +12,23 @@
  *  - **say what it served**, which is how "nothing needed the network" is known
  *    from the network's side;
  *  - **hold a file back**, so the page can be looked at before its script, its
- *    painting or its faces have arrived.
+ *    painting or its faces have arrived;
+ *  - **answer a path itself**, as a service the owner runs beside the app would.
+ *    The page's policy lets a note be sent to this origin and to no other, and a
+ *    real path on a real server is the same thing to both engines, where
+ *    `page.route` is not once a service worker is in charge (`wire.ts`).
  */
 
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { preview } from 'vite'
 import type { PreviewServer } from 'vite'
+
+import { readBody } from './wire'
+import type { WireHandler } from './wire'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -43,9 +51,15 @@ export class Origin {
   private build = path.join(REPO_ROOT, 'dist')
   private server: PreviewServer | null = null
   private readonly holds = new Map<string, { gate: Promise<void>; open: () => void }>()
+  private readonly services = new Map<string, WireHandler>()
 
   get url(): string {
     return `http://127.0.0.1:${this.port}`
+  }
+
+  /** Have this test answer one path. It goes on answering across restarts and deployments, and not while the server is stopped. */
+  on(path: string, handler: WireHandler): void {
+    this.services.set(path, handler)
   }
 
   async start(): Promise<void> {
@@ -62,9 +76,14 @@ export class Origin {
         {
           name: 'meridian-e2e-origin',
           configurePreviewServer: server => {
-            server.middlewares.use((request, _response, next) => {
+            server.middlewares.use((request, response, next) => {
               this.served.push(`${request.method} ${request.url}`)
-              void this.held(request.url ?? '').then(() => next())
+              // One request per connection where somebody counts them: a browser
+              // silently re-sends one that dies on a connection it used before.
+              if (this.services.size > 0) response.setHeader('connection', 'close')
+              const service = this.services.get(request.url ?? '')
+              if (service === undefined) void this.held(request.url ?? '').then(() => next())
+              else void this.serve(service, request, response)
             })
           },
         },
@@ -79,9 +98,9 @@ export class Origin {
     this.server = null
     for (const hold of this.holds.values()) hold.open()
     this.holds.clear()
-    const http = server.httpServer as net.Server & { closeAllConnections?: () => void }
-    const closed = new Promise<void>(resolve => http.close(() => resolve()))
-    http.closeAllConnections?.()
+    const listening = server.httpServer as net.Server & { closeAllConnections?: () => void }
+    const closed = new Promise<void>(resolve => listening.close(() => resolve()))
+    listening.closeAllConnections?.()
     await closed
   }
 
@@ -106,6 +125,21 @@ export class Origin {
       for (const ending of endings) this.holds.delete(ending)
       open()
     }
+  }
+
+  private async serve(service: WireHandler, request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    const body = await readBody(request)
+    if (body === null) return
+    const { method = 'GET', url: path = '/', headers } = request
+    const answer = await service({ host: headers.host ?? '', method, path, headers, body })
+    // Given up on, or the server stopped, while the answer was being thought about.
+    if (answer.lose || response.destroyed) {
+      request.socket.destroy()
+      return
+    }
+    response
+      .writeHead(answer.status, { 'content-type': 'application/json; charset=utf-8', ...answer.headers })
+      .end(answer.body === undefined ? '' : JSON.stringify(answer.body))
   }
 
   private async held(url: string): Promise<void> {
