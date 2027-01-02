@@ -33,6 +33,8 @@ import { Sheet } from '../components/lake/Sheet';
 import { deviceTimeZone, timeLabel } from '../lib/calendar';
 import { isLayerOpen, subscribeLayers } from '../lib/layers';
 import { createCapture } from './capture';
+import { RetryWords } from './RetryWords';
+import { CaptureSettings } from './CaptureSettings';
 import { ClipPlayer } from './ClipPlayer';
 import type { PulseSheetProps } from './contract';
 import { leadsToKept, linesFor, titleFor } from './copy';
@@ -95,11 +97,22 @@ function useOpenedBy(): () => OpenedBy {
   }, []);
 }
 
+function VoiceSetup({ refresh }: { refresh: () => Promise<void> }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details className="pc-retry" onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>Set up voice</summary>
+      {expanded && <CaptureSettings onSummary={refresh} />}
+    </details>
+  );
+}
+
 export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved, reader }: PulseSheetProps) {
   const [capture] = useState(() => createCapture(reader));
   const state = useSyncExternalStore(capture.subscribe, capture.getState);
   const waiting = useSyncExternalStore(capture.subscribe, capture.getWaiting);
   /** The recording here can be sent for its words: switched on, a key saved, and not already out. */
+  const voiceReady = useSyncExternalStore(capture.subscribe, capture.getVoiceReady);
   const textOnly = useSyncExternalStore(capture.subscribe, capture.getTextOnly);
   const canHear = useSyncExternalStore(capture.subscribe, capture.getCanHear);
   // Over the Pulse page, the way there is to get out of its way.
@@ -244,6 +257,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
   );
 
   const { clip } = state;
+  const clipId = state.capture?.id;
   const blank = isBlank(state.text);
   const writing = (
     <>
@@ -281,6 +295,16 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
           void save();
         }}
       />
+      {open && voiceReady && clip && clipId && !blank && phase === 'recorded' && !state.expecting ? (
+        <RetryWords key={clipId} request={signal => capture.retryWords(clipId, signal)}
+          applyTranscript={text => {
+            const current = capture.getState();
+            if (current.capture?.id === clipId && current.phase === 'recorded') capture.type(text);
+          }} />
+      ) : null}
+      {open && clip && !voiceReady && !textOnly && phase === 'recorded' ? (
+        <VoiceSetup refresh={capture.refreshReader} />
+      ) : null}
       {clip !== null && blank ? (
         <p className="lk-small pc-line">The dictation key on your keyboard works here.</p>
       ) : null}

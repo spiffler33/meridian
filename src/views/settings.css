@@ -1,4 +1,52 @@
-/* Settings: four groups on Direction's paper. */
+/* The same paper and colour tokens as the Field Journal. */
+.settings { padding-top: 12px; }
+.settings-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 4cqw, 18px);
+  color: var(--lk-ink);
+  min-height: 88px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--lk-line);
+  text-align: left;
+  font-family: var(--lk-sans);
+}
+.settings-row:active { color: var(--lk-blue); }
+.settings-row > svg { flex: none; opacity: .74; }
+.settings-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+}
+.mark-day { background: #fcedcf; color: #af650f; }
+.mark-pulse { background: #e3eff5; color: #25638a; }
+.mark-backup { background: #e4f1e7; color: #367954; }
+.settings-label { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.settings-label strong { font-size: clamp(18px, 4.75cqw, 22px); line-height: 1.25; }
+.settings-label > span { font-size: max(14px, .9rem); color: #536767; line-height: 1.4; }
+.settings-label > .settings-warning { color: #943d1f; font-weight: 700; }
+.settings-advanced { min-height: 60px; border: none; color: var(--lk-blue); }
+.settings-advanced strong { font-size: max(15px, .94rem); }
+.settings-panel { padding-bottom: 12px; }
+.settings-panel .lkd-section { margin-top: 26px; }
+.settings-panel :is(input, textarea, .flex-1, .flex > div) { min-width: 0; max-width: 100%; }
+.settings-panel .flex { flex-wrap: wrap; }
+.settings-panel input:not([type=radio], [type=checkbox]) { font-size: 16px; }
+.settings-panel .settings-group { margin-top: 32px; }
+.settings-panel .text-xs { font-size: .875rem; line-height: 1.5; }
+.settings-panel .lk-link, .settings-panel button { min-height: 44px; }
+.settings-journal { display: grid; gap: 8px; justify-items: start; padding-top: 14px; }
+.settings-more { margin-top: 22px; }
+.settings-more summary { padding: 12px 0; color: var(--lk-blue); font-weight: 700; cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-row > svg { transition: transform 160ms ease; }
+  .settings-row:is(:focus-visible, :active) > svg { transform: translateX(3px); }
+}
+
 
 .settings-group + .settings-group {
   margin-top: 56px;

@@ -20,9 +20,11 @@ import {
   getMeta,
   getState,
   getToken,
+  outboxSize,
   peekOutbox,
   putCachedFile,
   removeFromOutbox,
+  setBackupFailure,
   setMeta,
 } from './db'
 import type { OutboxRecord } from './db'
@@ -100,13 +102,7 @@ function isGlobalFailure(error: unknown): boolean {
  */
 async function noteFlushFailure(detail: string, kind: GitHubErrorKind | null): Promise<void> {
   try {
-    await setMeta('lastBackupError', detail)
-    // The kind is what tells the red state apart: a rate limit must never send
-    // the owner off to revoke a perfectly good token. A failure that never
-    // reached GitHub has no kind, and leaves the key absent rather than
-    // carrying a stale one forward.
-    if (kind === null) await deleteMeta('lastBackupErrorKind')
-    else await setMeta('lastBackupErrorKind', kind)
+    await setBackupFailure(detail, kind)
   } catch {
     // The note lives in the store that just refused the write. There is
     // nowhere left to put it, and the caller is already returning the reason.
@@ -188,9 +184,9 @@ export interface SyncDownResult {
  * was written after it last looked is in months it no longer looks at. A device from before the mark has one more cold pull,
  * which costs it the listing: a file it holds at the listed sha is not fetched.
  *
- * WARM — the device already has a picture — takes only the current and
- * previous month, for every device. Older months cannot change: a journal is
- * append-only and each device only ever appends to its own current month.
+ * WARM refreshes current and previous months for every device. An older
+ * path absent from the local cache must also be restored. The first listing
+ * may have been empty before this device pushed its own first entry.
  *
  * Returns null when no token is configured. Throws whatever `github.ts`
  * throws; the caller decides whether the owner needs to hear about it.
@@ -207,7 +203,8 @@ async function runSyncDown(): Promise<SyncDownResult | null> {
   const cold = wholeAt === undefined || !months.includes(monthOf(wholeAt)) || state === undefined || cached.length === 0
 
   const listed = await listJournal(token)
-  const wanted = cold ? listed : listed.filter((file) => months.includes(file.month))
+  const held = new Set(cached.map(file => file.path))
+  const wanted = cold ? listed : listed.filter(file => months.includes(file.month) || !held.has(file.path))
 
   let fetched = 0
   let failure: unknown = null
@@ -387,6 +384,17 @@ async function runFlush(): Promise<FlushResult | null> {
 // Triggers
 // ============================================================================
 
+// A focus or timer can join a push that already took its snapshot. If that
+// batch settled cleanly, a later edit may still be waiting. Give only those
+// new events one turn. Never repeat a failed or partly settled batch here.
+function pushOnTrigger(): void {
+  void flushOutbox().then(async result => {
+    if (result && result.pushed > 0 && result.remaining === 0 && result.error === null && await outboxSize() > 0) {
+      await flushOutbox()
+    }
+  }).catch(() => undefined)
+}
+
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
@@ -399,7 +407,7 @@ export function scheduleFlush(): void {
     flushTimer = null
     // The reason already went into `lastBackupError`; a timer callback has
     // nobody to rethrow to.
-    void flushOutbox().catch(() => undefined)
+    pushOnTrigger()
   }, FLUSH_DEBOUNCE_MS)
 }
 
@@ -419,7 +427,7 @@ export function installSyncTriggers(options: SyncTriggerOptions = {}): () => voi
   const { onSynced } = options
 
   const push = () => {
-    void flushOutbox().catch(() => undefined)
+    pushOnTrigger()
   }
 
   const pull = () => {

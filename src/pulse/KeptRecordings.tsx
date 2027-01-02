@@ -19,6 +19,7 @@ import { Section } from '../components/Section';
 import { dayKey, timeLabel } from '../lib/calendar';
 import { formatShortDate, getToday } from '../utils/dates';
 import { announceCaptureChanged } from './changes';
+import { RetryWords } from './RetryWords';
 import { ClipPlayer } from './ClipPlayer';
 import { NOTICE_TEXT, noticeForUnheard } from './copy';
 import { WORDS_DELAY_MS } from './limits';
@@ -154,6 +155,12 @@ function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
 
   const { audio } = capture;
   /** The owner's tap: this one recording, sent once, and its words written beside it to be checked. */
+  const stopReading = () => {
+    out.current?.abort();
+    out.current = null;
+    setReading(false);
+    setUnheard(null);
+  };
   const hear = async () => {
     if (reader === null || audio === null || reading) return;
     const control = new AbortController();
@@ -163,6 +170,7 @@ function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
     try {
       const { mime, durationMs } = audio;
       const sound = { blob: new Blob([await loadSound(id)], { type: mime }), mime, durationMs };
+      if (control.signal.aborted) return;
       const read = await reader.transcribe(sound, control.signal);
       if (control.signal.aborted) return;
       if (read.text === null) setUnheard(read.why);
@@ -207,7 +215,7 @@ function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
           {typing ? null : (
             <button
               type="button"
-              onClick={() => setTyping(true)}
+              onClick={() => { stopReading(); setTyping(true); }}
               aria-label={`${isBlank(capture.text) ? 'type out' : 'finish'} ${name}`}
               className="py-2 text-accent hover:underline"
             >
@@ -220,6 +228,7 @@ function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
             describe={name}
             className="py-2 text-text-muted transition-colors hover:text-text data-[asked]:text-error"
             onConfirm={() => {
+              stopReading();
               setFailed(false);
               discard(id).catch(() => setFailed(true));
             }}
@@ -237,6 +246,16 @@ function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
       ) : isBlank(capture.text) ? null : (
         <p className="font-read text-base text-text">{capture.text}</p>
       )}
+      {!typing && reader && audio && !isBlank(capture.text) && !reading ? (
+        <RetryWords key={id} request={async signal => {
+          const blob = new Blob([await loadSound(id)], { type: audio.mime });
+          if (signal.aborted) return { text: null, why: 'abandoned' };
+          return reader.transcribe({ blob, mime: audio.mime, durationMs: audio.durationMs }, signal);
+        }} applyTranscript={async text => {
+          await keepWords({ id, at }, { text, heardBy: reader.label });
+          announceCaptureChanged();
+        }} />
+      ) : null}
       {heardBy !== null && !isBlank(capture.text) ? (
         <p className="text-xs text-text-muted">heard by {heardBy}. it can be wrong: read it before you save.</p>
       ) : null}

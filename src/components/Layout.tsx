@@ -141,9 +141,9 @@ export function Layout({ currentView, onViewChange, onCapture, children }: Layou
       </main>
 
       {/* On an ordinary day the backup is the last quiet line of the page. */}
-      {pinned ? null : (
+      {pinned || currentView === 'settings' ? null : (
         <footer className="shell-column shell-backup">
-          <BackupStatus setUp={currentView === 'settings'} />
+          <BackupStatus setUp={false} />
         </footer>
       )}
 
@@ -161,7 +161,7 @@ export function Layout({ currentView, onViewChange, onCapture, children }: Layou
         <div ref={setDock} className="shell-column" />
         {pinned ? (
           <footer className="shell-column shell-backup shell-trouble">
-            <BackupStatus setUp={currentView === 'settings'} />
+            <BackupStatus setUp={false} />
           </footer>
         ) : null}
         <div className="lk shell-dock">

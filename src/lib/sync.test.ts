@@ -374,6 +374,18 @@ describe('pulling the journal down', () => {
     )
   })
 
+  it('recovers an older path missing from a warm device and fetches it only once', async () => {
+    await setToken(TOKEN)
+    await setState({})
+    await putCachedFile({ path: paths.current, text: '', sha: 'stale', fetchedAt: 1 })
+    await setMeta('pulledWholeAt', Date.now())
+    const remote = remoteWithEverything()
+
+    expect(await syncDown()).toEqual({ cold: false, listed: 4, fetched: 4 })
+    expect(await syncDown()).toEqual({ cold: false, listed: 4, fetched: 0 })
+    expect(remote.gets.filter(path => path === paths.old)).toHaveLength(1)
+  })
+
   it('fetches only the current and previous month once the device is warm', async () => {
     await setToken(TOKEN)
     // Warm: something folded, and something cached. The cached file is the old
@@ -954,6 +966,34 @@ describe('the sync triggers', () => {
     teardown()
   })
 
+  it('includes an edit that arrived while the previous push was waiting for its answer', async () => {
+    await queueOneEdit()
+    const remote = fakeGitHub()
+    const send = globalThis.fetch
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await send(input, init)
+      if (init?.method === 'PUT') await held
+      return response
+    })
+    const teardown = installSyncTriggers()
+    try {
+      window.dispatchEvent(new Event('pagehide'))
+      await until(() => remote.puts.length === 1, 'the initial push')
+      await enqueue([upsert({ id: 'b', seq: 2, device: 'laptop', ts: midMonth(CURRENT_MONTH) })])
+      window.dispatchEvent(new Event('focus'))
+      release()
+      await until(() => remote.puts.length === 2, 'the edit made during the push')
+      await flushOutbox()
+      expect(await outboxSize()).toBe(0)
+      expect(remote.puts).toHaveLength(2)
+    } finally {
+      release()
+      teardown()
+    }
+  })
+
   it('stops listening once torn down', async () => {
     await queueOneEdit()
     fakeGitHub()
@@ -998,7 +1038,9 @@ describe('the sync triggers', () => {
     vi.useRealTimers()
 
     await until(() => remote.puts.length === 1, 'the debounced push')
-    expect(await outboxSize()).toBe(0)
+    // The fake records the PUT before IndexedDB commits its acknowledgement.
+    await vi.waitFor(async () => expect(await outboxSize()).toBe(0))
+    expect(remote.puts).toHaveLength(1)
   })
 })
 

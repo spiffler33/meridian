@@ -64,14 +64,17 @@ test.describe('B1. The start of the week', () => {
     // The field came over from the old database and has not been honoured since. It is not a choice anybody made lately.
     const old = new CompassDevice().profile(sgt('2026-08-01', '09:00'), { display_name: 'Test Owner', week_starts_on: 0 })
     await seed(page, wire, { name: 'old-profile', at: sgt('2027-01-12', '14:15'), events: old.events }, '/#view=settings')
+    await page.getByRole('button', { name: 'My day', exact: true }).click()
     await expect.poll(() => weekBeginsOn(page)).toEqual(['monday'])
   })
 
   test('once chosen, is still chosen after a restart, and is in the journal', async ({ page, wire }) => {
     await seed(page, wire, fresh(), '/#view=settings')
+    await page.getByRole('button', { name: 'My day', exact: true }).click()
     await choose(page, 'sunday')
     await expect.poll(() => weekBeginsOn(page)).toEqual(['sunday'])
     await launch(page, '/#view=settings')
+    await page.getByRole('button', { name: 'My day', exact: true }).click()
     await expect.poll(() => weekBeginsOn(page), { timeout: 3_000 }).toEqual(['sunday'])
     const written = (await queuedEvents(page)).filter(event => event.entity === 'directionPrefs')
     expect(written.at(-1)?.fields).toMatchObject({ weekStart: 7 })

@@ -20,6 +20,7 @@ const PROFILE = readFileSync(join(REPO_ROOT, 'docs/meridian-2027/examples/settin
 async function bringIn(page: Page): Promise<void> {
   await startClock(page, sgt('2027-03-10', '10:00'))
   await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Sync & backup', exact: true }).click()
   await page.getByRole('region', { name: 'Settings file', exact: true }).getByRole('button', { name: 'Import settings' }).click()
   const sheet = page.getByRole('dialog')
   await sheet.getByLabel('Or paste its text').fill(PROFILE)

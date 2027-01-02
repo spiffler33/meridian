@@ -132,6 +132,7 @@ test('the live build, this one, a day in it, back again, and forward: nothing is
 
   // ── A day in it ─────────────────────────────────────────────────────────
   await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Sync & backup', exact: true }).click()
   await page.getByRole('button', { name: 'Import settings' }).click()
   const sheet = page.getByRole('dialog')
   await sheet.getByLabel('Or paste its text').fill(OF_THE_NEW_KIND)

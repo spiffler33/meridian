@@ -157,8 +157,15 @@ export function useBackupTrouble(): boolean {
   return health === 'failed' || stateFailed;
 }
 
+// The settings row observes the same persisted failures as the pinned alert.
+export function useBackupSnapshot() {
+  return useSyncExternalStore(subscribe, readSnapshot);
+}
+
+export const refreshBackup = refresh;
+
 /** Push whatever is queued. Never throws: the outcome lands in the status line. */
-async function retryBackup(): Promise<void> {
+export async function retryBackup(): Promise<void> {
   if (snapshot.retrying) return;
   publish({ ...snapshot, retrying: true });
   try {
@@ -291,7 +298,7 @@ function statusLine(snap: BackupSnapshot, nowMs: number): Line {
  * that was never asked to have one has nothing wrong with it, and was being told
  * so at the foot of every page. A failure is said wherever this stands.
  */
-export function BackupStatus({ setUp = true }: { setUp?: boolean }) {
+export function BackupStatus({ setUp = true, inPanel = false }: { setUp?: boolean; inPanel?: boolean }) {
   const snap = useSyncExternalStore(subscribe, readSnapshot);
   const [now, setNow] = useState(() => Date.now());
 
@@ -340,7 +347,7 @@ export function BackupStatus({ setUp = true }: { setUp?: boolean }) {
       )}
       {/* A plain link: every view keeps its address, so this needs nothing
           handed to it and works wherever the line is shown, the lake included. */}
-      {line.settings && (
+      {line.settings && !inPanel && (
         <a href="#view=settings" className="text-accent underline underline-offset-2">
           settings
         </a>

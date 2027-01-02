@@ -75,12 +75,22 @@ export function direction(page: Page): Direction {
 export async function inSettings(page: Page, title: string): Promise<Locator> {
   const settings = page.getByRole('main', { name: 'Settings' })
   if ((await settings.count()) === 0) await launch(page, '/#view=settings')
-  const region = settings.getByRole('region', { name: title, exact: true })
+  const panel = title === 'Work morning' ? 'My day' : title === 'Settings file' ? 'Sync & backup' : 'Advanced'
+  const sheet = page.getByRole('dialog', { name: panel, exact: true })
+  if (!(await sheet.isVisible())) {
+    const current = page.getByRole('dialog')
+    if (await current.count()) {
+      await current.getByRole('button', { name: 'Close', exact: true }).first().click()
+      await expect(current).toHaveCount(0)
+    }
+    await settings.getByRole('button', { name: panel }).click()
+  }
+  const region = sheet.getByRole('region', { name: title, exact: true })
   await expect(region).toBeVisible()
   return region
 }
 
-/** The assistant's section, under "In and out". */
+/** The assistant's section, under Advanced. */
 export const assistant = (page: Page): Promise<Locator> => inSettings(page, 'Assistant')
 
 /** Direction is up, its first read has landed, and its type has loaded. */

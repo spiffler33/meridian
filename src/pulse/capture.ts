@@ -40,7 +40,7 @@ import { createReadingActs } from './readingActs';
 import type { ReadingActs } from './readingActs';
 import { recordingReader } from './reader';
 import { pulseSetup } from './provider';
-import type { RecordedSound, RecordingReader } from './transcription';
+import type { RecordedSound, RecordingReader, Transcribed } from './transcription';
 
 export interface Capture extends ReadingActs {
   getState: () => CaptureState;
@@ -68,6 +68,9 @@ export interface Capture extends ReadingActs {
    * beside it, and it is not already out.
    */
   getCanHear: () => boolean;
+  getVoiceReady: () => boolean;
+  refreshReader: () => Promise<void>;
+  retryWords: (id: string, signal: AbortSignal) => Promise<Transcribed>;
   getTextOnly: () => boolean;
   /** Send the recording in the sheet for its words. The owner's tap, and one request. */
   hear: () => void;
@@ -424,6 +427,29 @@ export function createCapture(notes?: NoteReader): Capture {
     }
   }
 
+  // A retry is read-only. Keep the original ID through the async boundary.
+  async function retryWords(id: string, signal: AbortSignal): Promise<Transcribed> {
+    const by = reader;
+    const { clip } = state;
+    const valid = () => isOpen && state.capture?.id === id && state.phase === 'recorded' && !signal.aborted;
+    if (!valid() || !by || !clip) return { text: null, why: 'abandoned' };
+    if (reading.has(id) || finishing.has(id)) return { text: null, why: 'busy' };
+    const out = new AbortController();
+    const abort = () => out.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    reading.set(id, out);
+    try {
+      const sound = await soundInSheet(id, clip.durationMs);
+      if (!valid() || out.signal.aborted) return { text: null, why: 'abandoned' };
+      if (!sound) return { text: null, why: 'failed' };
+      const read = await by.transcribe(sound, out.signal);
+      return valid() && !out.signal.aborted ? read : { text: null, why: 'abandoned' };
+    } finally {
+      signal.removeEventListener('abort', abort);
+      if (reading.get(id) === out) reading.delete(id);
+    }
+  }
+
   /** The owner's tap on "turn into words": one request for the recording beside the field. */
   function hear(): void {
     const by = reader;
@@ -681,6 +707,9 @@ export function createCapture(notes?: NoteReader): Capture {
     save,
     discard,
     getTextOnly: () => textOnly,
+    getVoiceReady: () => reader !== null,
+    refreshReader: async () => { await findReader(); findWhetherRead(); },
+    retryWords,
     getCanHear: () => reader !== null && isOpen && canAskForWords(state),
     hear,
     readAgain: acts.readAgain,

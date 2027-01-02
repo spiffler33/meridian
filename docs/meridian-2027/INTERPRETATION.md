@@ -4,10 +4,10 @@ The owner says something once, and it can hold several facts. This is how those
 words become facts, who may read them, what leaves the device, and how the
 reader that runs on a server of the owner's own would be switched on.
 
-**Status.** Everything here is built and tested against stand-ins. No reader has
-ever been asked anything for real. Nothing is deployed, no account or key has
-been made, and the page's Content-Security-Policy is unchanged. Nothing is
-switched on by default, and with nothing on, nothing is sent.
+**Sprint 3.** Settings → Pulse has a single choice on this device. An existing
+OpenAI key supports the complete flow. Claude supports typed notes. The optional
+Worker described further down is a separate text-only prototype. The tests use
+stand-ins and never call a paid service. See [the release checks](review/SPRINT-3.md).
 
 | File | What |
 |---|---|
@@ -17,7 +17,9 @@ switched on by default, and with nothing on, nothing is sent.
 | `src/services/interpretationRelay.ts` | The app's half of the owner's own service |
 | `worker/interpret.ts` | The service's half. Not to be confused with `worker/relay.ts`, the proof for the assistant exchange |
 | `src/services/interpretationClaude.ts` | Claude, asked from the page. Can be deleted by itself |
-| `src/pulse/InterpretationSettings.tsx` | The choice, in Settings |
+| `src/services/interpretationOpenAI.ts` | Direct reading of saved text through the Responses API |
+| `src/pulse/openaiSpeech.ts` | Transcription of a recorded clip |
+| `src/pulse/CaptureSettings.tsx` and `src/pulse/provider.ts` | Setup and device selection |
 
 ## The contract
 
@@ -49,9 +51,11 @@ spent. A day nobody named is never filled in.
   from another device, a note that failed to save, or a transcript not yet saved.
 - No automatic retry, for any reason. A failure says its kind and the note stays.
 
-**The coder is a different job.** With a Claude key saved, `coder.ts` labels each
-note for the ledger. It is unchanged. With a reader on as well, a saved note is
-sent once to each, and each is charged for.
+**One reading per saved text.** The direct OpenAI and Claude readers request the
+ledger and proposed changes together. For voice, transcription happens first,
+when the owner stops a complete recording. Each explicit retry under More makes
+another transcription request, with a choice before replacement. Selecting a
+candidate leaves it a draft. The audio never goes to the text reader.
 
 The tests count requests: `src/pulse/billing.test.tsx`,
 `src/services/interpretation.test.ts`, `src/services/interpretationClaude.test.tsx`,
@@ -81,23 +85,21 @@ how a goal is counted. `counted` only helps with the reading.
 
 ## The providers
 
-One at a time. Switching one on looks at it first, without a note and without a
-charge, and leaves things as they were unless it answers as itself.
+With one saved key, Pulse uses it. With both, the owner chooses once.
+OpenAI is the initial choice with both keys unless an explicit provider was selected.
+An explicit pause persists. There is no fallback to browser speech or to the other
+provider if a request fails. Checking a key does not test transcription accuracy.
 
-| Provider | Needs | Who is charged |
-|---|---|---|
-| **Nothing** (the default) | nothing | nobody. What a note changes is chosen by hand |
-| **Your own service**, which asks OpenAI | the Worker below, deployed; its address and key in Settings | the OpenAI API account, for each note, by the text in and out. Cloudflare by its own plan |
-| **Claude**, from the page | the Claude API key already in Settings | the Anthropic API account, for each note, beside what the coder costs |
+| Choice | What runs |
+|---|---|
+| No key or paused | Local capture, playback, typing and manual checks. An existing legacy text service can still run without a direct key unless paused. |
+| OpenAI | One audio request after a completed recording, then one text request after Save. Typed entries only need the second request. |
+| Claude | One text request after Save. No recording through Claude. |
+| Legacy service | Only for previously configured devices without a direct selection. No setup form on the main Settings screen. |
 
-A subscription to a chat app does not by itself pay for its API. No price is
-given here, because none has been measured.
+Provider API usage is billed separately. Manage or pause it in Settings → Pulse → Manage keys.
 
-Claude from the page is an addition beyond the brief, so that notes can be read
-without deploying anything. It uses the coder's model and a host the policy
-already allows. To remove it, delete its file and its test.
-
-## Switching on the Worker
+## Historical setup for the optional text Worker
 
 **Nobody has performed any of these steps.** They are written from Cloudflare's
 and OpenAI's documents and from this code, and the first time through is the
@@ -213,21 +215,17 @@ If the first gives a page or a `404`, the route is not in front of the site. If
 it goes on saying `disabled` once enabled, one of the names above is missing or
 unfit. It does not say which.
 
-### 4. Switch it on
+### 4. Current app compatibility
 
-In Settings, under "what a note says": enter the address (the app's own, for the
-first way) and the key, save, and choose "your own service". It is looked at
-first and stays off if it does not answer.
-
-Then save one made-up note. **This is the first thing that is charged for.** Look
-at what the receipt says and at the usage in the OpenAI account. Until somebody
-has done that and written it down, nothing may say that this works.
+The direct provider picker supersedes the old address and service-key form.
+The app can read existing relay settings. A new integration would require a
+separate change. Do not enter a provider key as a relay key.
 
 ### 5. Switch it off
 
 Fastest first. Any one of them is enough.
 
-1. In Settings, choose "nothing". Nothing more is sent from that device.
+1. In Settings → Pulse → Manage keys, choose Pause Pulse AI.
 2. Remove `NOTE_READER_ENABLED` and deploy. Every request is refused, and the app
    says so and keeps the note.
 3. Revoke the OpenAI key. Do this first if it may have been seen, and replace

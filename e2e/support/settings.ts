@@ -15,6 +15,7 @@ export type Keep = 'This device only' | 'My journal, on all my devices'
 /** Open the sheet, give it the file, and look at what it says it would do. */
 export async function previewOf(page: Page, text: string, by: 'paste' | 'file' = 'paste'): Promise<Locator> {
   await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Sync & backup', exact: true }).click()
   await page.getByRole('button', { name: 'Import settings' }).click()
   const sheet = page.getByRole('dialog', { name: 'Import settings' })
   if (by === 'file') {
@@ -43,6 +44,7 @@ export async function bringIn(page: Page, text: string, keep: Keep, by: 'paste' 
 /** What Export hands the browser, read back. */
 export async function exported(page: Page): Promise<Record<string, unknown> & { goals: Record<string, unknown>[] }> {
   await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Sync & backup', exact: true }).click()
   const handed = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export settings' }).click()
   return JSON.parse(readFileSync(await (await handed).path(), 'utf8'))

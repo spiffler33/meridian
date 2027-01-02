@@ -21,6 +21,10 @@
 import type { Page } from '@playwright/test'
 
 import config from '../../playwright.config'
+import { MORNING_PARTS, PLAN, TODAY, morningAndPlan } from '../fixtures/compass'
+import { daysFrom } from '../support/compass'
+import { drawn, openLight } from '../support/habits'
+import { done, receiptOf } from '../support/notes'
 import { walkthroughB } from '../fixtures/scenarios'
 import { sceneReady } from '../support/scene'
 import type { Scene } from '../support/scene'
@@ -80,18 +84,23 @@ async function speak(page: Page, parts: Scene, forMs = 2_600): Promise<void> {
   await page.waitForTimeout(forMs)
 }
 
-test('one stop sends the recording once, and its words are a draft until they are saved', async ({ page, wire }) => {
+function analysed(values: Record<string, unknown> = {}) {
   const text = JSON.stringify({
     observations: [], intentions: [], morning: [], contexts: [], commitments: [],
     ledger: {
       signal: 'note', domain: 'garden', activity: null, people: [],
       span: { start: null, end: null, approx: false }, nutrition: null, corrections: [],
     },
+    ...values,
   })
-  const received = listen(wire, request => request.path === TRANSCRIPTIONS ? words('The kite permit came back stamped') : {
+  return {
     status: 200,
     body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] },
-  })
+  }
+}
+
+test('one stop sends the recording once, and its words are a draft until they are saved', async ({ page, wire }) => {
+  const received = listen(wire, request => request.path === TRANSCRIPTIONS ? words('The kite permit came back stamped') : analysed())
   await seed(page, wire, device())
   const parts = await sceneReady(page)
   expect(wire.calls(OPENAI_HOST), 'nothing is asked of it for opening the app').toEqual([])
@@ -273,12 +282,13 @@ test('Settings: the key is kept on this device, checked without spending, and sw
   const received = listen(wire, request => (models.includes(request.path) ? { status: 200, body: {} } : { status: 404 }))
   await seed(page, wire, device({}))
   await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Pulse', exact: true }).click()
   await page.getByRole('button', { name: 'Add OpenAI key' }).click()
   const key = page.getByLabel('OpenAI API key')
   await expect(key).toHaveAttribute('type', 'password')
   await key.fill(KEY)
   await page.getByRole('button', { name: 'Save key' }).click()
-  await expect(page.getByText('OpenAI · Voice and notes')).toBeVisible()
+  await expect(page.getByRole('dialog', {name:'Pulse'}).getByText('OpenAI · Voice and notes')).toBeVisible()
   expect(wire.calls(OPENAI_HOST)).toEqual([])
   const check = page.getByRole('button', { name: 'Check OpenAI key' })
   if (!(await check.isVisible())) await page.getByText('Manage keys').click()
@@ -291,7 +301,7 @@ test('Settings: the key is kept on this device, checked without spending, and sw
     expect(row.method).toBe('GET')
   }
   await page.reload()
-  await expect(page.getByText('OpenAI · Voice and notes')).toBeVisible()
+  await expect(page.getByRole('dialog', {name:'Pulse'}).getByText('OpenAI · Voice and notes')).toBeVisible()
   const meta = await readStore<unknown>(page, 'meta')
   expect(meta.find(row => row.key === 'openaiApiKey')?.value).toBe(KEY)
   expect(await queuedEvents(page)).toEqual([])
@@ -301,11 +311,12 @@ test('Settings: the key is kept on this device, checked without spending, and sw
 test('one choice persists across reopening and Claude mode keeps the microphone closed', async ({ page, wire }) => {
   await seed(page, wire, device({ openaiApiKey: KEY, claudeApiKey: 'synthetic-claude-key' }))
   await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Pulse', exact: true }).click()
   const chooser = page.getByRole('group', { name: 'Use for Pulse' })
   await expect(chooser.getByRole('radio', { name: 'OpenAI' })).toBeChecked()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await chooser.getByRole('radio', { name: 'Claude' }).click()
-  await expect(page.getByText('Claude · Text only')).toBeVisible()
+  await expect(page.getByRole('dialog', {name:'Pulse'}).getByText('Claude · Text only')).toBeVisible()
   await page.reload()
   await expect(chooser.getByRole('radio', { name: 'Claude' })).toBeChecked()
   await launch(page)
@@ -315,4 +326,95 @@ test('one choice persists across reopening and Claude mode keeps the microphone 
   await expect(sheet.getByRole('button', { name: 'Record', exact: true })).toHaveCount(0)
   await expect(sheet.getByRole('textbox', { name: 'The note' })).toBeEditable()
   expect(wire.calls()).toEqual([])
+})
+
+test('a second transcript is a choice, uses the same recording and saves just once', async ({ page, wire }) => {
+  const received = listen(wire, (request, n) => request.path === TRANSCRIPTIONS
+    ? words(n === 1 ? 'I read for fifteen' : 'I read for fifty minutes') : analysed())
+  await seed(page, wire, device())
+  const parts = await sceneReady(page)
+  const { sheet } = parts
+  await speak(page, parts)
+  await sheet.getByRole('button', { name: 'Stop recording' }).click()
+  const note = sheet.getByRole('textbox', { name: 'The note' })
+  await expect(note).toHaveValue('I read for fifteen')
+  const [original] = await kept(page)
+  await note.fill('My corrected draft')
+  for (const choice of ['Keep my edits', 'Use new transcript']) {
+    await sheet.getByText('More', { exact: true }).click()
+    await sheet.getByRole('button', { name: 'Retry transcription' }).click()
+    await expect(sheet.getByText('I read for fifty minutes', { exact: true })).toBeVisible()
+    await expect(note).toHaveValue('My corrected draft')
+    await sheet.getByRole('button', { name: choice }).click()
+    await expect(note).toHaveValue(choice === 'Keep my edits' ? 'My corrected draft' : 'I read for fifty minutes')
+    expect((await kept(page)).map(draft => draft.id)).toEqual([original.id])
+    expect(await queuedEvents(page)).toEqual([])
+  }
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Saved' })).toBeVisible()
+  await expect.poll(() => received.map(r => r.path)).toEqual([TRANSCRIPTIONS, TRANSCRIPTIONS, TRANSCRIPTIONS, '/v1/responses'])
+  const notes = (await queuedEvents(page)).filter(row => row.entity === 'pulse' && row.fields?.text)
+  expect(notes).toHaveLength(1)
+  expect(notes[0].fields?.text).toBe('I read for fifty minutes')
+})
+
+test('one spoken update covers the morning, brightens a light and counts once in the month and Year', async ({ page, wire }) => {
+  const line = 'I planned the day, sent the replies, gave the team direction and finished the harbour drawing'
+  listen(wire, request => request.path === TRANSCRIPTIONS ? words(line) : analysed({
+    morning: [{ partIds: MORNING_PARTS.map(part => part.id), day: TODAY, wording: line }],
+    observations: [{ goalId: PLAN.id, alsoPossible: [], state: 'done', basis: 'stated',
+      when: { extent: 'day', from: TODAY, to: null }, times: null, amount: null, wording: 'planned the day' }],
+  }))
+  await seed(page, wire, { ...morningAndPlan(), meta: { openaiApiKey: KEY } })
+  const parts = await sceneReady(page)
+  const before = (await drawn(page, 'Work')).glow
+  const { sheet } = parts
+  await speak(page, parts, 6_000)
+  await expect(sheet.getByRole('button', { name: 'Stop recording' })).toBeVisible()
+  expect(wire.calls(OPENAI_HOST)).toEqual([])
+  await sheet.getByRole('button', { name: 'Stop recording' }).click()
+  await expect(sheet.getByRole('textbox', { name: 'The note' })).toHaveValue(line)
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Saved' })).toBeVisible()
+  const receipt = receiptOf(sheet)
+  await expect(receipt.status).toHaveText(/^Read by OpenAI\. /)
+  for (const item of [PLAN.name, 'Work morning']) {
+    await receipt.offer(item).click()
+    await expect(receipt.undo(item)).toBeVisible()
+  }
+  await done(page)
+  await expect(parts.heading).toContainText('Open until 18:30')
+  await expect(parts.pill).toHaveAccessibleName(/^18:30 Late call,/)
+  await page.clock.runFor(4000)
+  expect((await drawn(page, 'Work')).glow).toBeGreaterThan(before)
+  const work = await openLight(page, 'Work')
+  await expect(work.row(PLAN.name).circle).toBeChecked()
+  const month = await work.month(PLAN.name)
+  expect((await month.days(daysFrom('2027-01-01', TODAY))).confirmed).toEqual([TODAY])
+  await launch(page, '/#view=habits&date=' + TODAY)
+  const day = page.getByRole('dialog')
+  await expect(day.getByRole('heading', { name: 'Note', exact: true })).toBeVisible()
+  await expect(day).toContainText(PLAN.name)
+  expect((await queuedEvents(page)).filter(row => row.entity === 'pulse' && row.fields?.text)).toHaveLength(1)
+  expect(wire.calls(OPENAI_HOST).map(row => row.path)).toEqual([TRANSCRIPTIONS, '/v1/responses'])
+})
+
+test('adding voice after recording keeps the clip local until an explicit request', async ({ page, wire }) => {
+  listen(wire, () => words('A local recording'))
+  await seed(page, wire, device({}))
+  const parts = await sceneReady(page)
+  await speak(page, parts)
+  const { sheet } = parts
+  await sheet.getByRole('button', { name: 'Stop recording' }).click()
+  await sheet.getByText('Set up voice', { exact: true }).click()
+  await sheet.getByRole('button', { name: 'Add OpenAI key' }).click()
+  await sheet.getByLabel('OpenAI API key').fill(KEY)
+  await sheet.getByRole('button', { name: 'Save key' }).click()
+  const send = sheet.getByRole('button', { name: 'Turn into words' })
+  await expect(send).toBeVisible()
+  expect(wire.calls(OPENAI_HOST)).toEqual([])
+  await send.click()
+  await expect(sheet.getByRole('textbox', { name: 'The note' })).toHaveValue('A local recording')
+  expect(wire.calls(OPENAI_HOST).map(row => row.path)).toEqual([TRANSCRIPTIONS])
+  expect(await queuedEvents(page)).toEqual([])
 })

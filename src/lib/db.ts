@@ -544,6 +544,15 @@ export function setMeta(key: MetaKey, value: unknown): Promise<void> {
   })
 }
 
+// Reloading between two transactions could leave a failure with no reason.
+export function setBackupFailure(detail: string, kind: string | null): Promise<void> {
+  return write(META, store => {
+    store.put(detail, 'lastBackupError')
+    if (kind === null) store.delete('lastBackupErrorKind')
+    else store.put(kind, 'lastBackupErrorKind')
+  })
+}
+
 export function deleteMeta(key: MetaKey): Promise<void> {
   return write(META, (s) => {
     s.delete(key)

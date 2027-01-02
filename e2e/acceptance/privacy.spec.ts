@@ -180,7 +180,8 @@ test('nothing is recognised, and no recogniser is even made, unless it was switc
 
   // And the owner is told where the words would go before it can be switched on.
   await launch(page, '/#view=settings')
-  await expect(page.getByText(/may send what you say/)).toBeVisible()
+  await page.getByRole('button', { name: 'Pulse', exact: true }).click()
+  await expect(page.getByText(/Only OpenAI receives audio/)).toBeVisible()
 })
 
 test('a settings file holds what it says and no secret', async ({ page, wire }) => {

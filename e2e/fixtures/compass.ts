@@ -540,6 +540,16 @@ export const oneLateCall = (at: number) =>
     calendars: EVERY_CALENDAR,
   })
 
+/** First check of the month, while the work window is still open. */
+export function morningAndPlan(at = sgt(TODAY, '13:45')): Scenario {
+  const device = countables(new CompassDevice(), [PLAN.id])
+  device.directionPrefs(sgt('2027-01-05', '09:00'), {
+    mapCalendars: CALENDAR_AREAS,
+    workMorning: { enabled: true, window: { startMin: 540, endMin: 840, days: [1, 2, 3, 4, 5] }, parts: [...MORNING_PARTS] },
+  })
+  return { name: 'morning-and-plan', at, events: device.events, mirror: oneLateCall(at), tokens: { mirror: true } }
+}
+
 /** Tuesday at eleven: the morning is protected until noon, and there is that one call. */
 export function workingMorning(at = sgt(TODAY, '11:00')): Scenario {
   const device = countables(new CompassDevice(), [PLAN.id])

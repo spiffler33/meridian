@@ -207,14 +207,14 @@ describe('recording', () => {
     expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ why: 'stopped' }));
   });
 
-  it('collects the last piece even if the stop event is over two seconds late', async () => {
+  it.each([1999, 2001, 2500])('keeps a final piece arriving %ims after Stop', async (delay) => {
     FakeMediaRecorder.neverStops = true;
     const { recorder, pieces, onEnd } = await recording();
     const media = microphone.recorder();
     media.hear(1);
     recorder.stop();
     expect(microphone.released()).toBe(true);
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(delay);
     expect(onEnd).not.toHaveBeenCalled();
     media.hear(2);
     media.onstop?.();

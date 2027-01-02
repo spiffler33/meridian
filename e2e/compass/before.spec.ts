@@ -93,6 +93,7 @@ test('a blank device restores the file the journal began with, whole, and lights
 async function openImport(page: Page, where: 'direction' | 'settings'): Promise<void> {
   if (where === 'direction') await directionReady(page)
   else await launch(page, '/#view=settings')
+  await page.getByRole('button', { name: 'Sync & backup', exact: true }).click()
   await page.getByRole('region', { name: 'Settings file', exact: true }).getByRole('button', { name: 'Import settings' }).click()
 }
 

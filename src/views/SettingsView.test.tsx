@@ -21,6 +21,7 @@ vi.mock('../services/data', async (importOriginal) => {
 });
 
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
+import { resetLayersForTest } from '../lib/layers';
 import { closeDb, peekOutbox } from '../lib/db';
 import { resetSession } from '../lib/entities';
 import { updateProfile } from '../services/data';
@@ -39,6 +40,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  history.replaceState(null, '', '#view=settings');
+  resetLayersForTest();
   resetSession();
   await closeDb();
   await new Promise<void>((resolve, reject) => {
@@ -69,6 +72,7 @@ function show(): void {
 /** The page, once the local store has been read. */
 async function open(): Promise<HTMLElement> {
   show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Advanced' }));
   return waitFor(() => section('shortcuts'));
 }
 
@@ -93,6 +97,7 @@ describe('the day a week begins on', () => {
         </AppProvider>
       </ThemeProvider>
     );
+    fireEvent.click(await screen.findByRole('button', { name: 'My day' }));
     const chosen = await screen.findByRole('radio', { name: 'Monday' });
     expect(chosen).toBeChecked();
 
@@ -117,6 +122,7 @@ describe('a store that will not answer', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     show();
 
+    fireEvent.click(await screen.findByRole('button', { name: 'My day' }));
     const target = await screen.findByRole('spinbutton', { name: 'daily kcal target' });
     await waitFor(() => expect(target).toHaveAttribute('placeholder', 'not read yet'));
     expect(target).toHaveAttribute('readonly');
@@ -128,6 +134,9 @@ describe('the list of shortcuts', () => {
     await open();
     const claimed = [...section('shortcuts').querySelectorAll('.grid > span:first-child')].map((cell) => cell.textContent);
 
+    cleanup();
+    history.replaceState(null, '', '#view=settings');
+    resetLayersForTest();
     const act = vi.fn();
     renderHook(() =>
       useKeyboardShortcuts({

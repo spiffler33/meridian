@@ -1,19 +1,19 @@
-/**
- * Settings — what is set up once and left alone.
- *
- * How it works, what goes in and out as a file, what it is connected to, and
- * what this device has to say for itself, in that order. It hangs off Direction
- * and is on no menu. The file it came from offered three personalities and a
- * list of ten habits to go back to; neither is here, and what was chosen or
- * written for them stays in the journal.
- */
+/** Three everyday decisions, with setup and maintenance off the first screen. */
 
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { useTheme, THEMES } from '../store/ThemeContext';
 import { savePreferences } from '../services/direction';
-import { clearToken, getDeviceId, getToken, requestPersistence, setMeta, setToken } from '../lib/db';
+import { clearToken, getDeviceId, getToken, outboxSize, requestPersistence, setMeta, setToken } from '../lib/db';
 import { Section } from '../components/Section';
+import { BackupStatus, refreshBackup, retryBackup, useBackupSnapshot } from '../components/BackupStatus';
+import { syncDown } from '../lib/sync';
+import { subscribeSession } from '../lib/entities';
+import { pulseSetup } from '../pulse/provider';
+import { chosenInterpreter, relay } from '../services/interpretationProviders';
+import { SettingsPanel } from './SettingsPanel';
+import { areaLabel, timeWords, windowWords } from './direction/words';
+import type { Preferences } from '../direction/types';
 import { CaptureSettings } from '../pulse/CaptureSettings';
 import { NewslettersSettings } from '../components/NewslettersSettings';
 import { CalendarSettings } from '../components/CalendarSettings';
@@ -109,8 +109,101 @@ function WeekStart() {
   );
 }
 
+function daySummary(preferences: Preferences): string {
+  const lens = preferences.workMorning;
+  if (!lens?.enabled) return 'Week starts ' + WEEK_STARTS.find(day => day.day === (preferences.weekStart ?? 1))?.name;
+  const { days, endMin } = lens.window;
+  const label = areaLabel(preferences.labels, 'work');
+  if (days?.length === 5 && [1, 2, 3, 4, 5].every(d => days.includes(d))) {
+    return 'Weekdays · ' + label + ' until ' + timeWords(endMin);
+  }
+  return label + ' · ' + windowWords(lens.window);
+}
+
+function usePulseSummary() {
+  const [summary, setSummary] = useState('Reading settings…');
+  useEffect(() => {
+    let live = true;
+    const read = () => {
+      void Promise.all([pulseSetup(), chosenInterpreter()]).then(([setup, selected]) => {
+        if (!live) return;
+        setSummary(setup.active === 'openai' ? 'OpenAI · Voice and notes' :
+          setup.active === 'claude' ? 'Claude · Text only' :
+          setup.paused ? 'AI paused' : selected === relay ? 'Connected note service' : 'No key saved');
+      }, () => { if (live) setSummary('Could not read settings'); });
+    };
+    read();
+    window.addEventListener('focus', read);
+    return () => { live = false; window.removeEventListener('focus', read); };
+  }, []);
+  return [summary, setSummary] as const;
+}
+
+function JournalSummary({ tokenStored, children }: { tokenStored: boolean; children: React.ReactNode }) {
+  const { rereadRecords } = useApp();
+  const snap = useBackupSnapshot();
+  const [pending, setPending] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, say] = useState('');
+  useEffect(() => {
+    let live = true;
+    const check = () => {
+      void refreshBackup().catch(() => undefined);
+      void outboxSize().then(n => { if (live) setPending(n); }, () => { if (live) setPending(null); });
+    };
+    check();
+    const stop = subscribeSession(check);
+    const timer = window.setInterval(check, 5000);
+    window.addEventListener('focus', check);
+    return () => { live = false; stop(); window.clearInterval(timer); window.removeEventListener('focus', check); };
+  }, [tokenStored]);
+  const when = snap.lastBackupAt === null ? null : new Date(snap.lastBackupAt);
+  const stamp = when && Number.isFinite(when.getTime()) ? new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(when) : null;
+  const problem = snap.health === 'failed' || snap.stateFailed;
+  const line = snap.stateFailed ? 'Local copy needs attention' :
+    snap.health === 'failed' ? 'Backup needs attention' :
+    !tokenStored ? 'On this device only' : stamp ? 'Last backup ' + stamp : 'No confirmed backup yet';
+  const count = pending === null ? 'Checking changes…' : pending > 0 ?
+    pending + (pending === 1 ? ' change waiting' : ' changes waiting') : '';
+  const sync = async () => {
+    if (busy || !tokenStored) return;
+    setBusy(true);
+    say('');
+    try {
+      const result = await syncDown();
+      if (!result) { say('Connect your journal first.'); return; }
+      await rereadRecords();
+      await retryBackup();
+      const left = await outboxSize();
+      setPending(left);
+      say(left ? 'Some changes are still waiting.' : 'Journal checked. No changes waiting.');
+    } catch {
+      say('Could not finish syncing. Your changes are still on this device.');
+    } finally { setBusy(false); }
+  };
+  return (
+    <SettingsPanel id="backup" title="Sync & backup" warn={problem} summary={[line, count].filter(Boolean).join(' · ')}>
+      <div className="settings-journal">
+        {problem && <BackupStatus setUp={false} inPanel />}
+        {(!problem || stamp) && <p className="lk-small">
+          {tokenStored ? (stamp ? 'Last backup ' + stamp : 'No confirmed backup yet') : 'Your journal is on this device only.'}
+        </p>}
+        {count && <p className="lk-small">{count}</p>}
+        {tokenStored && snap.health !== 'failed' && <button type="button" className="lk-link" disabled={busy || snap.retrying} onClick={() => void sync()}>
+          {busy ? 'Syncing…' : 'Sync now'}
+        </button>}
+        {message && <p role="status" className="lk-small">{message}</p>}
+      </div>
+      {children}
+    </SettingsPanel>
+  );
+}
+
 export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
   const { records, profile, updateProfile } = useApp();
+  const [pulse, setPulse] = usePulseSummary();
   const { snapshot, failed, refresh } = useSnapshot(gateway);
   const screen = useMemo(() => (snapshot ? { gateway, snapshot, refresh } : null), [gateway, snapshot, refresh]);
   const { theme, setTheme } = useTheme();
@@ -300,10 +393,8 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
     <div className="lkd-kit">
       <div className="lk lkd">
         <div className="lkd-body settings">
-          <Group title="Pulse">
-            <CaptureSettings />
-          </Group>
-          <Group title="How it works">
+          <SettingsPanel id="day" title="My day" summary={snapshot ? daySummary(snapshot.profile.preferences) :
+            failed ? 'Could not read your day' : 'Reading your day…'}>
             {screen === null ? (
               failed ? (
                 <p role="alert" className="lk-text">
@@ -317,7 +408,6 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
               <DirectionContext.Provider value={screen}>
                 <WeekStart />
                 <WorkMorning />
-                <Fading />
               </DirectionContext.Provider>
             )}
       <Section label="nutrition">
@@ -339,36 +429,19 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
         />
       </Section>
 
-      <Section label="appearance">
-        <div className="grid grid-cols-3 gap-2">
-          {THEMES.map(t => (
-            <button
-              key={t.name}
-              onClick={() => setTheme(t.name)}
-              className={`px-2 py-2 rounded border text-sm transition-colors ${
-                theme === t.name
-                  ? 'border-accent text-accent'
-                  : 'border-border text-text-muted hover:text-text hover:border-border-focus'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-      </Section>
-          </Group>
-
+          </SettingsPanel>
+          <SettingsPanel id="pulse" title="Pulse" summary={pulse}>
+            <CaptureSettings onSummary={setPulse} />
+          </SettingsPanel>
+          <JournalSummary tokenStored={tokenStored}>
           {screen === null ? null : (
-            <Group title="In and out">
               <DirectionContext.Provider value={screen}>
                 <SettingsFile />
-                <Assistant />
               </DirectionContext.Provider>
-            </Group>
           )}
 
-          <Group title="Connections">
+            <details className="settings-more">
+              <summary>{tokenStored ? 'Journal connection' : 'Connect my journal'}</summary>
             <Section label="github backup">
         <div className="space-y-2">
           <div className="flex gap-2">
@@ -376,6 +449,7 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
               type="password"
               value={tokenDraft}
               onChange={e => setTokenDraft(e.target.value)}
+              aria-label="Journal access token"
               placeholder={tokenStored ? '•••••••• stored on this device' : 'github_pat_...'}
               // 'off' is ignored on a password field by both WebKit and
               // Chromium; 'new-password' is what actually stops the browser
@@ -419,12 +493,37 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
         </div>
 
             </Section>
+            </details>
+          </JournalSummary>
+          <SettingsPanel id="advanced" title="Advanced">
+            {screen && (
+              <DirectionContext.Provider value={screen}>
+                <Fading />
+                <Assistant />
+              </DirectionContext.Provider>
+            )}
+      <Section label="appearance">
+        <div className="grid grid-cols-3 gap-2">
+          {THEMES.map(t => (
+            <button
+              key={t.name}
+              onClick={() => setTheme(t.name)}
+              className={`px-2 py-2 rounded border text-sm transition-colors ${
+                theme === t.name
+                  ? 'border-accent text-accent'
+                  : 'border-border text-text-muted hover:text-text hover:border-border-focus'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+      </Section>
             <Section label="reading and calendar">
               <NewslettersSettings />
               <CalendarSettings />
             </Section>
-          </Group>
-
           <Group title="This device">
             <Section label="device">
         <div className="space-y-2">
@@ -437,6 +536,7 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
               type="text"
               value={deviceId}
               onChange={e => { setDeviceId(e.target.value); setDeviceSaved(false); setDeviceProblem(''); }}
+              aria-label="Device ID"
               placeholder="device id"
               className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
             />
@@ -502,6 +602,7 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
       </Section>
             <ReplacedNotesLink />
           </Group>
+          </SettingsPanel>
         </div>
       </div>
       <ReplacedNotesSheet />

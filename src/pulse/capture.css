@@ -457,3 +457,10 @@ span.pc-entry-more[role='alert'] {
 .pc-by-hand {
   margin: max(4px, 1.2cqw) 0 0 -0.25em;
 }
+
+.pc-retry { margin-block: 6px; font-family: var(--lk-sans); overflow-wrap: anywhere; }
+.pc-retry summary { color: var(--lk-blue); padding: 12px 0; font-weight: 700; cursor: pointer; }
+.pc-retry[open] { border-bottom: 1px solid var(--lk-line); padding-bottom: 10px; }
+.pc-retry .lk-link { min-height: 44px; }
+.pc-retry .lk-text { white-space: pre-wrap; margin-block: 8px; }
+.pc-retry .pc-row { flex-wrap: wrap; }

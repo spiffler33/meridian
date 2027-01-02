@@ -69,6 +69,7 @@ test('a seeded profile survives an offline reload', async ({ page, wire, origin 
   )
 
   await page.goto(`${origin.url}/#view=settings`)
+  await page.getByRole('button', { name: 'My day', exact: true }).click()
   const name = page.getByLabel('daily kcal target').and(page.locator('[value="2100"]'))
   await expect(name).toBeVisible()
 

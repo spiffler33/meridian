@@ -141,7 +141,7 @@ describe('a recording that is waiting', () => {
     expect(await getPulses()).toEqual([]);
     const [kept] = await listPendingCaptures();
     expect(kept).toMatchObject({ id: 'one', text: 'the gate was left open', heardBy: 'OpenAI', bytes: 3 });
-    // With words beside it there is nothing left to ask for, only to finish.
+    // With a draft, asking again moves behind More.
     expect(reads()).toHaveLength(0);
     expect(screen.getByRole('button', { name: /^finish the recording from/ })).toBeInTheDocument();
   });
@@ -170,6 +170,43 @@ describe('a recording that is waiting', () => {
       expect(reads()[0]).toBeEnabled();
     });
   }
+
+  it('cancels a pending reading when the owner starts to type, even if the service sends a late answer', async () => {
+    let reply!: (response: Response) => void;
+    answers = [() => new Promise<Response>(resolve => { reply = resolve; })];
+    await leaveRecording('one');
+    render(<Waiting />);
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    fireEvent.click(reads()[0]);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: /^type out the recording/ }));
+    expect(sent[0].signal?.aborted).toBe(true);
+    const field = screen.getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'my own words' } });
+    reply(await says('late replacement')());
+    await waitFor(async () => expect((await listPendingCaptures())[0].text).toBe('my own words'));
+    expect(field).toHaveValue('my own words');
+    expect(await getPulses()).toEqual([]);
+  });
+
+  it('retries a kept recording on demand and never replaces edits without an explicit choice', async () => {
+    await leaveRecording('one', 'my draft');
+    answers = [says('first try'), says('another try')];
+    render(<Waiting />);
+    for (const [wording, choice] of [['first try', 'Keep my edits'], ['another try', 'Use new transcript']]) {
+      fireEvent.click(await screen.findByText('More'));
+      const retry = screen.getByRole('button', { name: 'Retry transcription' });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(await screen.findByText(wording)).toBeVisible();
+      expect((await listPendingCaptures())[0].text).toBe('my draft');
+      fireEvent.click(screen.getByRole('button', { name: choice }));
+      await waitFor(() => expect(screen.queryByText('New transcript')).toBeNull());
+    }
+    expect(await listPendingCaptures()).toMatchObject([{ id: 'one', text: 'another try', bytes: 3 }]);
+    expect(await getPulses()).toEqual([]);
+    expect(sent).toHaveLength(2);
+  });
 
   it('is called back when the owner leaves the page while it is out', async () => {
     answers = [() => new Promise<Response>(() => undefined)];

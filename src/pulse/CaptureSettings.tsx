@@ -27,7 +27,7 @@ async function verify(id: PulseAI) {
   return 'Could not verify note access right now.';
 }
 
-export function CaptureSettings() {
+export function CaptureSettings({ onSummary }: { onSummary?: (line: string) => void } = {}) {
   const [state, setState] = useState<PulseSetup | null>(null);
   const [hasRelay, setRelay] = useState(false);
   const [editing, edit] = useState<PulseAI | null>(null);
@@ -47,6 +47,11 @@ export function CaptureSettings() {
     window.addEventListener('focus', refresh);
     return () => { live = false; window.removeEventListener('focus', refresh); };
   }, []);
+
+  const summary = state?.active === 'openai' ? 'OpenAI · Voice and notes' :
+    state?.active === 'claude' ? 'Claude · Text only' :
+    state?.paused ? 'AI paused' : hasRelay ? 'Connected note service' : 'No key saved';
+  useEffect(() => { if (state) onSummary?.(summary); }, [onSummary, state, summary]);
 
   if (!state) return <p role="status" className="lk-small">{message || 'Reading settings…'}</p>;
   const { openai: haveVoice, claude: haveText, active, paused } = state;
@@ -74,9 +79,6 @@ export function CaptureSettings() {
     await choosePulseAI(id);
     return '';
   });
-  const summary = active === 'openai' ? 'OpenAI · Voice and notes' :
-    active === 'claude' ? 'Claude · Text only' :
-    paused ? 'AI paused' : hasRelay ? 'Connected note service' : 'No key saved';
   return (
     <div className="pulse-settings">
       <p className="lk-text" aria-live="polite"><strong>{summary}</strong></p>
