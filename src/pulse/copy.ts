@@ -34,7 +34,7 @@ export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
 
   empty: 'Nothing was recorded, so nothing was kept.',
   'not-kept': 'This device could not store the whole recording. Play it and type it here now: what is not stored is gone when this closes.',
-  'no-words': 'The recogniser returned nothing. The recording is still here to type out.',
+  'no-words': 'OpenAI returned no words. Play the recording to check the sound.',
   'part-heard': 'The recogniser stopped before you did, so the end may be missing.',
 
   // The recording was to be sent for its words, and they did not come back.
@@ -42,6 +42,8 @@ export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
   'words-key': 'The API key was refused. Check it in Settings. The recording is still here to type out.',
   'words-credit': 'The account behind the API key has no credit left. The recording is still here to type out.',
   'words-busy': 'The service is turning requests away for the moment. The recording is still here: try again shortly, or type it.',
+  'words-model': 'This key cannot access OpenAI transcription. Check the key in Settings → Pulse.',
+  'words-timeout': 'OpenAI took too long. Your recording is here. Try again when you’re ready.',
   'words-failed': 'The words did not come back. The recording is still here: try again, or type it.',
   restored: 'Not saved last time. It is still here.',
   'not-saved': 'Not saved. The words are still here. Try again.',
@@ -68,8 +70,8 @@ export function titleFor(state: CaptureState): string {
 
 /** What a recording amounts to so far. The one place the difference between sound and words is spelled out. */
 function wordsLine(state: CaptureState): string | null {
-  if (state.heardBy !== null) return `Heard by ${state.heardBy}. It can be wrong: read it before you save.`;
-  if (state.expecting) return 'Waiting for the recogniser.';
+  if (state.heardBy !== null) return `Transcribed by ${state.heardBy}. Tap the text to edit.`;
+  if (state.expecting) return 'Transcribing with OpenAI…';
   return isBlank(state.text) ? 'There is no transcript. Type it to make it a note.' : null;
 }
 
@@ -84,7 +86,7 @@ export function linesFor(state: CaptureState): string[] {
   }
   const lines: string[] = [];
   if (state.notice !== null) lines.push(NOTICE_TEXT[state.notice]);
-  if (state.clip !== null && state.notice === null) lines.push('Kept on this device.');
+  if (state.clip !== null && state.notice === null && !state.expecting && !state.heardBy) lines.push('Kept on this device.');
   if (state.clip !== null || state.heardBy !== null) {
     const words = wordsLine(state);
     if (words !== null) lines.push(words);

@@ -11,8 +11,7 @@
  * Proves, in Chromium: the page's policy lets the request out and nothing
  * else; a recording goes once on the owner's stop and never by itself; what
  * comes back is a draft until it is saved; every failure says which it was and
- * keeps the recording; a file refused as sound is rewritten as WAV by the
- * browser's own decoder and offered once more.
+ * keeps the recording; an explicit format rejection allows one alternate encoding.
  * Does not prove: anything about the real service — whether it accepts what an
  * iPhone records, how well it hears, or what it costs. Nothing here has ever
  * spoken to it.
@@ -36,7 +35,7 @@ import type { Wire, WireRequest } from '../support/wire'
 
 const KEY = 'synthetic-openai-key-for-browser-tests'
 const TRANSCRIPTIONS = '/v1/audio/transcriptions'
-const HEARD = 'Heard by OpenAI. It can be wrong: read it before you save.'
+const HEARD = 'Transcribed by OpenAI. Tap the text to edit.'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium can be given a fake microphone')
 test.use({
@@ -121,12 +120,19 @@ test('one stop sends the recording once, and its words are a draft until they ar
   expect(request.headers['content-type']).toContain('multipart/form-data')
   expect(request.body).toContain('name="model"')
   expect(request.body).toContain('gpt-transcribe')
-  expect(request.body).toMatch(/name="file"; filename="recording\.(mp4|webm)"/)
-  // The recording and nothing else of the owner's: no note, no journal, no other field.
+  expect(request.body).toMatch(/name="file"; filename="recording\.(mp4|webm|wav)"/)
+  // Static hints, never a note, name, goal or other data from this device.
+  expect(request.body).toContain('self-corrections')
+  expect(request.body).toContain('name="languages[]"')
+  expect(request.body).toContain('name="stream"')
   expect(request.body.match(/form-data; name="[^"]+"/g)?.sort()).toEqual([
     'form-data; name="file"',
+    'form-data; name="languages[]"',
+    'form-data; name="languages[]"',
     'form-data; name="model"',
+    'form-data; name="prompt"',
     'form-data; name="response_format"',
+    'form-data; name="stream"',
   ])
 
   // A draft: on this device, beside its recording, and in nothing that will be pushed.
@@ -150,8 +156,34 @@ test('one stop sends the recording once, and its words are a draft until they ar
   expect(wire.calls().filter(line => line.host !== OPENAI_HOST)).toEqual([])
 })
 
-test('a file refused as sound is rewritten as plain WAV by this browser and offered once more', async ({ page, wire }) => {
-  const received = listen(wire, (_request, nth) => (nth === 1 ? { status: 400, body: { error: { code: 'invalid_request_error' } } } : words('The ferry left early')))
+test('a cut-off stream never saves a partial sentence and a tap can recover the complete words', async ({ page, wire }) => {
+  const partial = 'data: {"type":"transcript.text.delta","delta":"I did"}\n\n'
+  const final = 'data: {"type":"transcript.text.done","text":"I did not swim."}\n\n'
+  const requests = listen(wire, (_, nth) => ({
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    events: nth === 1 ? partial : partial + final,
+  }))
+  await seed(page, wire, device())
+  const parts = await sceneReady(page)
+  await speak(page, parts)
+  const { sheet } = parts
+  await sheet.getByRole('button', { name: 'Stop recording' }).click()
+  const note = sheet.getByRole('textbox', { name: 'The note' })
+  await expect(sheet.getByText(/^The words did not come back\./)).toBeVisible()
+  await expect(note).toHaveValue('')
+  const [draft] = await kept(page)
+  expect(draft.bytes).toBeGreaterThan(1000)
+  expect(draft.text ?? '').toBe('')
+  expect(requests).toHaveLength(1)
+  await sheet.getByRole('button', { name: 'Turn into words' }).click()
+  await expect(note).toHaveValue('I did not swim.')
+  expect(requests.map(row => row.path)).toEqual([TRANSCRIPTIONS, TRANSCRIPTIONS])
+  expect(await queuedEvents(page)).toEqual([])
+})
+
+test('a specific format refusal switches between prepared WAV and the original exactly once', async ({ page, wire }) => {
+  const received = listen(wire, (_request, nth) => (nth === 1 ? { status: 400, body: { error: { code: 'invalid_request_error', param: 'file' } } } : words('The ferry left early')))
   await seed(page, wire, device())
   const parts = await sceneReady(page)
   await speak(page, parts)
@@ -159,14 +191,13 @@ test('a file refused as sound is rewritten as plain WAV by this browser and offe
 
   await expect(parts.sheet.getByRole('textbox', { name: 'The note' })).toHaveValue('The ferry left early')
   expect(wire.calls(OPENAI_HOST).map(line => line.outcome)).toEqual([400, 200])
-  expect(received[0].body).toMatch(/filename="recording\.(mp4|webm)"/)
-  // Decoded by the browser itself from what it recorded: a real header in front of real samples.
-  expect(received[1].body).toContain('filename="recording.wav"')
-  expect(received[1].body).toContain('Content-Type: audio/wav')
-  expect(received[1].body).toContain('RIFF')
-  expect(received[1].body).toContain('WAVEfmt ')
-  // Two and a half seconds at 16 kHz, one channel, sixteen bits: tens of kilobytes, not a header alone.
-  expect(Number(received[1].headers['content-length'])).toBeGreaterThan(40_000)
+  const wav = received.find(item => item.body.includes('filename="recording.wav"'))
+  const native = received.find(item => /filename="recording\.(mp4|webm)"/.test(item.body))
+  expect(native).toBeDefined()
+  expect(wav?.body).toContain('Content-Type: audio/wav')
+  expect(wav?.body).toContain('RIFF')
+  expect(wav?.body).toContain('WAVEfmt ')
+  expect(Number(wav?.headers['content-length'])).toBeGreaterThan(40_000)
 })
 
 for (const { what, status, code, line } of [
@@ -356,6 +387,12 @@ test('a second transcript is a choice, uses the same recording and saves just on
   const notes = (await queuedEvents(page)).filter(row => row.entity === 'pulse' && row.fields?.text)
   expect(notes).toHaveLength(1)
   expect(notes[0].fields?.text).toBe('I read for fifty minutes')
+  expect(received[0].body).toContain('name="prompt"')
+  for (const retry of received.slice(1, 3)) {
+    expect(retry.body).not.toContain('name="prompt"')
+    expect(retry.body).not.toContain('My corrected draft')
+    expect(retry.body).toMatch(/filename="recording\.(mp4|webm)"/)
+  }
 })
 
 test('one spoken update covers the morning, brightens a light and counts once in the month and Year', async ({ page, wire }) => {

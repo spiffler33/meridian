@@ -19,8 +19,8 @@
 import { MAX_RECORDING_BYTES, MAX_RECORDING_MS, MUTE_GRACE_MS, PIECE_MS } from './limits';
 import type { RefusalReason, StopReason } from './machine';
 
-/** Plenty for one voice, and about a megabyte for the longest recording. */
-const BITS_PER_SECOND = 48_000;
+/** Leave room for the consonants that distinguish numbers and names. */
+const BITS_PER_SECOND = 96_000;
 
 /** How long a recorder gets to hand over its last piece before the recording ends without it. */
 const LAST_PIECE_MS = 4_500;
@@ -76,7 +76,9 @@ export async function startRecorder(events: RecorderEvents, signal: AbortSignal)
 
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: { ideal: 1 }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true } },
+    });
   } catch (error) {
     return { ok: false, reason: signal.aborted ? 'abandoned' : await refusalFor(error) };
   }
@@ -197,7 +199,10 @@ function run(stream: MediaStream, mime: string, events: RecorderEvents): Recorde
     if (why === null) finish('interrupted');
     end();
   };
-  media.onerror = () => finish('recorder-failed');
+  media.onerror = () => {
+    if (why === 'stopped' || why === 'too-long') why = 'incomplete';
+    else finish('recorder-failed');
+  };
   for (const track of tracks) {
     // The device is gone: a headset unplugged, permission withdrawn.
     track.onended = () => finish('interrupted');

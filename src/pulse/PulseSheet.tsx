@@ -279,11 +279,14 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
       <textarea
         ref={field}
         id={fieldId}
-        className="lk-field pc-field"
-        rows={3}
+        className={'lk-field pc-field' + (state.expecting ? ' pc-streaming' : '')}
+        rows={clip ? Math.max(3, Math.min(8, Math.ceil((state.text.length || state.preview?.length || 0) / 34))) : 3}
+        aria-busy={state.expecting}
         value={state.text}
         readOnly={phase === 'saving'}
-        placeholder={clip === null ? 'What’s happening?' : 'What you said'}
+        placeholder={state.expecting
+          ? state.preview ? (state.preview.length > 195 ? '…' + state.preview.slice(-190) : state.preview) : 'Listening back…'
+          : clip === null ? 'What’s happening?' : 'What you said'}
         enterKeyHint="done"
         onChange={(event) => capture.type(event.target.value)}
         onKeyDown={(event) => {
@@ -305,7 +308,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
       {open && clip && !voiceReady && !textOnly && phase === 'recorded' ? (
         <VoiceSetup refresh={capture.refreshReader} />
       ) : null}
-      {clip !== null && blank ? (
+      {clip !== null && blank && !state.expecting && !voiceReady ? (
         <p className="lk-small pc-line">The dictation key on your keyboard works here.</p>
       ) : null}
       {leadsToKept(notice) ? (
@@ -337,7 +340,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
             onConfirm={capture.discard}
           />
         ) : null}
-        {clip !== null && blank && canHear ? (
+        {state.expecting ? null : clip !== null && blank && canHear ? (
           // The owner's tap, and one request. The field above is still there to type in instead.
           <button ref={next} type="button" className="lk-option lk-primary pc-act" onClick={capture.hear}>
             Turn into words

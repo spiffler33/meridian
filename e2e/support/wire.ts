@@ -44,6 +44,8 @@ export interface WireRequest {
 export interface WireAnswer {
   status: number
   body?: unknown
+  /** Raw event stream, including any terminal frame. */
+  events?: string
   headers?: Record<string, string>
   /** Accept the request, act on it, then lose the answer: the connection drops instead of replying. */
   lose?: boolean
@@ -195,6 +197,6 @@ export class Wire {
         connection: 'close',
         ...answer.headers,
       })
-      .end(answer.body === undefined ? '' : JSON.stringify(answer.body))
+      .end(answer.events ?? (answer.body === undefined ? '' : JSON.stringify(answer.body)))
   }
 }

@@ -85,6 +85,8 @@ export type Notice =
   | 'words-key'
   | 'words-credit'
   | 'words-busy'
+  | 'words-model'
+  | 'words-timeout'
   | 'words-failed'
   | 'restored'
   | 'not-saved';
@@ -105,6 +107,8 @@ export interface CaptureState {
   typing: boolean;
   /** Words have been asked for — a recogniser was listening, or the recording has been sent — and have not come yet. */
   expecting: boolean;
+  /** Ephemeral, never savable and never written to the journal. */
+  preview?: string;
   notice: Notice | null;
   /** The saved note. Set only once its write is durable. */
   note: CapturedNote | null;
@@ -128,6 +132,7 @@ export type CaptureEvent =
    */
   | { type: 'ended'; id: string; clip: Clip | null; why: StopReason; expecting?: boolean }
   /** A recogniser the owner switched on heard something. Never sent for anything less than its actual text. */
+  | { type: 'preview'; id: string; text: string }
   | { type: 'heard'; id: string; text: string; by: string; complete: boolean }
   /** It heard nothing, or never said. `why` when what was asked can say why not. */
   | { type: 'unheard'; id: string; why?: Unheard }
@@ -207,6 +212,8 @@ export function canSave(state: CaptureState): boolean {
  */
 export const UNHEARD_NOTICE: Readonly<Record<Unheard, Notice | null>> = {
   offline: 'words-offline',
+  model: 'words-model',
+  timeout: 'words-timeout',
   key: 'words-key',
   credit: 'words-credit',
   busy: 'words-busy',
@@ -241,7 +248,7 @@ function type(state: CaptureState, text: string, begun: CaptureIdentity): Captur
     // An emptied field with nothing recorded is a capture that never happened.
     return { ...state, text, capture: null, heardBy, expecting, notice };
   }
-  return { ...state, text, capture: state.capture ?? begun, heardBy, expecting, notice };
+  return { ...state, text, capture: state.capture ?? begun, heardBy, expecting, preview: expecting ? state.preview : undefined, notice };
 }
 
 export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
@@ -300,6 +307,10 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
       };
     }
 
+    case 'preview':
+      if (state.phase !== 'recorded' || !state.expecting || !isCurrent(state, event.id)) return state;
+      return { ...state, preview: event.text };
+
     case 'heard':
       // Into an empty field only. Words the owner has started typing are
       // theirs, and a recogniser that answers late does not get to replace them.
@@ -309,19 +320,20 @@ export function reduce(state: CaptureState, event: CaptureEvent): CaptureState {
         ...state,
         text: event.text,
         heardBy: event.by,
+        preview: undefined,
         expecting: false,
         notice: event.complete ? state.notice : (state.notice ?? 'part-heard'),
       };
 
     case 'unheard': {
       if (state.phase !== 'recorded' || !isCurrent(state, event.id) || !state.expecting) return state;
-      if (event.why === undefined) return { ...state, expecting: false, notice: state.notice ?? 'no-words' };
+      if (event.why === undefined) return { ...state, expecting: false, preview: undefined, notice: state.notice ?? 'no-words' };
       const told = UNHEARD_NOTICE[event.why];
       // A reason is news about this attempt, so it replaces what was said about
       // the last one. Except that the recording is not stored: that is still
       // the thing the owner has to act on first.
       const notice = told === null || state.notice === 'not-kept' ? state.notice : told;
-      return { ...state, expecting: false, notice };
+      return { ...state, expecting: false, preview: undefined, notice };
     }
 
     case 'expect':

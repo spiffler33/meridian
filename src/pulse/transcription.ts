@@ -40,7 +40,7 @@ export interface RecordedSound {
  * - `silent`    the service answered, and found nothing said
  * - `abandoned` the owner threw the recording away while it was out
  */
-export type Unheard = 'offline' | 'key' | 'credit' | 'busy' | 'failed' | 'silent' | 'abandoned';
+export type Unheard = 'model' | 'timeout' | 'offline' | 'key' | 'credit' | 'busy' | 'failed' | 'silent' | 'abandoned';
 
 /** What came of sending a recording: its words exactly as returned, or the reason there are none. */
 export type Transcribed = { text: string } | { text: null; why: Unheard };
@@ -60,7 +60,10 @@ export interface TranscriptionProvider {
    * Every call sends the recording off this device and may be charged for. It
    * is for the owner's own stop or tap and nothing else; see the note above.
    */
-  transcribe?: (sound: RecordedSound, signal: AbortSignal) => Promise<Transcribed>;
+  transcribe?: (sound: RecordedSound, signal: AbortSignal, options?: {
+    preview?: (text: string) => void;
+    retry?: boolean;
+  }) => Promise<Transcribed>;
 }
 
 /** A provider that works from the finished recording. */

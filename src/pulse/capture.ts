@@ -231,6 +231,7 @@ export function createCapture(notes?: NoteReader): Capture {
 
   function type(text: string): void {
     const before = state.capture;
+    if (before && state.expecting && !isBlank(text)) reading.get(before.id)?.abort();
     send({ type: 'type', text, capture: before ?? begin() });
     if (state.text !== text) return;
     if (state.capture !== null) {
@@ -398,7 +399,12 @@ export function createCapture(notes?: NoteReader): Capture {
     const out = new AbortController();
     reading.set(id, out);
     try {
-      const read = await by.transcribe(sound, out.signal);
+      const read = await by.transcribe(sound, out.signal, {
+        preview: text => {
+          if (reading.get(id) === out && !out.signal.aborted) send({ type: 'preview', id, text });
+        },
+      });
+      if (out.signal.aborted) return;
       if (read.text === null) send({ type: 'unheard', id, why: read.why });
       else if (isBlank(read.text)) send({ type: 'unheard', id, why: 'silent' });
       else await putHeard(capture, read.text, by.label, true);
@@ -442,7 +448,7 @@ export function createCapture(notes?: NoteReader): Capture {
       const sound = await soundInSheet(id, clip.durationMs);
       if (!valid() || out.signal.aborted) return { text: null, why: 'abandoned' };
       if (!sound) return { text: null, why: 'failed' };
-      const read = await by.transcribe(sound, out.signal);
+      const read = await by.transcribe(sound, out.signal, { retry: true });
       return valid() && !out.signal.aborted ? read : { text: null, why: 'abandoned' };
     } finally {
       signal.removeEventListener('abort', abort);

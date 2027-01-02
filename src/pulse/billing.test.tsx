@@ -367,7 +367,7 @@ describe('with something switched on to read notes', () => {
       const view = render(
         <PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} reader={reader} />
       );
-      await screen.findByText(/^Heard by OpenAI/);
+      await screen.findByText(/^Transcribed by OpenAI/);
       await quiet();
       view.unmount();
     }

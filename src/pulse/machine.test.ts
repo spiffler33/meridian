@@ -193,6 +193,22 @@ describe('a transcript', () => {
   const listening: CaptureEvent = { type: 'ended', id: A.id, clip: CLIP, why: 'stopped', expecting: true };
   const unheard: CaptureEvent = { type: 'unheard', id: A.id };
 
+  it('keeps partial text out of the draft and ignores stale previews after a correction or failure', () => {
+    const preview: CaptureEvent = { type: 'preview', id: A.id, text: 'I did' };
+    const waiting = run(ask, granted, stop, listening, preview);
+    expect(waiting).toMatchObject({ preview: 'I did', text: '', expecting: true });
+    expect(canSave(waiting)).toBe(false);
+    expect(reduce(waiting, { ...preview, id: B.id })).toBe(waiting);
+    expect(reduce(waiting, { ...heard, text: 'I did not swim' })).toMatchObject({
+      text: 'I did not swim', preview: undefined, expecting: false,
+    });
+    for (const outcome of [typed('my correction'), unheard]) {
+      const after = reduce(waiting, outcome);
+      expect(after.preview).toBeUndefined();
+      expect(reduce(after, preview)).toBe(after);
+    }
+  });
+
   it('is a draft beside its recording, labelled with where it came from', () => {
     const state = run(ask, granted, stop, ended, heard);
     expect(state).toMatchObject({ phase: 'recorded', text: 'the gate is open', heardBy: 'a recogniser', clip: CLIP });

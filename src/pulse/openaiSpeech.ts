@@ -5,15 +5,10 @@
  * rules it runs under are written where it is:
  *
  *   - It runs only while OpenAI is selected and a local key is present.
- *   - It is called from exactly two places, and both are the owner's own hand:
- *     stopping a recording they started with the sheet still open, and tapping
- *     "turn into words" on a recording that is waiting. Not on a timer, not on
- *     opening the app, not on a sync, not for a recording that ended by itself
- *     while they were away.
- *   - A recording is sent once per tap. The single exception costs nothing: a
- *     file the service REFUSED as sound was not charged for, so it is offered
- *     once more as plain WAV (see wav.ts). Nothing else is ever tried again by
- *     itself — not a timeout, not a busy service, not a lost connection.
+ *   - It runs on Stop and explicit transcription requests. Never send a
+ *     recording on launch, sync, timeout or an interruption.
+ *   - Only a specific file rejection allows one alternate encoding. A retry
+ *     requested by the owner starts with the original and no language hints.
  *   - What comes back is put in front of the owner to correct. Nothing is a
  *     note until they save it, and a recording is never removed for having been
  *     sent.
@@ -21,12 +16,12 @@
  *     recording is still there to type out.
  */
 
-import { OpenAIError, transcribe } from '../lib/openai';
+import { MAX_UPLOAD_BYTES, OpenAIError, transcribe } from '../lib/openai';
 import type { OpenAIErrorKind } from '../lib/openai';
 import type { RecordedSound, Transcribed, TranscriptionProvider, Unheard } from './transcription';
 import { pulseSetup } from './provider';
 import { loadVoiceKey } from './voiceKey';
-import { toWav } from './wav';
+import { speechFile, toWav } from './wav';
 
 const WAV = 'audio/wav';
 
@@ -42,7 +37,9 @@ function unheardFor(kind: OpenAIErrorKind): Unheard {
       return 'offline';
     case 'aborted':
       return 'abandoned';
+    case 'model':
     case 'timeout':
+      return kind;
     case 'format':
     case 'toolarge':
     case 'http':
@@ -54,7 +51,26 @@ function kindOf(error: unknown): OpenAIErrorKind {
   return error instanceof OpenAIError ? error.kind : 'http';
 }
 
-async function read(sound: RecordedSound, signal: AbortSignal): Promise<Transcribed> {
+async function makeWav(sound: RecordedSound, plain = false): Promise<Blob | null> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const prepared = await Promise.race([
+      plain
+        ? sound.blob.arrayBuffer().then(buffer => toWav(buffer, undefined, sound.durationMs))
+        : speechFile(sound.blob, sound.durationMs),
+      new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 3000); }),
+    ]);
+    return prepared && prepared.size <= MAX_UPLOAD_BYTES ? prepared : null;
+  } catch {
+    // A device can sometimes play a container but cannot decode it in Web Audio.
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function read(sound: RecordedSound, signal: AbortSignal,
+  options: { preview?: (text: string) => void; retry?: boolean } = {}): Promise<Transcribed> {
   let key: string;
   try {
     key = (await pulseSetup()).active === 'openai' ? await loadVoiceKey() : '';
@@ -65,24 +81,30 @@ async function read(sound: RecordedSound, signal: AbortSignal): Promise<Transcri
   // Known to be offline: nothing is sent, so nothing can be half-sent.
   if (navigator.onLine === false) return { text: null, why: 'offline' };
 
+  const original = { blob: sound.blob, mime: sound.mime };
+  let file = original;
+  // Only the upload copy changes. An explicit second opinion uses the
+  // unmodified file and automatic language detection, with no previous text.
+  if (!options.retry && sound.mime !== WAV && !signal.aborted) {
+    const prepared = await makeWav(sound);
+    if (prepared) file = { blob: prepared, mime: WAV };
+  }
   let failure: OpenAIErrorKind;
   try {
-    return { text: await transcribe(key, { blob: sound.blob, mime: sound.mime }, signal) };
+    if (signal.aborted) return { text: null, why: 'abandoned' };
+    return { text: await transcribe(key, file, signal, options) };
   } catch (error) {
     failure = kindOf(error);
   }
 
-  // Refused as sound, and so not charged for. Offered once more in the plainest
-  // form there is; if that is refused too, that is the answer.
+  // Only a file refusal permits another encoding. Never retry a lost response.
   if (failure !== 'format' || sound.mime === WAV) return { text: null, why: unheardFor(failure) };
-  let plain: Blob;
+  if (signal.aborted) return { text: null, why: 'abandoned' };
   try {
-    plain = await toWav(await sound.blob.arrayBuffer());
-  } catch {
-    return { text: null, why: 'failed' };
-  }
-  try {
-    return { text: await transcribe(key, { blob: plain, mime: WAV }, signal) };
+    const alternate = file === original ? await makeWav(sound, true) : original.blob;
+    if (signal.aborted) return { text: null, why: 'abandoned' };
+    if (!alternate) return { text: null, why: 'failed' };
+    return { text: await transcribe(key, { blob: alternate, mime: file === original ? WAV : original.mime }, signal, options) };
   } catch (error) {
     return { text: null, why: unheardFor(kindOf(error)) };
   }
@@ -93,8 +115,8 @@ export const openaiSpeech: TranscriptionProvider = {
   label: 'OpenAI',
   privacy:
     'sends each recording to OpenAI when you stop it, using your own API key, and OpenAI sends back the words. ' +
-    'it is charged to your OpenAI account by the minute of sound. meridian sends the recording and nothing ' +
-    'else with it: no note, no name, nothing from the journal.',
+    'it is charged to your OpenAI account by the minute of sound. The first pass includes fixed English and Hindi ' +
+    'dictation guidance. No names, notes or labels are added from the journal.',
   availability: async () => {
     try {
       if ((await loadVoiceKey()).length > 0) return { available: true };

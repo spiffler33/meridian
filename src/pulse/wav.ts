@@ -4,9 +4,8 @@
  * A browser records into whatever container it likes — Safari into fragmented
  * MP4, Chromium into WebM — and hands it over in pieces. This device plays those
  * back without trouble, but a service that reads files is entitled to be
- * stricter about them. When one refuses a recording as it was made, this is the
- * second and last form it is offered in: uncompressed, one channel, 16 kHz,
- * which is all that speech needs and is read by everything.
+ * stricter about them. Prepare a contiguous mono file for the speech service.
+ * Always retain the original for playback and a fresh attempt.
  *
  * Decoding goes through Web Audio, as playback does (see playback.ts), so
  * nothing here needs an address the page's policy would have to allow.
@@ -103,13 +102,44 @@ const decodeInBrowser: Decoder = async (sound) => {
   throw failure;
 };
 
-/** Rewrite a recording as a WAV file. Rejects when the browser cannot decode it. */
-export async function toWav(sound: ArrayBuffer, decode: Decoder = decodeInBrowser): Promise<Blob> {
+function decodedSamples(decoded: DecodedSound, durationMs: number): Float32Array | null {
+  const channels = Array.from({ length: decoded.numberOfChannels }, (_, index) => decoded.getChannelData(index));
+  const samples = mixDown(channels);
+  const rate = decoded.sampleRate;
+  if (!Number.isFinite(rate) || rate < 8000 || !samples.length) return null;
+  const tolerance = Math.min(180, durationMs * 0.08);
+  return samples.length * 1000 / rate < durationMs - tolerance ? null : samples;
+}
+
+/** The alternate encoding must pass the same completeness check as the first upload. */
+export async function toWav(sound: ArrayBuffer, decode: Decoder = decodeInBrowser, durationMs = 0): Promise<Blob> {
   const decoded = await decode(sound);
-  const channels: Float32Array[] = [];
-  for (let channel = 0; channel < decoded.numberOfChannels; channel += 1) {
-    channels.push(decoded.getChannelData(channel));
-  }
-  // The rate it was actually decoded at, in case a browser kept its own.
-  return new Blob([encodeWav(mixDown(channels), decoded.sampleRate)], { type: 'audio/wav' });
+  const samples = decodedSamples(decoded, durationMs);
+  if (!samples) throw new Error('Incomplete audio');
+  return new Blob([encodeWav(samples, decoded.sampleRate)], { type: 'audio/wav' });
+}
+
+/**
+ * Keep all audio, including every pause. A short silent margin stops the first
+ * and last consonant from sitting on a file boundary. Modest, peak-limited gain
+ * for a quiet voice only. Never gate or stretch the signal to fit a timer.
+ */
+export function voiceSamples(samples: Float32Array, rate: number): Float32Array {
+  const lead = Math.round(rate * 0.15);
+  const output = new Float32Array(lead + samples.length + Math.round(rate * 0.35));
+  let peak = 0;
+  for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+  const gain = peak >= 0.015 && peak < 0.5 ? Math.min(3, 0.5 / peak) : 1;
+  for (let i = 0; i < samples.length; ++i) output[lead + i] = samples[i] * gain;
+  return output;
+}
+
+/** Decoders occasionally read only the first MP4 fragment. Never substitute
+ * a short decode for the full original. The raw file remains available. */
+export async function speechFile(blob: Blob, durationMs: number, decode: Decoder = decodeInBrowser): Promise<Blob | null> {
+  const decoded = await decode(await blob.arrayBuffer());
+  const samples = decodedSamples(decoded, durationMs);
+  if (!samples) return null;
+  const rate = decoded.sampleRate;
+  return new Blob([encodeWav(voiceSamples(samples, rate), rate)], { type: 'audio/wav' });
 }

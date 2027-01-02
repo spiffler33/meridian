@@ -183,7 +183,7 @@ describe('sending a recording', () => {
 
 describe('a file refused as sound', () => {
   it('is offered once more as plain WAV, and that answer is the answer', async () => {
-    answers = [refuses(400, 'invalid_request_error'), says('the ferry left early')];
+    answers = [refuses(400, 'invalid_audio'), says('the ferry left early')];
     expect(await read(sound('audio/mp4'))).toEqual({ text: 'the ferry left early' });
 
     expect(sent).toHaveLength(2);
@@ -196,26 +196,26 @@ describe('a file refused as sound', () => {
   });
 
   it('stops there: refused twice is failed, and there is no third request', async () => {
-    answers = [refuses(400), refuses(400)];
+    answers = [refuses(400, 'invalid_audio'), refuses(400, 'invalid_audio')];
     expect(await read()).toEqual({ text: null, why: 'failed' });
     expect(sent).toHaveLength(2);
   });
 
   it('says so when the second attempt fails for a reason of its own', async () => {
-    answers = [refuses(400), refuses(429, 'insufficient_quota')];
+    answers = [refuses(400, 'invalid_audio'), refuses(429, 'insufficient_quota')];
     expect(await read()).toEqual({ text: null, why: 'credit' });
     expect(sent).toHaveLength(2);
   });
 
   it('is not sent again when this browser cannot rewrite it', async () => {
     decoder.fails = true;
-    answers = [refuses(400)];
+    answers = [refuses(400, 'invalid_audio')];
     expect(await read()).toEqual({ text: null, why: 'failed' });
     expect(sent).toHaveLength(1);
   });
 
   it('is not rewritten when it was plain already', async () => {
-    answers = [refuses(400)];
+    answers = [refuses(400, 'invalid_audio')];
     expect(await read(sound('audio/wav'))).toEqual({ text: null, why: 'failed' });
     expect(sent).toHaveLength(1);
     expect(decoder.calls).toBe(0);

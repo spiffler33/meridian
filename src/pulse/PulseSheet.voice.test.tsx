@@ -1168,7 +1168,7 @@ describe('a recording sent for its words', () => {
     await clearVoiceKey();
   });
 
-  const HEARD = 'Heard by OpenAI. It can be wrong: read it before you save.';
+  const HEARD = 'Transcribed by OpenAI. Tap the text to edit.';
 
   it('goes once when the owner stops it, and its words are put in the field to be checked', async () => {
     const waiting = held();
@@ -1178,8 +1178,9 @@ describe('a recording sent for its words', () => {
 
     // Out, and said to be. The recording is kept whatever comes back.
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(screen.getByText('Waiting for the recogniser.')).toBeInTheDocument();
-    expect(screen.getByText('Kept on this device.')).toBeInTheDocument();
+    expect(screen.getByText('Transcribing with OpenAI…')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(field().value).toBe('');
     expect(sent[0].url).toBe(URL);
     expect(sent[0].file.name).toBe('recording.webm');
@@ -1243,7 +1244,7 @@ describe('a recording sent for its words', () => {
     ['the account has no credit', refuses(429, 'insufficient_quota'), /^The account behind the API key has no credit left\./],
     ['the service is busy', refuses(429, 'rate_limit_exceeded'), /^The service is turning requests away for the moment\./],
     ['the service fails', refuses(500), /^The words did not come back\./],
-    ['it heard nothing', says('   '), /^The recogniser returned nothing\./],
+    ['it heard nothing', says('   '), /^OpenAI returned no words\./],
   ];
   for (const [what, answer, line] of failures) {
     it(`says so when ${what}, makes nothing up, and does not try again by itself`, async () => {
@@ -1274,7 +1275,7 @@ describe('a recording sent for its words', () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     // Asking again is moving past the last failure.
     expect(screen.queryByText(/^The words did not come back\./)).toBeNull();
-    expect(screen.getByText('Waiting for the recogniser.')).toBeInTheDocument();
+    expect(screen.getByText('Transcribing with OpenAI…')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn into words' })).toBeNull();
 
     await act(async () => second.give(await says('the ferry left early')()));

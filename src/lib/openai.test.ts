@@ -74,9 +74,11 @@ describe('transcribe', () => {
     expect(init.headers).toEqual({ Authorization: `Bearer ${KEY}` });
 
     const form = init.body as FormData;
-    expect(Array.from(form.keys()).sort()).toEqual(['file', 'model', 'response_format']);
+    expect(Array.from(form.keys()).sort()).toEqual(['file', 'languages[]', 'languages[]', 'model', 'prompt', 'response_format']);
     expect(form.get('model')).toBe(TRANSCRIPTION_MODEL);
     expect(form.get('response_format')).toBe('json');
+    expect(form.getAll('languages[]')).toEqual(['en', 'hi']);
+    expect(form.get('prompt')).toContain('negations');
     const file = form.get('file') as File;
     expect(file.name).toBe('recording.mp4');
     expect(file.type).toBe('audio/mp4');
@@ -115,11 +117,11 @@ describe('transcribe', () => {
     ['an account with nothing left, named only by type', 429, { error: { type: 'insufficient_quota' } }, 'credit'],
     ['too many requests', 429, { error: { code: 'rate_limit_exceeded' } }, 'ratelimit'],
     ['too many requests, with nothing to read', 429, 'not json at all', 'ratelimit'],
-    ['a file it will not take as sound', 400, { error: { code: 'invalid_request_error' } }, 'format'],
+    ['a file it will not take as sound', 400, { error: { param: 'file', code: 'invalid_request_error' } }, 'format'],
     ['a media type it does not take', 415, {}, 'format'],
     ['a file over its ceiling', 413, {}, 'toolarge'],
     ['its own trouble', 500, {}, 'http'],
-    ['a model this key cannot see', 404, { error: { code: 'model_not_found' } }, 'http'],
+    ['a model this key cannot see', 404, { error: { code: 'model_not_found' } }, 'model'],
   ];
   for (const [what, status, body, kind] of refusals) {
     it(`${status} for ${what} is "${kind}"`, async () => {
@@ -239,5 +241,65 @@ describe('checkKey', () => {
     const waiting = checkKey(KEY);
     await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
     expect(await waiting).toBe('unconfirmed');
+  });
+});
+
+describe('progressive dictation', () => {
+  const stream = (body: ReadableStream<Uint8Array>) =>
+    new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+  const encode = (text: string) => new TextEncoder().encode(text);
+
+  it('handles split Unicode, SSE comments and corrections, trusting only the final transcript', async () => {
+    const events = [
+      ': keep-alive',
+      'data: {"type":"transcript.text.delta","delta":"I said 15"}',
+      'data: {"type":"transcript.text.delta","delta":" फिर 50"}',
+      'data: {"type":"transcript.text.done","text":"I said 15 फिर 50. I didn’t swim."}',
+    ].join('\r\n\r\n');
+    answer = async () => stream(new ReadableStream({
+      start(controller) {
+        for (const byte of encode(events)) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }));
+    const preview = vi.fn();
+    expect(await transcribe(KEY, sound(), undefined, { preview })).toBe('I said 15 फिर 50. I didn’t swim.');
+    expect(preview.mock.calls.flat()).toEqual(['I said 15', 'I said 15 फिर 50']);
+    expect(sent).toHaveLength(1);
+    expect((sent[0].init.body as FormData).get('stream')).toBe('true');
+  });
+
+  it('never turns a disconnected stream into a finished note', async () => {
+    answer = async () => stream(new ReadableStream({
+      start(controller) {
+        controller.enqueue(encode('data: {"type":"transcript.text.delta","delta":"I did"}\n\n'));
+        controller.close();
+      },
+    }));
+    const preview = vi.fn();
+    expect((await failure(transcribe(KEY, sound(), undefined, { preview }))).kind).toBe('http');
+    expect(preview).toHaveBeenCalledWith('I did');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('bounds the wait for the body after the headers arrive', async () => {
+    vi.useFakeTimers();
+    answer = async () => stream(new ReadableStream({ start() { /* open but stalled */ } }));
+    const result = failure(transcribe(KEY, sound(), undefined, { preview: vi.fn() }));
+    await vi.advanceTimersByTimeAsync(TRANSCRIBE_TIMEOUT_MS);
+    expect((await result).kind).toBe('timeout');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('does not mistake a request parameter error for an audio rejection', async () => {
+    answer = json(400, { error: { param: 'languages', code: 'invalid_request_error' } });
+    expect((await failure(transcribe(KEY, sound()))).kind).toBe('http');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('leaves language detection and punctuation to the service on an explicit alternate pass', async () => {
+    await transcribe(KEY, sound(), undefined, { retry: true });
+    const body = sent[0].init.body as FormData;
+    expect(Array.from(body.keys()).sort()).toEqual(['file', 'model', 'response_format']);
   });
 });

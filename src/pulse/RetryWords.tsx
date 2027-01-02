@@ -63,7 +63,7 @@ export function RetryWords({ request, applyTranscript }: {
           <button type="button" className="lk-link" disabled={busy} onClick={() => void replace()}>Use new transcript</button>
         </div>
       </> : <>
-        <p className="lk-small">Send this recording to OpenAI again. You can compare both versions before choosing.</p>
+        <p className="lk-small">Try the original audio with automatic language detection. Compare the result before replacing your words.</p>
         <button type="button" className="lk-link" disabled={busy} onClick={() => void again()}>
           {busy ? 'Listening again…' : 'Retry transcription'}
         </button>

@@ -1,3 +1,5 @@
+import { transcriptStream } from './transcriptStream';
+
 /**
  * OpenAI audio transcription. Saved note reading uses interpretationOpenAI.ts.
  *
@@ -27,7 +29,7 @@ const MODELS_URL = `${OPENAI_ORIGIN}/v1/models`;
  */
 export const TRANSCRIPTION_MODEL = 'gpt-transcribe';
 
-/** Three minutes of speech is a fraction of a megabyte; a minute is ample for it to arrive and be read. */
+/** One deadline for the upload and the complete transcript together. */
 export const TRANSCRIBE_TIMEOUT_MS = 60_000;
 
 /** A question about a key is small. It does not get to hang a Settings screen. */
@@ -53,6 +55,7 @@ export type OpenAIErrorKind =
   | 'auth'
   | 'credit'
   | 'ratelimit'
+  | 'model'
   | 'format'
   | 'toolarge'
   | 'network'
@@ -64,6 +67,7 @@ const MESSAGES: Readonly<Record<OpenAIErrorKind, string>> = {
   auth: 'the API key was refused',
   credit: 'the account has no credit',
   ratelimit: 'the service asked to slow down',
+  model: 'this key cannot use the transcription model',
   format: 'the recording was not accepted as sound',
   toolarge: 'the recording is larger than the service takes',
   network: 'the service could not be reached',
@@ -124,12 +128,13 @@ export function fileNameFor(mime: string): string | null {
  * One request, with a limit on how long it may take and a way for the caller
  * to give up on it. Rejects with an `OpenAIError` and nothing else.
  */
-async function send(
+async function send<T>(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-  signal: AbortSignal | undefined
-): Promise<Response> {
+  signal: AbortSignal | undefined,
+  consume: (response: Response) => Promise<T>
+): Promise<T> {
   if (signal?.aborted) throw new OpenAIError('aborted', 0);
   const control = new AbortController();
   let timedOut = false;
@@ -140,12 +145,18 @@ async function send(
   const giveUp = () => control.abort();
   signal?.addEventListener('abort', giveUp, { once: true });
   try {
-    return await fetch(url, { ...init, signal: control.signal });
-  } catch {
+    // Headers can arrive long before the transcript. Cover the body too,
+    // even in clients whose response reader fails to observe abort.
+    const cancelled = new Promise<never>((_, reject) => {
+      control.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+    });
+    return await Promise.race([fetch(url, { ...init, signal: control.signal }).then(consume), cancelled]);
+  } catch (error) {
     // Whatever was thrown is not looked at: a failed request can describe itself
     // with the address it was sent to, and this app describes it by kind.
     if (timedOut) throw new OpenAIError('timeout', 0);
     if (signal?.aborted) throw new OpenAIError('aborted', 0);
+    if (error instanceof OpenAIError) throw error;
     throw new OpenAIError('network', 0);
   } finally {
     clearTimeout(timer);
@@ -182,7 +193,19 @@ async function refusal(response: Response): Promise<OpenAIError> {
     // them: out of credit is theirs to fix, "slow down" passes by itself.
     return new OpenAIError((await refusalCode(response)) === NO_CREDIT ? 'credit' : 'ratelimit', status);
   }
-  if (status === 400 || status === 415 || status === 422) return new OpenAIError('format', status);
+  if (status === 404) return new OpenAIError('model', status);
+  if (status === 415) return new OpenAIError('format', status);
+  if (status === 400 || status === 422) {
+    // Only a file rejection warrants a second representation of the audio.
+    // A bad request option, model or account cannot be repaired by re-uploading.
+    const reason = await response.json().catch(() => null);
+    const code = reason?.error?.code;
+    const param = reason?.error?.param;
+    if (code === 'model_not_found' || param === 'model') return new OpenAIError('model', status);
+    if (param === 'file' || ['invalid_audio', 'invalid_file_format', 'audio_decode_error', 'unsupported_audio_format'].includes(code)) {
+      return new OpenAIError('format', status);
+    }
+  }
   return new OpenAIError('http', status);
 }
 
@@ -194,7 +217,8 @@ async function refusal(response: Response): Promise<OpenAIError> {
  * request and never a second: trying again is the caller's decision, because
  * it is the caller's money.
  */
-export async function transcribe(apiKey: string, recording: Recording, signal?: AbortSignal): Promise<string> {
+export async function transcribe(apiKey: string, recording: Recording, signal?: AbortSignal,
+  options: { preview?: (text: string) => void; retry?: boolean } = {}): Promise<string> {
   const name = fileNameFor(recording.mime);
   if (name === null) throw new OpenAIError('format', 0);
   if (recording.blob.size > MAX_UPLOAD_BYTES) throw new OpenAIError('toolarge', 0);
@@ -203,25 +227,38 @@ export async function transcribe(apiKey: string, recording: Recording, signal?: 
   form.append('file', new File([recording.blob], name, { type: container(recording.mime) }));
   form.append('model', TRANSCRIPTION_MODEL);
   form.append('response_format', 'json');
+  // Fixed context only. Never interpolate a personal glossary, prior draft,
+  // habit, contact, calendar or any other content from the device.
+  if (!options.retry) {
+    form.append('prompt', 'A conversational voice note in Indian English, sometimes switching into Hindi. Preserve the spoken language, natural pauses, self-corrections, numbers, units, times and negations. Use natural punctuation. Do not summarize, translate or add words.');
+    form.append('languages[]', 'en');
+    form.append('languages[]', 'hi');
+  }
+  if (options.preview) form.append('stream', 'true');
 
-  const response = await send(
+  return send(
     TRANSCRIPTIONS_URL,
     // No content type of this app's choosing: the browser writes the multipart
     // boundary into it, and a hand-written one would not match the body.
     { method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form },
     TRANSCRIBE_TIMEOUT_MS,
-    signal
+    signal,
+    async response => {
+      if (!response.ok) throw await refusal(response);
+      try {
+        if (response.headers.get('content-type')?.includes('text/event-stream') && response.body) {
+          return await transcriptStream(response.body, text => {
+            if (!signal?.aborted) options.preview?.(text);
+          });
+        }
+        const body: unknown = await response.json();
+        if (isRecord(body) && typeof body.text === 'string') return body.text.trim();
+      } catch {
+        // A broken stream or malformed reply is never an acceptable draft.
+      }
+      throw new OpenAIError('http', response.status);
+    }
   );
-  if (!response.ok) throw await refusal(response);
-
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new OpenAIError('http', response.status);
-  }
-  if (!isRecord(body) || typeof body.text !== 'string') throw new OpenAIError('http', response.status);
-  return body.text.trim();
 }
 
 /**
@@ -246,7 +283,8 @@ export async function checkKey(apiKey: string, signal?: AbortSignal): Promise<Ke
       `${MODELS_URL}/${TRANSCRIPTION_MODEL}`,
       { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` } },
       CHECK_TIMEOUT_MS,
-      signal
+      signal,
+      async response => response
     );
   } catch {
     return 'unconfirmed';

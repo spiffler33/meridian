@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { encodeWav, mixDown, toWav, WAV_RATE } from './wav';
+import { encodeWav, mixDown, toWav, speechFile, voiceSamples, WAV_RATE } from './wav';
 
 const ascii = (view: DataView, offset: number, length: number) =>
   Array.from({ length }, (_, index) => String.fromCharCode(view.getUint8(offset + index))).join('');
@@ -140,5 +140,38 @@ describe('decoding with the browser', () => {
   it('rejects where the browser has nothing to decode with', async () => {
     vi.stubGlobal('OfflineAudioContext', undefined);
     await expect(toWav(new Uint8Array([1, 2, 3]).buffer)).rejects.toThrow('this browser cannot decode sound');
+  });
+});
+
+describe('a speech upload', () => {
+  it('keeps both ends of a quiet signal and the entire long pause between them', () => {
+    const rate = 16000;
+    const input = new Float32Array(rate * 6);
+    input[0] = 0.1;
+    input[input.length - 1] = -0.05;
+    const pcm = voiceSamples(input, rate);
+    expect(pcm.length).toBe(input.length + 8000);
+    expect(pcm[2400]).toBeCloseTo(0.3);
+    expect(pcm[2400 + input.length - 1]).toBeCloseTo(-0.15);
+    expect(pcm.filter(sample => sample !== 0)).toHaveLength(2);
+    expect(input[0]).toBeCloseTo(0.1);
+  });
+
+  it('does not amplify a noise floor or clip a loud voice', () => {
+    const quiet = voiceSamples(Float32Array.of(0.002), 16000);
+    expect(quiet[2400]).toBeCloseTo(0.002, 5);
+    const loud = voiceSamples(Float32Array.of(-0.9, 0.98), 16000);
+    expect(loud[2400]).toBeCloseTo(-0.9);
+    expect(loud[2401]).toBeCloseTo(0.98);
+  });
+
+  it('rejects a partial MP4 decode and accepts all the samples from a complete one', async () => {
+    const decode = async () => ({ sampleRate: 16000, numberOfChannels: 1, getChannelData: () => new Float32Array(32000) });
+    const blob = new Blob([Uint8Array.of(1)], { type: 'audio/mp4' });
+    expect(await speechFile(blob, 11500, decode)).toBeNull();
+    await expect(toWav(await blob.arrayBuffer(), decode, 11500)).rejects.toThrow('Incomplete audio');
+    const complete = await speechFile(blob, 2000, decode);
+    expect(complete?.type).toBe('audio/wav');
+    expect(complete?.size).toBe(44 + 40000 * 2);
   });
 });

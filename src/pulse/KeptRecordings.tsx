@@ -250,7 +250,7 @@ function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
         <RetryWords key={id} request={async signal => {
           const blob = new Blob([await loadSound(id)], { type: audio.mime });
           if (signal.aborted) return { text: null, why: 'abandoned' };
-          return reader.transcribe({ blob, mime: audio.mime, durationMs: audio.durationMs }, signal);
+          return reader.transcribe({ blob, mime: audio.mime, durationMs: audio.durationMs }, signal, { retry: true });
         }} applyTranscript={async text => {
           await keepWords({ id, at }, { text, heardBy: reader.label });
           announceCaptureChanged();

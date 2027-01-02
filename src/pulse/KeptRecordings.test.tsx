@@ -150,7 +150,7 @@ describe('a recording that is waiting', () => {
     ['the key is refused', refuses(401, 'invalid_api_key'), /^The API key was refused\./],
     ['the account has no credit', refuses(429, 'insufficient_quota'), /^The account behind the API key has no credit left\./],
     ['the service fails', refuses(500), /^The words did not come back\./],
-    ['it heard nothing', says(''), /^The recogniser returned nothing\./],
+    ['it heard nothing', says(''), /^OpenAI returned no words\./],
   ];
   for (const [what, answer, line] of failures) {
     it(`says so when ${what}, keeps the recording, and does not try again by itself`, async () => {
