@@ -102,21 +102,59 @@ const decodeInBrowser: Decoder = async (sound) => {
   throw failure;
 };
 
-function decodedSamples(decoded: DecodedSound, durationMs: number): Float32Array | null {
+/**
+ * A recorder's wall clock includes setup and scheduling gaps. For a borderline
+ * fragmented MP4, check whether removing its last fragment actually shortens
+ * the decoded signal. Walk complete top-level boxes only. Unknown layouts and
+ * malformed or truncated boxes cannot establish that the ending was read.
+ */
+function lastFragment(data: ArrayBuffer): number | null {
+  const view = new DataView(data);
+  const FTYP = 0x66747970, MOOF = 0x6d6f6f66, MDAT = 0x6d646174;
+  let start = 0, last = 0, fragments = 0, waiting = false;
+  while (start < data.byteLength) {
+    if (start + 8 > data.byteLength) return null;
+    const size = view.getUint32(start);
+    const type = view.getUint32(start + 4);
+    if (size < 8 || size > data.byteLength - start || (!start && type !== FTYP)) return null;
+    if (type === MOOF) {
+      if (waiting) return null;
+      last = start;
+      waiting = true;
+    } else if (type === MDAT) {
+      if (!waiting || size === 8) return null;
+      waiting = false;
+      ++fragments;
+    }
+    start += size;
+  }
+  return fragments > 1 && !waiting ? last : null;
+}
+
+async function decodeComplete(data: ArrayBuffer, durationMs: number, decode: Decoder) {
+  const decoded = await decode(data);
   const channels = Array.from({ length: decoded.numberOfChannels }, (_, index) => decoded.getChannelData(index));
   const samples = mixDown(channels);
   const rate = decoded.sampleRate;
   if (!Number.isFinite(rate) || rate < 8000 || !samples.length) return null;
-  const tolerance = Math.min(180, durationMs * 0.08);
-  return samples.length * 1000 / rate < durationMs - tolerance ? null : samples;
+  const ms = samples.length * 1000 / rate;
+  const gap = durationMs - ms;
+  if (gap > Math.min(180, durationMs * 0.08)) {
+    if (gap > Math.min(1000, durationMs * 0.20)) return null;
+    const tail = lastFragment(data);
+    if (tail === null) return null;
+    const prefix = await decode(data.slice(0, tail));
+    if (!(prefix.numberOfChannels > 0 && prefix.sampleRate === rate)) return null;
+    if (prefix.getChannelData(0).length >= samples.length) return null;
+  }
+  return { samples, rate };
 }
 
 /** The alternate encoding must pass the same completeness check as the first upload. */
 export async function toWav(sound: ArrayBuffer, decode: Decoder = decodeInBrowser, durationMs = 0): Promise<Blob> {
-  const decoded = await decode(sound);
-  const samples = decodedSamples(decoded, durationMs);
-  if (!samples) throw new Error('Incomplete audio');
-  return new Blob([encodeWav(samples, decoded.sampleRate)], { type: 'audio/wav' });
+  const full = await decodeComplete(sound, durationMs, decode);
+  if (!full) throw new Error('Incomplete audio');
+  return new Blob([encodeWav(full.samples, full.rate)], { type: 'audio/wav' });
 }
 
 /**
@@ -137,9 +175,7 @@ export function voiceSamples(samples: Float32Array, rate: number): Float32Array 
 /** Decoders occasionally read only the first MP4 fragment. Never substitute
  * a short decode for the full original. The raw file remains available. */
 export async function speechFile(blob: Blob, durationMs: number, decode: Decoder = decodeInBrowser): Promise<Blob | null> {
-  const decoded = await decode(await blob.arrayBuffer());
-  const samples = decodedSamples(decoded, durationMs);
-  if (!samples) return null;
-  const rate = decoded.sampleRate;
-  return new Blob([encodeWav(voiceSamples(samples, rate), rate)], { type: 'audio/wav' });
+  const full = await decodeComplete(await blob.arrayBuffer(), durationMs, decode);
+  if (!full) return null;
+  return new Blob([encodeWav(voiceSamples(full.samples, full.rate), full.rate)], { type: 'audio/wav' });
 }

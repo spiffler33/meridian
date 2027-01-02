@@ -165,6 +165,21 @@ describe('a speech upload', () => {
     expect(loud[2401]).toBeCloseTo(0.98);
   });
 
+  it('checks the final MP4 fragment when the wall clock runs ahead of the audio clock', async () => {
+    const box = (type: string) => Uint8Array.of(0, 0, 0, 9, ...Array.from(type, c => c.charCodeAt(0)), 1);
+    const blob = new Blob(['ftyp', 'moov', 'moof', 'mdat', 'moof', 'mdat'].map(box));
+    const signal = (length: number) => ({
+      sampleRate: 16000, numberOfChannels: 1, getChannelData: () => new Float32Array(length),
+    });
+    const complete = async (data: ArrayBuffer) => signal(data.byteLength === blob.size ? 44800 : 32000);
+    const wav = await speechFile(blob, 3060, complete);
+    expect(wav?.size).toBe(44 + (44800 + 8000) * 2);
+    // A decoder that ignores the remaining fragment returns the same length twice.
+    expect(await speechFile(blob, 3060, async () => signal(44800))).toBeNull();
+    expect(await speechFile(blob.slice(0, -1), 3060, async () => signal(44800))).toBeNull();
+    expect(await speechFile(blob, 11800, complete)).toBeNull();
+  });
+
   it('rejects a partial MP4 decode and accepts all the samples from a complete one', async () => {
     const decode = async () => ({ sampleRate: 16000, numberOfChannels: 1, getChannelData: () => new Float32Array(32000) });
     const blob = new Blob([Uint8Array.of(1)], { type: 'audio/mp4' });
