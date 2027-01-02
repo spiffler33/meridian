@@ -629,7 +629,7 @@ function announcePulseGone(id: string): void {
  * and the read it needs is why this queues with the chip applies: the same
  * field is read-modify-written on both paths.
  */
-export async function enrichPulse(id: string, coding: Coding, scope: EnrichmentScope = 'full'): Promise<void> {
+export async function enrichPulse(id: string, coding: Coding, scope: EnrichmentScope = 'full', expectedText?: string): Promise<void> {
   return serializePulseWrite(async () => {
     await hydrate();
     const existing = readPulseRows().find((row) => row.id === id);
@@ -637,7 +637,7 @@ export async function enrichPulse(id: string, coding: Coding, scope: EnrichmentS
     // ran, enrichment lands last. `readPulseRows` already hides the ghost from
     // every reader, so this only keeps the orphan out of the journal. No throw,
     // no log — a deleted pulse is not an error, it is the owner's decision.
-    if (existing === undefined) return;
+    if (existing === undefined || (expectedText !== undefined && existing.text !== expectedText)) return;
     // Every field of the coding except the two fence 1 forbids. `effects` and
     // `vocabProposal` are stored rather than held in memory: a coded pulse is
     // invisible to the sweep forever, so a proposal that lived only in the

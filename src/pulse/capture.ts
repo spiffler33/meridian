@@ -39,9 +39,8 @@ import { saveNote } from './save';
 import { createReadingActs } from './readingActs';
 import type { ReadingActs } from './readingActs';
 import { recordingReader } from './reader';
-import { chosenProvider } from './settings';
-import { readsRecordings } from './transcription';
-import type { RecordedSound, RecordingReader, TranscriptionSession } from './transcription';
+import { pulseSetup } from './provider';
+import type { RecordedSound, RecordingReader } from './transcription';
 
 export interface Capture extends ReadingActs {
   getState: () => CaptureState;
@@ -69,6 +68,7 @@ export interface Capture extends ReadingActs {
    * beside it, and it is not already out.
    */
   getCanHear: () => boolean;
+  getTextOnly: () => boolean;
   /** Send the recording in the sheet for its words. The owner's tap, and one request. */
   hear: () => void;
   /** The sound of the recording in the sheet, for playing it back. */
@@ -83,8 +83,6 @@ interface Recording {
   recorder: Recorder | null;
   keeper: RecordingKeeper | null;
   pieces: Blob[];
-  /** A recogniser listening alongside, and what to call it. */
-  words: { session: TranscriptionSession; by: string } | null;
   /** The owner turned to the keyboard: their own words are coming, and nobody else's are wanted. */
   toType: boolean;
 }
@@ -126,6 +124,7 @@ export function createCapture(notes?: NoteReader): Capture {
    * either way nothing is sent.
    */
   let reader: RecordingReader | null = null;
+  let textOnly = false;
   /** Recordings that are out being read, and the way to call each back. */
   const reading = new Map<string, AbortController>();
 
@@ -273,7 +272,6 @@ export function createCapture(notes?: NoteReader): Capture {
       recorder: null,
       keeper: null,
       pieces: [],
-      words: null,
       toType: false,
     };
     recording = mine;
@@ -303,34 +301,16 @@ export function createCapture(notes?: NoteReader): Capture {
     mine.keeper = keepRecording(capture, recorder.mime, () => recorder.stop());
     heldSound = { id: capture.id, pieces: mine.pieces, mime: recorder.mime };
     send({ type: 'granted', id: capture.id });
-    void hearAlong(mine);
-  }
-
-  /** Let a recogniser listen too, if the owner switched one on. The recording never waits for it. */
-  async function hearAlong(mine: Recording): Promise<void> {
-    try {
-      const provider = await chosenProvider();
-      // One that reads the finished recording has nothing to do until it is.
-      if (readsRecordings(provider)) return;
-      if (!(await provider.availability()).available) return;
-      // The recording may be over by the time that was read, or the sheet gone.
-      if (!isOpen || recording !== mine || state.phase !== 'recording') return;
-      const session = provider.start();
-      if (session !== null) mine.words = { session, by: provider.label };
-    } catch (error) {
-      if (import.meta.env.DEV) console.error('Failed to start a recogniser:', error);
-    }
   }
 
   /** A recording has ended and its microphone is released. Write down what there is. */
   async function conclude(mine: Recording, end: { why: StopReason; durationMs: number }): Promise<void> {
-    const { capture, words } = mine;
+    const { capture } = mine;
     const { id } = capture;
     if (recording === mine) recording = null;
     finishing.add(id);
     try {
       if (mine.pieces.length === 0 || end.durationMs < MIN_RECORDING_MS) {
-        words?.session.abandon();
         await dropEmptyRecording(id).catch(() => undefined);
         send({ type: 'ended', id, clip: null, why: end.why });
         // Words typed beside it were stored on the record that just went.
@@ -346,10 +326,9 @@ export function createCapture(notes?: NoteReader): Capture {
       // Words are expected only where something is really about to fetch them:
       // a sheet that says it is waiting has to be waiting for something.
       const mime = mine.recorder?.mime;
-      const sendNow = words === null && mime !== undefined ? readerFor(mine, end.why) : null;
-      send({ type: 'ended', id, clip, why: end.why, expecting: words !== null || sendNow !== null });
-      if (words !== null) await takeWords(capture, words);
-      else if (sendNow !== null && mime !== undefined) {
+      const sendNow = mime !== undefined ? readerFor(mine, end.why) : null;
+      send({ type: 'ended', id, clip, why: end.why, expecting: sendNow !== null });
+      if (sendNow !== null && mime !== undefined) {
         await readSound(capture, sendNow, { blob: new Blob(mine.pieces, { type: mime }), mime, durationMs: end.durationMs });
       }
     } finally {
@@ -357,17 +336,6 @@ export function createCapture(notes?: NoteReader): Capture {
       updateHolds();
       announceCaptureChanged();
     }
-  }
-
-  /** Put what a recogniser heard in the field, as a draft and under its own name. */
-  async function takeWords(capture: CaptureIdentity, words: NonNullable<Recording['words']>): Promise<void> {
-    const { id } = capture;
-    const heard = await words.session.finish();
-    if (heard === null || isBlank(heard.text)) {
-      send({ type: 'unheard', id });
-      return;
-    }
-    await putHeard(capture, heard.text, words.by, heard.complete);
   }
 
   /** Words that came back for a recording: into the field if it is still this sheet's, and written down either way. */
@@ -391,12 +359,16 @@ export function createCapture(notes?: NoteReader): Capture {
   async function findReader(): Promise<void> {
     const mine = opening;
     let found: RecordingReader | null = null;
+    let typing = false;
     try {
-      found = await recordingReader();
+      const [setup, available] = await Promise.all([pulseSetup(), recordingReader()]);
+      typing = setup.active === 'claude';
+      found = typing ? null : available;
     } catch (error) {
       if (import.meta.env.DEV) console.error('Failed to look up what reads a recording:', error);
     }
-    if (mine !== opening || found === reader) return;
+    if (mine !== opening || (found === reader && textOnly === typing)) return;
+    textOnly = typing;
     reader = found;
     notify();
   }
@@ -532,12 +504,12 @@ export function createCapture(notes?: NoteReader): Capture {
    * where they are finished, and opening a microphone over them would put them
    * out of sight again.
    */
-  async function arrive(tapped: boolean): Promise<void> {
+  async function arrive(tapped: boolean, configured: Promise<void>): Promise<void> {
     const mine = opening;
     const capture = tapped ? begin() : null;
     if (capture !== null) ask(capture);
 
-    const found = await look();
+    const [found] = await Promise.all([look(), configured]);
     if (!isOpen || mine !== opening) return;
     if (found !== null) setWaiting(found);
 
@@ -553,7 +525,9 @@ export function createCapture(notes?: NoteReader): Capture {
       });
       return;
     }
-    if (capture !== null) await listen(capture, found);
+    // A text-only selection should not open a microphone with no way to transcribe.
+    if (capture !== null && textOnly && isAsking(capture.id)) send({ type: 'discard' });
+    else if (capture !== null) await listen(capture, found);
   }
 
   function watchPage(): void {
@@ -583,7 +557,7 @@ export function createCapture(notes?: NoteReader): Capture {
     updateHolds();
     watchPage();
     acts.forget();
-    void findReader();
+    const configured = findReader();
     findWhetherRead();
     if (left !== null) {
       send(left);
@@ -591,7 +565,7 @@ export function createCapture(notes?: NoteReader): Capture {
       void recount();
       return;
     }
-    void arrive(tapped);
+    void arrive(tapped, configured);
   }
 
   function close(): void {
@@ -687,7 +661,6 @@ export function createCapture(notes?: NoteReader): Capture {
       }
       if (state.phase !== 'recording' && state.phase !== 'stopping') return;
       recording?.recorder?.abandon();
-      recording?.words?.session.abandon();
       recording = null;
       discard();
     },
@@ -698,11 +671,7 @@ export function createCapture(notes?: NoteReader): Capture {
         return;
       }
       if (state.phase !== 'recording' || state.capture === null) return;
-      // The owner has chosen their own words. A recogniser's would only arrive
-      // on top of them.
-      recording?.words?.session.abandon();
       if (recording !== null) {
-        recording.words = null;
         recording.toType = true;
       }
       send({ type: 'stop', id: state.capture.id, toType: true });
@@ -711,6 +680,7 @@ export function createCapture(notes?: NoteReader): Capture {
     type,
     save,
     discard,
+    getTextOnly: () => textOnly,
     getCanHear: () => reader !== null && isOpen && canAskForWords(state),
     hear,
     readAgain: acts.readAgain,

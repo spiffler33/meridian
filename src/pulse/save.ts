@@ -1,15 +1,12 @@
 /**
  * The one way captured words become a pulse, whichever surface they came from.
  *
- * It is the existing path and nothing beside it: `createPulse`, then the same
- * fire-and-forget coding the typed box has always triggered, then the debounced
- * push. What it adds is the order in which failure is allowed to matter —
- * everything up to the durable write can fail and says so, nothing after it can
- * make a saved note look lost.
+ * First persist the note, then schedule sync. The caller can now ask the
+ * selected provider for a reading. Network failures cannot undo the save.
  */
 
 import { scheduleFlush } from '../lib/sync';
-import { codeCapturedPulse, correctPulse, createPulse } from '../services/data';
+import { correctPulse, createPulse } from '../services/data';
 import { announceCaptureChanged } from './changes';
 import type { CapturedNote } from './contract';
 
@@ -29,7 +26,7 @@ const inFlight = new Map<string, Promise<CapturedNote>>();
  *
  * Safe to call twice for one capture. While the first call is out a second
  * joins it, and after it a repeat finds the pulse already there. Either way
- * there is one pulse and one call to the coder.
+ * there is one pulse. Its caller handles any reading after save.
  */
 export function saveNote(note: NoteToSave): Promise<CapturedNote> {
   const running = inFlight.get(note.id);
@@ -49,20 +46,16 @@ async function write({ id, at, text }: NoteToSave): Promise<CapturedNote> {
   // save on are the ones that stand, and the first ones give way to them.
   const saved = row.text === text.trim() ? row : await correctPulse(row.id, text);
 
-  afterSaving(saved.id);
+  afterSaving();
   return { id: saved.id, at: saved.at, text: saved.text };
 }
 
 /** Everything that follows from a note that is already safe. None of it can undo that. */
-function afterSaving(id: string): void {
+function afterSaving(): void {
   try {
     scheduleFlush();
   } catch {
     // The outbox has it. The next foreground pushes it.
   }
   announceCaptureChanged();
-  // Fired, never awaited: a confirmed note does not wait for its coding, and a
-  // coding that fails leaves the words exactly as they are. One call, for this
-  // line — the backlog belongs to the sweep in `usePulses`.
-  void codeCapturedPulse(id).then(announceCaptureChanged, () => undefined);
 }

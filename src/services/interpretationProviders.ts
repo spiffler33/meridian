@@ -1,18 +1,7 @@
-/**
- * What may read the owner's notes, and which one they chose.
- *
- * Kept on this device and nowhere else, like the choice of what turns a
- * recording into words: it is about where this device may send things, so a
- * phone and a laptop can sensibly differ. The key sits in the same store, which
- * is the one that is never journalled, and is read at the moment it is used.
- *
- * One is on at a time. `none` is the default and sends nothing. `relay` is a
- * service of the owner's own (`worker/interpret.ts`), and is unavailable until
- * this device has been given its address and a key: nothing has deployed one.
- * Claude, asked straight from the page, is the file beside this one if it is
- * there, and its absence is not an error.
- */
-
+/** A single choice for note reading and voice. Retain previously configured relay users. */
+import { openai } from './interpretationOpenAI';
+import { interpreter as claude } from './interpretationClaude';
+import { pulseSetup } from '../pulse/provider';
 import { deleteMeta, getMeta, setMeta } from '../lib/db';
 import { readsNotes } from '../interpret/provider';
 import type { Availability, Interpreter, NoteReading } from '../interpret/provider';
@@ -124,16 +113,14 @@ export const relay: Interpreter = {
   },
 };
 
-/** Looked for by name and not imported, so that deleting the file is all it takes to be rid of it. */
-const direct = import.meta.glob<Interpreter>('./interpretationClaude.ts', { eager: true, import: 'interpreter' });
+export const INTERPRETERS: readonly Interpreter[] = [none, openai, claude, relay];
 
-/** Everything that can be chosen, the default first. */
-export const INTERPRETERS: readonly Interpreter[] = [none, relay, ...Object.values(direct)];
-
-/** What the owner switched on here. None until they have, and none for a value this build does not know. */
 export async function chosenInterpreter(): Promise<Interpreter> {
-  const id = await getMeta<unknown>(CHOSEN);
-  return INTERPRETERS.find((one) => one.id === id) ?? none;
+  const { active, paused } = await pulseSetup();
+  if (active === 'openai') return openai;
+  if (active === 'claude') return claude;
+  if (!paused && await getMeta(CHOSEN) === 'relay') return relay;
+  return none;
 }
 
 export function chooseInterpreter(interpreter: Interpreter): Promise<void> {

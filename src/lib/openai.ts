@@ -1,6 +1,5 @@
 /**
- * OpenAI, for the one thing this app asks of it: a finished recording in, its
- * words out.
+ * OpenAI audio transcription. Saved note reading uses interpretationOpenAI.ts.
  *
  * Like github.ts, this takes the key as a parameter and keeps nothing — no
  * cache, no log, and no error that could carry the key or anything the service

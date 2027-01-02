@@ -262,35 +262,22 @@ test.describe('allowed', () => {
     expect(await microphone.asked()).toBe(0)
   })
 
-  test('a recogniser that was switched on is named, can be corrected, and saves nothing by itself', async ({ page, wire }) => {
+  test('old browser recognition settings cannot start a second recogniser', async ({ page, wire }) => {
     await page.addInitScript(() => {
       class Heard {
-        onresult: ((event: unknown) => void) | null = null
-        onend: (() => void) | null = null
-        onerror: unknown = null
-        start(): void {}
-        abort(): void {}
-        stop(): void {
-          const result = Object.assign([{ transcript: 'the kite permit came back stomped' }], { isFinal: true })
-          this.onresult?.({ results: [result] })
-          this.onend?.()
-        }
+        constructor() { document.documentElement.dataset.recogniser = 'started' }
       }
       const scope = window as unknown as Record<string, unknown>
       scope.SpeechRecognition = Heard
       scope.webkitSpeechRecognition = Heard
     })
-    await seed(page, wire, walkthroughB(), '/#view=settings')
-    const recogniser = page.getByRole('checkbox', { name: /turn what i say into words/ })
-    await recogniser.click()
-    await expect(recogniser).toBeChecked()
-    await launch(page)
+    await seed(page, wire, { ...walkthroughB(), meta: { 'pulse:transcription': 'browser-speech' } })
     const parts = await sceneReady(page)
     await speak(page, parts, 1_500)
     await parts.sheet.getByRole('button', { name: 'Stop recording' }).click()
     const note = parts.sheet.getByRole('textbox', { name: 'The note' })
-    await expect(note).toHaveValue('the kite permit came back stomped')
-    await expect(parts.sheet.getByText(/^Heard by this browser’s recogniser\. It can be wrong/)).toBeVisible()
+    await expect(note).toHaveValue('')
+    expect(await page.locator('html').getAttribute('data-recogniser')).toBeNull()
     expect(await queuedEvents(page)).toEqual([])
     await note.fill('the kite permit came back stamped')
     await parts.sheet.getByRole('button', { name: 'Save' }).click()

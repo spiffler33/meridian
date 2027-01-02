@@ -41,13 +41,10 @@ function coded(activity: string): WireAnswer {
     activity,
     people: [],
     span: { start: '2027-01-12T06:15:00.000Z', end: null, approx: false },
-    links: { eventId: null },
     nutrition: null,
     corrections: [],
-    effects: [],
-    vocabProposal: null,
   }
-  return { status: 200, body: { content: [{ type: 'text', text: JSON.stringify(coding) }], stop_reason: 'end_turn' } }
+  return { status: 200, body: { content: [{ type: 'text', text: JSON.stringify({ observations: [], intentions: [], morning: [], contexts: [], commitments: [], ledger: coding }) }], stop_reason: 'end_turn' } }
 }
 
 installed('4. a note and the change approved with it are there once, reopened with nothing to talk to', async ({ page, wire, origin }) => {
@@ -310,6 +307,7 @@ test.describe('the language service', () => {
     const editor = page.getByRole('textbox', { name: /^correct the pulse at/ })
     await editor.fill('three boiled eggs')
     await editor.press('Enter')
+    await expect(editor).toHaveCount(0)
     await expect(page.getByText('three boiled eggs')).toBeVisible()
     const old = pulsesIn(await queuedEvents(page))[0].entityId
 

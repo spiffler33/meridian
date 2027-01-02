@@ -12,3 +12,15 @@
 .settings-group > .lkd-section:first-of-type {
   margin-top: 20px;
 }
+.pulse-settings { display: grid; gap: 10px; margin-top: 18px; color: var(--lk-ink); min-width: 0; }
+.pulse-settings > * { min-width: 0; }
+.pulse-pick { display: flex; gap: 10px; flex-wrap: wrap; }
+.pulse-pick label { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; border-radius: 24px; min-height: 44px; min-width: 104px; border: 1px solid var(--lk-line); font: 700 15px var(--lk-sans); cursor: pointer; }
+.pulse-pick label:has(:checked) { background-color: var(--lk-wash); color: var(--lk-blue); border-color: var(--lk-blue); }
+.pulse-pick input { accent-color: var(--lk-blue); }
+.pulse-keys { font: 500 15px/1.4 var(--lk-sans); }
+.pulse-keys summary { cursor: pointer; color: var(--lk-blue); font-weight: 700; padding: 12px 0; }
+.pulse-keys p { margin-bottom: 8px; }
+.pulse-key { padding: 12px 0 4px; border-top: 1px solid var(--lk-line); }
+.pulse-key input { min-width: 0; width: 100%; font-size: 16px; margin-top: 10px; }
+.pulse-keys button { min-height: 44px; margin-right: 16px; }

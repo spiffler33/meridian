@@ -23,7 +23,7 @@ import type { RefusalReason, StopReason } from './machine';
 const BITS_PER_SECOND = 48_000;
 
 /** How long a recorder gets to hand over its last piece before the recording ends without it. */
-const LAST_PIECE_MS = 2_000;
+const LAST_PIECE_MS = 4_500;
 
 /** Tried in this order. The first is what an iPhone records; the rest are everyone else. */
 const MIME_CANDIDATES = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
@@ -141,7 +141,12 @@ function run(stream: MediaStream, mime: string, events: RecorderEvents): Recorde
       }
     }
     release();
-    lastPieceTimer = window.setTimeout(end, LAST_PIECE_MS);
+    // A watchdog is not a final data event. Keep the chunks available for
+    // replay, but never send them as if the browser confirmed the ending.
+    lastPieceTimer = window.setTimeout(() => {
+      if (why === 'stopped' || why === 'too-long') why = 'incomplete';
+      end();
+    }, LAST_PIECE_MS);
   };
 
   const end = () => {

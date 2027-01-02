@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closeDb, getMeta, setMeta } from '../lib/db';
 import { FakeRecogniser, installRecogniser } from './fakes';
-import { chooseProvider, chosenProvider } from './settings';
+import { chosenProvider } from './settings';
 import { browserSpeech, LAST_WORDS_MS, none, openaiSpeech, PROVIDERS, readsRecordings } from './transcription';
 import type { TranscriptionSession } from './transcription';
 
@@ -206,13 +206,12 @@ describe('the owner\'s choice', () => {
     }
   });
 
-  it('is off until it is made, and stays made', async () => {
+  it('ignores a saved browser choice while preserving it for a rollback', async () => {
+    await setMeta('pulse:transcription', 'browser-speech');
     expect(await chosenProvider()).toBe(none);
-    await chooseProvider(browserSpeech);
-    expect(await chosenProvider()).toBe(browserSpeech);
+    await setMeta('openaiApiKey', 'fake-key');
+    expect(await chosenProvider()).toBe(openaiSpeech);
     expect(await getMeta('pulse:transcription')).toBe('browser-speech');
-    await chooseProvider(none);
-    expect(await chosenProvider()).toBe(none);
   });
 
   it('is off for a value this build does not know', async () => {

@@ -15,7 +15,7 @@ import { resetSession } from '../lib/entities';
 import { PulseSheet } from '../pulse/PulseSheet';
 import { clearApiKey, saveApiKey } from './claude';
 import { CODER_MODEL } from './coder';
-import { codeUncodedPulses, createPulse, getPulses } from './data';
+import { createPulse, getPulses } from './data';
 import { saveGoal } from './direction';
 import { createHabitPorts } from './habits';
 import { createNoteReader } from './interpretation';
@@ -112,15 +112,15 @@ describe('beside the coder', () => {
     return { made, reader: createNoteReader({ facts: made.facts, habits: made.habits, ready: made.ready }) };
   };
 
-  it('is found by the app, and is off', async () => {
+  it('is selected automatically as the only key', async () => {
     expect(INTERPRETERS).toContain(interpreter);
     const { made, reader } = ports();
-    expect(await reader.isOn()).toBe(false);
+    expect(await reader.isOn()).toBe(true);
     reader.dispose();
     made.dispose();
   });
 
-  it('a saved note is sent once to each, and the coder’s sweeps send nothing to the reader', async () => {
+  it('a saved note is read once and cannot trigger a second request to the coder', async () => {
     const swim = GOALS[0];
     await saveGoal({ id: swim.id, area: swim.area, kind: swim.kind, text: swim.text, name: swim.name, cadence: swim.cadence, sources: swim.sources }, 'journal');
     await chooseInterpreter(interpreter);
@@ -132,13 +132,12 @@ describe('beside the coder', () => {
       fireEvent.change(screen.getByLabelText('The note'), { target: { value: 'swam' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(await screen.findByText(/^Read by Claude\./)).toBeInTheDocument();
-      await waitFor(() => expect(forCoder()).toHaveLength(1));
+      await waitFor(() => expect(forReader()).toHaveLength(1));
       expect(forReader()).toHaveLength(1);
 
       await createPulse('an older one');
       await reader.isOn();
-      await codeUncodedPulses();
-      expect(forCoder().length).toBeGreaterThan(1);
+      expect(forCoder()).toHaveLength(0);
       expect(forReader()).toHaveLength(1);
       expect(await getPulses()).toHaveLength(2);
     } finally {

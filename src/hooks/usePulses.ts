@@ -23,8 +23,6 @@ import { onCaptureChanged } from '../pulse/changes';
 import {
   applyPulseEffect,
   approvePulseVocabProposal,
-  codeCapturedPulse,
-  codeUncodedPulses,
   correctPulse,
   createPulse,
   deletePulse,
@@ -33,12 +31,6 @@ import {
   getPulses,
 } from '../services/data';
 
-/**
- * The floor between two foreground sweeps. See the foreground effect below for
- * why a floor exists at all: without it a declined pulse is re-billed on every
- * pickup.
- */
-const SWEEP_MIN_INTERVAL_MS = 5 * 60 * 1000;
 
 export interface Pulses {
   /** The day's pulses, oldest first — the page reads downward into the box. */
@@ -76,16 +68,10 @@ export function usePulses(day: string, timeZone: string, onSaved?: (saved: Pulse
   // Nothing may be set after the view closes: a capture is a write to
   // IndexedDB and its answer outlives whatever the owner typed it into.
   const live = useRef(true);
-  // Ends the backlog sweep when the page it was opened for is gone, so a
-  // glance at Pulse cannot leave a queue of paid calls running behind the app.
-  const sweeper = useRef<AbortController | null>(null);
   useEffect(() => {
     live.current = true;
-    const controller = new AbortController();
-    sweeper.current = controller;
     return () => {
       live.current = false;
-      controller.abort();
     };
   }, []);
 
@@ -137,90 +123,21 @@ export function usePulses(day: string, timeZone: string, onSaved?: (saved: Pulse
     });
   }, []);
 
-  /**
-   * The backlog sweep, then a re-read so a pulse that just went from uncoded
-   * to coded repaints. Never awaited by anything the owner is waiting on (O1).
-   *
-   * One at a time: a second sweep entered while the first is still walking the
-   * backlog would re-read the same rows and race its own refresh, and the
-   * data layer's per-pulse guard would make every call it managed to start a
-   * no-op anyway.
-   */
-  const sweeping = useRef(false);
-  const lastSweptAt = useRef(0);
-  const sweepThenRefresh = useCallback(async () => {
-    if (sweeping.current) return;
-    sweeping.current = true;
-    // Every sweep stamps the clock, not just the foreground one, or a pickup
-    // moments after an open would walk the same backlog twice and pay twice.
-    lastSweptAt.current = Date.now();
-    try {
-      await codeUncodedPulses(sweeper.current?.signal);
-      await refresh();
-    } catch (error) {
-      // The rows already on screen stay as they are; the next successful
-      // read (another save, another open) catches up.
-      if (import.meta.env.DEV) console.error('Failed to refresh pulses after coding:', error);
-    } finally {
-      sweeping.current = false;
-    }
+  // A foreground refresh is local only. Paid analysis belongs to the save
+  // or to the owner's explicit retry, never to the entire backlog.
+  useEffect(() => {
+    const update = () => {
+      if (document.visibilityState !== 'hidden') void refresh().catch(() => undefined);
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
   }, [refresh]);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        await refresh();
-      } catch (error) {
-        // A store that cannot be read is an empty stream, which is what an
-        // owner with nothing captured today sees anyway.
-        if (import.meta.env.DEV) console.error('Failed to read pulses:', error);
-      }
-      // "Uncoded pulses are coded on next open" — this is the open. It is no
-      // longer the ONLY place the backlog is walked; see the foreground sweep
-      // below. Off the render path already: the initial read has settled.
-      void sweepThenRefresh();
-    })();
-  }, [refresh, sweepThenRefresh]);
-
-  /**
-   * Sweep again when the app comes back to the foreground.
-   *
-   * On-save coding swallows every failure silently (`codeRow`), and the mount
-   * sweep above only re-runs when this view is mounted afresh. An installed
-   * PWA that is backgrounded and resumed does neither, so one dropped call
-   * used to leave a pulse uncoded until the app was next launched cold —
-   * measured on real data: a Saturday dinner captured 2026-08-30T01:48Z was
-   * still uncoded hours later, with two pulses either side of it coded fine.
-   * Nothing on screen said so, and the ledger silently lacked a meal.
-   *
-   * Picking the phone back up is now the retry, which is the only retry an
-   * owner should ever have to perform.
-   *
-   * `SWEEP_MIN_INTERVAL_MS` is what keeps that from becoming a bill. A pulse
-   * the coder DECLINES stays uncoded on purpose (fence 2's null coding is a
-   * finished outcome, not a failure), so it is a candidate again on every
-   * sweep; without a floor, a phone picked up fifty times would pay for that
-   * same pulse fifty times. Five minutes keeps the retry feeling immediate
-   * while capping a stubborn pulse at one call per five minutes of use.
-   */
-  useEffect(() => {
-    const onForeground = () => {
-      const now = Date.now();
-      if (now - lastSweptAt.current < SWEEP_MIN_INTERVAL_MS) return;
-      lastSweptAt.current = now;
-      void sweepThenRefresh();
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') onForeground();
-    };
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', onForeground);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', onForeground);
-    };
-  }, [sweepThenRefresh]);
 
   // Whatever changed the record, what is on the page is asked for again. A read
   // and nothing else: no note is coded or sent for having arrived.
@@ -237,8 +154,7 @@ export function usePulses(day: string, timeZone: string, onSaved?: (saved: Pulse
   /**
    * Read again when a note is saved somewhere other than the box below: the
    * capture sheet over this page, or a recording typed out on it. A read and
-   * nothing else. Whoever saved the line has already sent it to be coded, and
-   * the sweeps above are the only things that walk the backlog.
+   * nothing else. Only the save handler can request analysis of a new line.
    */
   useEffect(
     () =>
@@ -275,21 +191,8 @@ export function usePulses(day: string, timeZone: string, onSaved?: (saved: Pulse
     fresh.current.add(saved.id);
     if (live.current) setRows((previous) => [...previous.filter((row) => row.id !== saved.id), saved]);
     onSaved?.(saved);
-    // "Coding runs on-save when online" — this line, not the whole history.
-    // Fired, not awaited: capture has already resolved by the time this
-    // settles, network dead or not (O1). It is not tied to the mount the way
-    // the sweep is: this is one call, for the line the owner just typed, and
-    // navigating away the same second should not throw its answer away.
-    void (async () => {
-      try {
-        await codeCapturedPulse(saved.id);
-        await refresh();
-      } catch (error) {
-        if (import.meta.env.DEV) console.error('Failed to refresh pulses after coding:', error);
-      }
-    })();
     return true;
-  }, [refresh, onSaved]);
+  }, [onSaved]);
 
   const remove = useCallback((id: string) => {
     // Optimistic, and put back on a throw. The delete either happened or it
@@ -345,16 +248,8 @@ export function usePulses(day: string, timeZone: string, onSaved?: (saved: Pulse
     fresh.current.add(corrected.id);
     if (live.current) setRows((previous) => [...previous.filter((row) => row.id !== id && row.id !== corrected.id), corrected]);
     onSaved?.(corrected);
-    void (async () => {
-      try {
-        await codeCapturedPulse(corrected.id);
-        await refresh();
-      } catch (error) {
-        if (import.meta.env.DEV) console.error('Failed to refresh pulses after coding:', error);
-      }
-    })();
     return true;
-  }, [refresh, onSaved]);
+  }, [onSaved]);
 
   /**
    * Act on a chip, then re-read.

@@ -1,17 +1,6 @@
-/**
- * What capture costs: the real coder, the real data layer, and a counted fetch.
- *
- * Everywhere else in these tests the coder is a mock and the claim is how often
- * it was asked. Here nothing stands between a note and the network but `fetch`
- * itself, so what is counted is requests — which is what is paid for — and any
- * request to anywhere but the coder would be seen too.
- *
- * Three things can be paid for by use: the coder, a recording turned into
- * words, and a note read for what it says. Each is on or off by itself, and the
- * last two sections are about each being on beside the others without any of
- * them causing another to be asked.
- */
-
+/** Network accounting across voice, note analysis, corrections and reloads. */
+import { reading } from '../interpret/fixtures';
+import { choosePulseAI } from './provider';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +8,7 @@ import { closeDb, getMeta, setMeta } from '../lib/db';
 import { resetSession } from '../lib/entities';
 import { clearApiKey, saveApiKey } from '../services/claude';
 import { CODER_REV } from '../services/coder';
-import { catchUpCoderRev, codeUncodedPulses, correctPulse, createPulse, enrichPulse, getPulses } from '../services/data';
+import { correctPulse, createPulse, enrichPulse, getPulses } from '../services/data';
 import { createNoteReader } from '../services/interpretation';
 import type { LiveNoteReader } from '../services/interpretation';
 import { memoryHabits, READER_ADDRESS, READER_KEY, READER_URL, standInReader } from '../services/interpretation.fakes';
@@ -29,8 +18,7 @@ import { appendPendingAudio, putPendingCapture } from '../lib/db';
 import type { NoteReader } from './contract';
 import { KeptRecordings } from './KeptRecordings';
 import { PulseSheet } from './PulseSheet';
-import { chooseProvider } from './settings';
-import { none, openaiSpeech } from './transcription';
+
 import { usePending } from './usePending';
 import { clearVoiceKey, saveVoiceKey } from './voiceKey';
 
@@ -43,22 +31,29 @@ let answer: () => Promise<Response>;
 const says = (text: string) => async () =>
   new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }] }), { status: 200 });
 
-const CODING = JSON.stringify({
+const LEDGER = {
   signal: 'note',
   domain: 'garden',
   activity: null,
   people: [],
   span: { start: '2027-01-12T06:15:00.000Z', end: null, approx: false },
-  links: { eventId: null },
+
   nutrition: null,
   corrections: [],
-  effects: [],
-  vocabProposal: null,
+};
+const CODING = JSON.stringify({...reading(), ledger: LEDGER});
+const OPENAI = 'https://api.openai.com/v1/responses';
+const openAIResponse = () => Response.json({
+  status: 'completed', output: [{type:'message',content:[{type:'output_text',text:CODING}]}]
 });
+let selected: LiveNoteReader;
+
 
 beforeEach(async () => {
   resetSession();
   requests.length = 0;
+  const kept = memoryHabits();
+  selected = createNoteReader({ facts: kept.facts, habits: kept.habits });
   answer = says(CODING);
   vi.stubGlobal(
     'fetch',
@@ -72,6 +67,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cleanup();
+  selected.dispose();
   vi.unstubAllGlobals();
   await clearApiKey();
   resetSession();
@@ -89,7 +85,7 @@ afterEach(async () => {
 /** Long enough for anything already on its way to have arrived. */
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
 
-async function saveFromSheet(text: string, reader?: NoteReader) {
+async function saveFromSheet(text: string, reader: NoteReader = selected) {
   const view = render(
     <PulseSheet open suggestions={[]} onClose={() => undefined} onOpenHistory={() => undefined} reader={reader} />
   );
@@ -100,7 +96,7 @@ async function saveFromSheet(text: string, reader?: NoteReader) {
 }
 
 describe('a note from the sheet', () => {
-  it('is one request, to the coder and nowhere else', async () => {
+  it('is one combined request to the sole Claude key', async () => {
     await saveFromSheet('planted the second row');
     await waitFor(async () => expect((await getPulses())[0].signal).toBe('note'));
     await quiet();
@@ -158,7 +154,7 @@ describe('coming back', () => {
 
   it('does not touch what an older revision coded, or the mark that says so', async () => {
     const { id } = await createPulse('coded long ago');
-    await enrichPulse(id, { ...JSON.parse(CODING), coderRev: CODER_REV - 1 });
+    await enrichPulse(id, { ...LEDGER, signal: 'note', links:{ eventId:null }, effects:[], vocabProposal:null, coderRev: CODER_REV - 1 });
     await setMeta('codedAtRev', CODER_REV - 1);
 
     await saveFromSheet('planted the second row');
@@ -184,7 +180,7 @@ describe('a correction', () => {
     answer = says('nothing usable');
     const [old] = await getPulses();
     const corrected = await correctPulse(old.id, 'planted the second row');
-    await codeUncodedPulses();
+    await selected.read(corrected);
     expect(requests).toHaveLength(2);
 
     answerOld(await says(CODING)());
@@ -209,19 +205,38 @@ describe('with a service switched on to read recordings', () => {
 
   beforeEach(async () => {
     await saveVoiceKey('not-a-real-key');
-    await chooseProvider(openaiSpeech);
+    answer = async () => openAIResponse();
   });
 
   afterEach(async () => {
-    await chooseProvider(none);
+
     await clearVoiceKey();
   });
 
-  it('a typed note is still one request, to the coder and nowhere else', async () => {
+  it('defaults split installations to one OpenAI request and enriches the same note', async () => {
+    await setMeta('pulse:interpreter', 'claude');
+    await setMeta('pulse:transcription','browser-speech');
+    await saveFromSheet('planted the second row');
+    await waitFor(async () => expect((await getPulses())[0].domain).toBe('garden'));
+    await quiet();
+    expect(requests).toEqual([OPENAI]);
+  });
+
+  it('a deliberate Claude choice sends only one text request', async () => {
+    await choosePulseAI('claude');
+    answer = says(CODING);
     await saveFromSheet('planted the second row');
     await waitFor(async () => expect((await getPulses())[0].signal).toBe('note'));
-    await quiet();
     expect(requests).toEqual([CODER]);
+  });
+  it('never switches to Claude after OpenAI refuses or retries the same note on focus', async () => {
+    answer = async () => new Response('', { status:401 });
+    await saveFromSheet('an unavailable model');
+    await waitFor(() => expect(requests).toEqual([OPENAI]));
+    window.dispatchEvent(new Event('focus'));
+    await quiet();
+    expect(requests).toEqual([OPENAI]);
+    expect((await getPulses())[0].text).toBe('an unavailable model');
   });
 
   it('recordings that are waiting cost nothing to open a sheet beside, or to look at', async () => {
@@ -278,6 +293,7 @@ describe('with something switched on to read notes', () => {
     const kept = memoryHabits();
     reader = createNoteReader({ facts: kept.facts, habits: kept.habits });
     await saveRelay({ address: READER_ADDRESS, key: READER_KEY });
+    await clearApiKey();
     await chooseInterpreter(relay);
   });
 
@@ -289,13 +305,12 @@ describe('with something switched on to read notes', () => {
 
   const asked = (url: string) => requests.filter((one) => one === url).length;
 
-  it('a note is one request to each thing that is on, and the coding is what it was', async () => {
+  it('preserves an explicitly configured legacy relay on devices without direct keys', async () => {
     await saveFromSheet('planted the second row', reader);
-    await waitFor(async () => expect((await getPulses())[0].signal).toBe('note'));
     await screen.findByText(/Nothing in it to check off/);
     await quiet();
-    expect([...requests].sort()).toEqual([CODER, READER_URL].sort());
-    expect((await getPulses())[0]).toMatchObject({ text: 'planted the second row', signal: 'note', coderRev: CODER_REV });
+    expect(requests).toEqual([READER_URL]);
+    expect((await getPulses())[0].text).toBe('planted the second row');
   });
 
   it('is one request without the coder’s key, and none when it is switched off again', async () => {
@@ -314,23 +329,23 @@ describe('with something switched on to read notes', () => {
     await saveFromSheet('planted the second row', reader);
     await screen.findByText(/did not come back/);
     await quiet();
-    expect([asked(CODER), asked(READER_URL)]).toEqual([1, 1]);
+    expect([asked(CODER), asked(READER_URL)]).toEqual([0, 1]);
     const [row] = await getPulses();
     expect(row).toEqual({ id: row.id, text: 'planted the second row', at: row.at });
   });
 
-  it('a history full of notes is the coder’s to sweep and nobody’s to read', async () => {
+  it('a history full of notes stays local across reopening and focus', async () => {
     for (const text of ['one', 'two', 'three']) await createPulse(text);
     const { id } = await createPulse('coded long ago');
-    await enrichPulse(id, { ...JSON.parse(CODING), coderRev: CODER_REV - 1 });
+    await enrichPulse(id, { ...LEDGER, signal: 'note', links:{ eventId:null }, effects:[], vocabProposal:null, coderRev: CODER_REV - 1 });
 
     await reader.isOn();
-    await codeUncodedPulses();
-    await catchUpCoderRev();
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
     resetSession();
-    await codeUncodedPulses();
+    window.dispatchEvent(new Event("focus"));
     await quiet();
-    expect([asked(CODER), asked(READER_URL)]).toEqual([4, 0]);
+    expect([asked(CODER), asked(READER_URL)]).toEqual([0, 0]);
   });
 
   it('opening the sheet, and words still waiting to be checked in it, cost nothing', async () => {

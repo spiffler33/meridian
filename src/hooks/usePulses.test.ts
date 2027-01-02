@@ -1,29 +1,4 @@
-/**
- * usePulses: the coding triggers wired around capture and open.
- *
- * The pulse entity, the fold, and `codeUncodedPulses` itself are pinned in
- * `lib/pulse.test.ts` against the real coder module (with only its network
- * call mocked). This file is about the HOOK's own wiring: that capture never
- * awaits the coder no matter how it behaves (O1), that the backlog sweep
- * fires on open while a capture codes only its own line, and that neither
- * path can take a captured line back off the screen.
- *
- * Every test captures its OWN line, and its coder answers only for that line
- * (`answerFor`), exactly as `views/tower/noCoder.test.tsx` does it. That is not
- * decoration: capture and the sweep both fire their coding without awaiting it
- * (fence 3), so a test ends with a coding still walking `buildCoderContext`,
- * and it reaches `codePulse` inside a LATER test — against a fresh database.
- * `enrichPulse` now returns without writing when the row is gone, so such a
- * straggler no longer resurrects a textless ghost, but it can still schedule a
- * flush and still muddies a count. Measured before that guard: a straggler
- * settling inside the D6 test below made its flush count 3 instead of 2. A
- * coder that never settles for a line it was not set up for cannot write
- * anything, whenever it happens to be called.
- *
- * For the same reason nothing here counts the spy's TOTAL calls: a straggler
- * inflates that too. `codedTimes(line)` is the honest count.
- */
-
+/** Local history only. Saved notes go through the injected reader once. */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -94,11 +69,6 @@ const SAMPLE_CODING: Coding = {
 /** A coder that has been reached and will never answer. It cannot write. */
 const NEVER = () => new Promise<Coding | null>(() => undefined);
 
-/** A coder that answers `coding` for `line`, and never for anything else. */
-function answerFor(line: string, coding: Coding | null = SAMPLE_CODING) {
-  codePulseMock.mockImplementation(async (text: string) => (text === line ? coding : NEVER()));
-}
-
 /** How many coder calls this line drew — never the spy's total (see the note above). */
 function codedTimes(line: string): number {
   return (codePulseMock.mock.calls as Array<[string]>).filter(([text]) => text === line).length;
@@ -126,202 +96,34 @@ afterEach(async () => {
   });
 });
 
-describe('capture never blocks on the coder (O1, fence 3)', () => {
-  it('resolves and renders even while the coder call is permanently hung', async () => {
-    const LINE = 'captured with the coder stuck';
-    let releaseCoder: (() => void) | undefined;
-    codePulseMock.mockImplementation((text: string) =>
-      text === LINE
-        ? new Promise<Coding | null>((resolve) => {
-            releaseCoder = () => resolve(null);
-          })
-        : NEVER()
-    );
 
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(result.current.today).toEqual([]));
-
-    let ok: boolean | undefined;
-    await act(async () => {
-      ok = await result.current.capture(LINE);
-    });
-
-    expect(ok).toBe(true);
-    expect(result.current.today.map((row) => row.text)).toEqual([LINE]);
-
-    // buildCoderContext (its own vocab-seed write included) always finishes
-    // before codePulse is called, so this proves that write has already
-    // landed before releasing the still-hung call and ending the test —
-    // otherwise it could dangle into the next test's fresh database.
-    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
-    releaseCoder?.();
+describe('one reader owns analysis', () => {
+  it('delivers a durable typed line once even if the reader never settles', async () => {
+    const read = vi.fn(() => new Promise<void>(() => undefined));
+    const { result } = renderHook(() => usePulses(DAY, ZONE, read));
+    await waitFor(() => expect(result.current.known).toBe(true));
+    await act(async () => { expect(await result.current.capture('one line')).toBe(true); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({text:'one line'}));
+    expect(result.current.today.map(row => row.text)).toEqual(['one line']);
+    expect(codePulseMock).not.toHaveBeenCalled();
+    expect(scheduleFlushMock).toHaveBeenCalled();
   });
-
-  it('resolves and renders even when the coder rejects outright', async () => {
-    const LINE = 'captured while offline';
-    codePulseMock.mockImplementation(async (text: string) => {
-      if (text !== LINE) return NEVER();
-      throw new Error('offline');
-    });
-
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(result.current.today).toEqual([]));
-
-    let ok: boolean | undefined;
+  it('never sends the backlog on mount, focus or remount', async () => {
+    await createPulse('left waiting');
+    const read = vi.fn();
+    const view = renderHook(() => usePulses(DAY, ZONE, read));
+    await waitFor(() => expect(view.result.current.today).toHaveLength(1));
+    view.unmount();
+    vi.setSystemTime(new Date(NOW.getTime()+600000));
+    const other = renderHook(() => usePulses(DAY, ZONE, read));
     await act(async () => {
-      ok = await result.current.capture(LINE);
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
     });
-
-    expect(ok).toBe(true);
-    expect(result.current.today.map((row) => row.text)).toEqual([LINE]);
-
-    // Same reasoning: let the vocab-seed write land before this test ends.
-    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
-  });
-});
-
-describe('the lazy coding queue', () => {
-  it('codes on save: a captured pulse goes from uncoded to coded without another capture', async () => {
-    const LINE = 'needs coding';
-    answerFor(LINE);
-
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(result.current.today).toEqual([]));
-
-    await act(async () => {
-      await result.current.capture(LINE);
-    });
-
-    // The dot flips from hollow to filled once the coding this triggers lands
-    // — one call for this line, not a re-walk of the whole history.
-    await waitFor(() => {
-      expect(result.current.today.find((row) => row.text === LINE)?.signal).toBe('note');
-    });
-    expect(codedTimes(LINE)).toBe(1);
-  });
-
-  it('codes on open: a pulse left uncoded from a previous session gets coded on mount, with no capture at all', async () => {
-    const LINE = 'left over from last time';
-    await enqueue([
-      {
-        id: 'e1',
-        device: 'a',
-        seq: 1,
-        ts: Date.parse('2026-08-28T08:00:00.000Z'),
-        type: 'upsert',
-        entity: ENTITY.pulse,
-        entityId: 'p1',
-        fields: { text: LINE, at: '2026-08-28T08:00:00.000Z' },
-      } satisfies JournalEvent,
-    ]);
-    answerFor(LINE);
-
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-
-    await waitFor(() => {
-      expect(result.current.today.find((row) => row.text === LINE)?.signal).toBe('note');
-    });
-    expect(codedTimes(LINE)).toBe(1);
-  });
-
-  it('once per pulse: re-mounting after a pulse is already coded makes no further coder call (P1)', async () => {
-    const LINE = 'only pulse today';
-    answerFor(LINE);
-
-    const first = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(first.result.current.today).toEqual([]));
-    await act(async () => {
-      await first.result.current.capture(LINE);
-    });
-    await waitFor(() => {
-      expect(first.result.current.today.find((row) => row.text === LINE)?.signal).toBe('note');
-    });
-    first.unmount();
-
-    expect(codedTimes(LINE)).toBe(1);
-
-    // A real re-open, not just a fresh mount: `resetSession()` drops the
-    // memoised fold so the second mount rebuilds it from journalCache +
-    // outbox. Without it this proves only that a live in-memory row is not
-    // re-coded, which is not what P1 claims.
-    resetSession();
-
-    const second = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(second.result.current.today.length).toBe(1));
-
-    expect(codedTimes(LINE)).toBe(1); // no additional call
-    second.unmount();
-  });
-});
-
-describe('a coding dropped on save is retried when the app comes back (fuss-free)', () => {
-  const LINE = 'half tandoori roti, half paneer butter masala';
-
-  /** Foreground, the way an installed PWA does it: hidden, then visible again. */
-  function foreground() {
-    document.dispatchEvent(new Event('visibilitychange'));
-  }
-
-  it('codes a pulse whose on-save call failed, without a remount and without the owner asking', async () => {
-    // The real failure this was built for: captured 2026-08-30T01:48Z, the
-    // on-save coding dropped by a bad connection, and still uncoded hours
-    // later with pulses either side of it coded fine. `codeRow` swallows every
-    // error, so nothing on screen ever said so.
-    codePulseMock.mockRejectedValueOnce(new Error('offline'));
-
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(result.current.today).toEqual([]));
-    await act(async () => {
-      await result.current.capture(LINE);
-    });
-    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
-    // Still uncoded: the call was made and it failed, silently, by design.
-    expect(result.current.today.find((row) => row.text === LINE)?.signal).toBeUndefined();
-
-    // The owner puts the phone down and picks it back up. That is the retry.
-    answerFor(LINE);
-    vi.setSystemTime(new Date(NOW.getTime() + 6 * 60 * 1000));
-    await act(async () => {
-      foreground();
-    });
-
-    await waitFor(() => {
-      expect(result.current.today.find((row) => row.text === LINE)?.signal).toBe('note');
-    });
-  });
-
-  it('does not re-bill a pulse the coder declines, twice inside the interval floor', async () => {
-    // A null coding is fence 2's finished outcome, not a failure, so the pulse
-    // stays uncoded on purpose and is a candidate on every single sweep. A
-    // phone picked up fifty times must not pay for it fifty times.
-    answerFor(LINE, null);
-
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(result.current.today).toEqual([]));
-    await act(async () => {
-      await result.current.capture(LINE);
-    });
-    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
-
-    // Four foregrounds in the same minute. The floor absorbs all of them.
-    for (let i = 0; i < 4; i += 1) {
-      await act(async () => {
-        foreground();
-      });
-    }
-    expect(codedTimes(LINE)).toBe(1);
-
-    // Past the floor, it is tried once more — and only once more.
-    vi.setSystemTime(new Date(NOW.getTime() + 6 * 60 * 1000));
-    await act(async () => {
-      foreground();
-    });
-    await waitFor(() => expect(codedTimes(LINE)).toBe(2));
-
-    await act(async () => {
-      foreground();
-    });
-    expect(codedTimes(LINE)).toBe(2);
+    await waitFor(() => expect(other.result.current.today).toHaveLength(1));
+    expect(read).not.toHaveBeenCalled();
+    expect(codePulseMock).not.toHaveBeenCalled();
   });
 });
 
@@ -401,28 +203,8 @@ describe('a capture is never lost to a refresh that started before it (D8)', () 
       expect(result.current.today.map((row) => row.text)).toEqual([STORED, CAPTURED]);
     });
 
-    await waitFor(() => expect(codedTimes(STORED) + codedTimes(CAPTURED)).toBeGreaterThan(0));
+    expect(codePulseMock).not.toHaveBeenCalled();
     releaseCoder.forEach((resolve) => resolve());
-  });
-});
-
-describe('the coding write is pushed, not left sitting in the outbox (D6)', () => {
-  it('schedules a flush after the enrichment lands, not only after the capture', async () => {
-    const LINE = 'needs pushing';
-    answerFor(LINE);
-
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(result.current.today).toEqual([]));
-    scheduleFlushMock.mockClear();
-
-    await act(async () => {
-      await result.current.capture(LINE);
-    });
-
-    // One for the capture itself, one for the coding. Without the second, the
-    // enrichment waits for an unrelated edit or a foreground before the other
-    // device can see it — and until then that device re-codes the same pulse.
-    await waitFor(() => expect(scheduleFlushMock).toHaveBeenCalledTimes(2));
   });
 });
 
@@ -480,12 +262,13 @@ describe('correcting a line', () => {
   const WRONG = 'met Orla at the pear';
   const RIGHT = 'met Orla at the pier';
 
-  it('puts the new words where the old ones were, and codes them once', async () => {
+  it('puts new words where the old ones were and reads only the new note', async () => {
     await already('c-replaced', WRONG);
     codePulseMock.mockImplementation(async (text: string) => (text === RIGHT ? SAMPLE_CODING : null));
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
+    const read = vi.fn();
+    const { result } = renderHook(() => usePulses(DAY, ZONE, read));
     await waitFor(() => expect(result.current.today.map((row) => row.text)).toEqual([WRONG]));
-    await waitFor(() => expect(codedTimes(WRONG)).toBe(1));
+    await waitFor(() => expect(codedTimes(WRONG)).toBe(0));
 
     let ok: boolean | undefined;
     await act(async () => {
@@ -498,46 +281,16 @@ describe('correcting a line', () => {
     expect(result.current.today[0].id).not.toBe('c-replaced');
     expect(scheduleFlushMock).toHaveBeenCalled();
 
-    await waitFor(() => expect(result.current.today[0].signal).toBe('note'));
-    expect(codedTimes(RIGHT)).toBe(1);
-    expect(codedTimes(WRONG)).toBe(1);
-  });
-
-  it('is not undone, and costs nothing more, when the coder answers late for the old words', async () => {
-    await already('c-late', WRONG);
-    let answerOld: (coding: Coding | null) => void = () => undefined;
-    codePulseMock.mockImplementation((text: string) => {
-      if (text === WRONG) {
-        return new Promise<Coding | null>((resolve) => {
-          answerOld = resolve;
-        });
-      }
-      return text === RIGHT ? Promise.resolve(null) : NEVER();
-    });
-    const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(codedTimes(WRONG)).toBe(1));
-
-    await act(async () => {
-      await result.current.correct('c-late', RIGHT);
-    });
-    await waitFor(() => expect(codedTimes(RIGHT)).toBe(1));
-    await act(async () => {
-      answerOld({ ...SAMPLE_CODING, domain: 'orchard' });
-    });
-
-    // Not a second line, not the old one back, and not the old one's meaning
-    // on the new one. The sweep that was waiting re-reads after this.
-    await waitFor(async () => expect((await getPulses()).map((row) => row.text)).toEqual([RIGHT]));
-    expect(result.current.today.map((row) => [row.text, row.domain])).toEqual([[RIGHT, undefined]]);
-    expect(codedTimes(WRONG)).toBe(1);
-    expect(codedTimes(RIGHT)).toBe(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({text: RIGHT}));
+    expect(codePulseMock).not.toHaveBeenCalled();
   });
 
   it('writes, pushes and codes nothing when the words are the same', async () => {
     await already('c-same', WRONG);
     codePulseMock.mockResolvedValue(null);
     const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(codedTimes(WRONG)).toBe(1));
+    await waitFor(() => expect(codedTimes(WRONG)).toBe(0));
     scheduleFlushMock.mockClear();
 
     await act(async () => {
@@ -545,7 +298,7 @@ describe('correcting a line', () => {
     });
     expect(result.current.today.map((row) => row.id)).toEqual(['c-same']);
     expect(scheduleFlushMock).not.toHaveBeenCalled();
-    expect(codedTimes(WRONG)).toBe(1);
+    expect(codedTimes(WRONG)).toBe(0);
   });
 
   it('answers false and leaves the line alone when nothing could be written', async () => {
@@ -568,7 +321,7 @@ describe('a line taken away stays away', () => {
     await already('g-deleted', LINE);
     codePulseMock.mockResolvedValue(null);
     const { result } = renderHook(() => usePulses(DAY, ZONE));
-    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
+    await waitFor(() => expect(codedTimes(LINE)).toBe(0));
     await waitFor(() => expect(result.current.today).toHaveLength(1));
 
     // A read that has seen the line and not yet reached the list.

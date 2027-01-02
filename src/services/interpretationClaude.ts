@@ -1,29 +1,9 @@
-/**
- * Notes read by Claude, asked straight from this page with the key the owner
- * already keeps here for the coder.
- *
- * An addition beyond the brief, whose own reader is a service behind a Worker.
- * It is here so that a note can be read without anything being deployed first,
- * at a host the page's policy already allows. It is off until switched on.
- *
- * To be rid of it, delete this file and its test. Nothing else names it:
- * `interpretationProviders.ts` takes it if it finds it, and Settings draws
- * whatever that has.
- *
- * It is a different job from the coder's (`coder.ts`), and neither knows of the
- * other. The coder labels every note for the ledger. This reads one note for
- * what it says about the owner's habits. With both on, a saved note is sent
- * once to each and charged for twice. The coder is not touched: its model's name
- * is borrowed, so that this assumes nothing new about which models there are.
- *
- * Nobody has run this against the real service. What comes back is checked by
- * the same validator as any other reader's.
- */
-
+/** Typed notes, using the same combined reading as OpenAI. */
+import { combinedInstructions, combinedSchema, unpack } from './pulseAnalysis';
+import { pulseSetup } from '../pulse/provider';
 import type { InterpretationRequest } from '../interpret/contract';
-import { INSTRUCTIONS, materialFor } from '../interpret/instructions';
+import { materialFor } from '../interpret/instructions';
 import type { Availability, Checked, Interpreter, NoAnswer } from '../interpret/provider';
-import { readingSchema } from '../interpret/schema';
 import { loadApiKey } from './claude';
 import { CODER_MODEL } from './coder';
 import { asAnswer, askOnce, InterpreterError, look } from './interpretationSend';
@@ -62,13 +42,13 @@ async function ask(key: string, request: InterpretationRequest, signal: AbortSig
     model: CODER_MODEL,
     max_tokens: MAX_TOKENS,
     thinking: { type: 'adaptive' },
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: readingSchema(request) } },
-    system: INSTRUCTIONS,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: combinedSchema(request) } },
+    system: combinedInstructions,
     messages: [{ role: 'user', content: materialFor(request) }],
   };
   const reading = readingIn(await askOnce(`${API}/messages`, { headers: headersWith(key), body }, whyOf, signal));
   // Which note it was is this app's to say, and not the reader's.
-  return { noteId: request.noteId, revision: request.revision, reading };
+  return unpack(request, reading);
 }
 
 export const interpreter: Interpreter = {
@@ -101,7 +81,7 @@ export const interpreter: Interpreter = {
   },
   read: async (request, signal) => {
     const key = (await loadApiKey().catch(() => '')).trim();
-    if (key.length === 0) return { answered: false, why: 'key' };
+    if (key.length === 0 || (await pulseSetup()).active !== 'claude') return { answered: false, why: 'key' };
     return asAnswer(() => ask(key, request, signal));
   },
 };

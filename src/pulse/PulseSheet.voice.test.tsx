@@ -69,8 +69,8 @@ import type { Microphone, MicrophoneOptions } from './fakes';
 import { useIsHistoryPage } from './historyPage';
 import { MAX_KEPT_RECORDINGS } from './limits';
 import { PulseSheet } from './PulseSheet';
-import { chooseProvider } from './settings';
-import { browserSpeech, openaiSpeech } from './transcription';
+import { setMeta } from '../lib/db';
+import { choosePulseAI } from './provider';
 import { clearVoiceKey, saveVoiceKey } from './voiceKey';
 
 const NOW = new Date('2027-01-12T06:15:00.000Z');
@@ -318,7 +318,7 @@ describe('one tap starts and one tap stops', () => {
     // One line, one call. Counted by its words: a call from an earlier test can
     // still be on its way here.
     const calls = () => codePulseMock.mock.calls.filter(([text]) => text === 'the bell rang twice').length;
-    await waitFor(() => expect(calls()).toBe(1));
+    expect(calls()).toBe(0);
   });
 
   it('puts no sound, and no trace of one, in what will be pushed', async () => {
@@ -1101,105 +1101,13 @@ describe('what is waiting', () => {
   });
 });
 
-describe('a recogniser the owner switched on', () => {
-  let remove: () => void = () => undefined;
-  beforeEach(() => {
-    remove = installRecogniser();
-  });
-  afterEach(() => remove());
-
-  const listening = async () => {
-    await waitFor(() => expect(FakeRecogniser.made).toHaveLength(1));
-    return FakeRecogniser.made[0];
-  };
-
-  it('is not used, or even made, until they have', async () => {
+it('never starts live speech recognition, even on an upgraded device', async () => {
+  const uninstall = installRecogniser();
+  try {
+    await setMeta('pulse:transcription', 'browser-speech');
     await recorded();
     expect(FakeRecogniser.made).toHaveLength(0);
-  });
-
-  it('fills the field with what it heard, says who heard it, and leaves the saving to the owner', async () => {
-    await chooseProvider(browserSpeech);
-    await record();
-    const recogniser = await listening();
-    fireEvent.click(button('Stop recording'));
-    expect(await screen.findByText('Waiting for the recogniser.')).toBeInTheDocument();
-    expect(field().value).toBe('');
-
-    act(() => {
-      recogniser.settle(['the fairy left early']);
-      recogniser.end();
-    });
-    await waitFor(() => expect(field().value).toBe('the fairy left early'));
-    expect(
-      screen.getByText('Heard by this browser’s recogniser. It can be wrong: read it before you save.')
-    ).toBeInTheDocument();
-    expect(await getPulses()).toEqual([]);
-
-    // Corrected before it is saved, and it is the correction that is saved.
-    typeNote('the ferry left early');
-    fireEvent.click(button('Save'));
-    await title('Saved');
-    expect((await getPulses()).map((pulse) => pulse.text)).toEqual(['the ferry left early']);
-    await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
-  });
-
-  it.each([
-    ['heard nothing', (recogniser: FakeRecogniser) => recogniser.end()],
-    ['failed', (recogniser: FakeRecogniser) => (recogniser.fail('network'), recogniser.end())],
-  ])('that %s leaves a recording and no words', async (_case, answer) => {
-    await chooseProvider(browserSpeech);
-    await record();
-    const recogniser = await listening();
-    fireEvent.click(button('Stop recording'));
-    await screen.findByText('Waiting for the recogniser.');
-    act(() => answer(recogniser));
-
-    expect(await screen.findByText(/^The recogniser returned nothing/)).toBeInTheDocument();
-    expect(screen.getByText('There is no transcript. Type it to make it a note.')).toBeInTheDocument();
-    expect(field().value).toBe('');
-    expect(button('Type it')).toBeEnabled();
-  });
-
-  it('does not write over words the owner typed while it was thinking', async () => {
-    await chooseProvider(browserSpeech);
-    await record();
-    const recogniser = await listening();
-    fireEvent.click(button('Stop recording'));
-    await screen.findByText('Waiting for the recogniser.');
-    typeNote('my own words');
-    act(() => {
-      recogniser.settle(['somebody else’s']);
-      recogniser.end();
-    });
-    await act(async () => undefined);
-    expect(field().value).toBe('my own words');
-    expect(screen.queryByText(/^Heard by/)).toBeNull();
-  });
-
-  it('is stopped when the recording is cancelled, and when the sheet is closed', async () => {
-    await chooseProvider(browserSpeech);
-    await record();
-    const recogniser = await listening();
-    fireEvent.click(button('Cancel'));
-    expect(recogniser.aborted).toBe(1);
-    cleanup();
-
-    FakeRecogniser.made = [];
-    const second = await record();
-    const next = await listening();
-    await second.hide();
-    await waitFor(() => expect(next.stopped).toBe(1));
-    // What it says after that is kept with the recording, for next time.
-    next.settle(['the ferry left early']);
-    next.end();
-    await waitFor(async () => {
-      expect(await listPendingCaptures()).toEqual([
-        expect.objectContaining({ text: 'the ferry left early', heardBy: 'this browser’s recogniser' }),
-      ]);
-    });
-    expect(await getPulses()).toEqual([]);
-  });
+  } finally { uninstall(); }
 });
 
 describe('a recording sent for its words', () => {
@@ -1251,7 +1159,7 @@ describe('a recording sent for its words', () => {
       })
     );
     await saveVoiceKey('sk-not-a-real-key');
-    await chooseProvider(openaiSpeech);
+
   });
 
   afterEach(async () => {
@@ -1447,7 +1355,7 @@ describe('a recording sent for its words', () => {
   });
 
   it('does nothing at all when it is not what the owner switched on', async () => {
-    await chooseProvider(browserSpeech);
+    await choosePulseAI('off');
     await recorded();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(sent).toHaveLength(0);

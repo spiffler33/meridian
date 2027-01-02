@@ -70,7 +70,7 @@ export type RefusalReason =
   | 'no-store';
 
 /** Why a recording ended. `stopped` is the owner; everything else happened to them. */
-export type StopReason = 'stopped' | 'interrupted' | 'hidden' | 'too-long' | 'too-big' | 'recorder-failed';
+export type StopReason = 'incomplete' | 'stopped' | 'interrupted' | 'hidden' | 'too-long' | 'too-big' | 'recorder-failed';
 
 /** The last thing worth one plain line. */
 export type Notice =

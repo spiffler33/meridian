@@ -1,35 +1,8 @@
 /**
- * The boundary between a recording and words.
- *
- * Everything that could turn speech into text goes through `TranscriptionProvider`,
- * and three are shipped: one that does nothing, which is the default; one that
- * asks the browser's own recogniser to listen while the owner records; and one
- * that sends the finished recording to a service (`openaiSpeech.ts`). The last
- * two are off until the owner switches one on, and only one is on at a time.
- *
- * The rule on this side of the boundary is that words only ever come from a
- * provider that actually returned them. Not switched on, not available, an
- * error, silence, an answer that never arrives — all of those are "no
- * transcript", said plainly, with the recording still there to type out.
- *
- * ── Two ways of being a provider ───────────────────────────────────────────
- *
- * `start` is for one that listens to the microphone itself, beside the
- * recorder. `transcribe` is for one that is handed the recording once it is
- * over. A provider has one or the other.
- *
- * A provider with `transcribe` sends a recording off the device, and may be
- * charged for doing it. So what may call it is not left to whoever finds the
- * method: capture's own stop and the "turn into words" control are the only
- * two callers, and each is the owner's tap. What adding another such provider
- * takes:
- *
- *   - its host in `connect-src` in index.html, which names GitHub, Anthropic
- *     and OpenAI and nothing else;
- *   - its key in the `meta` store beside `claudeApiKey`, and nowhere in source;
- *   - `privacy` saying where the sound goes, shown by `CaptureSettings` before
- *     the owner can switch it on;
- *   - off until they do.
+ * Pulse uses a finished recording with OpenAI, or no transcription.
+ * The old browser recogniser is retained only for compatibility tests.
+ * No setting or capture path starts it. The owner stops a recording or
+ * requests its words explicitly. Errors always leave the recording available.
  */
 
 import { openaiSpeech } from './openaiSpeech';

@@ -459,7 +459,7 @@ function parseCoding(body: unknown, fallbackStart: string): Coding | null {
  * safe default on a shape mismatch, matching the model's own "nulls over
  * guesses" instruction rather than discarding an otherwise-usable coding.
  */
-function toCoding(raw: unknown, fallbackStart: string): Coding | null {
+export function toCoding(raw: unknown, fallbackStart: string): Coding | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const value = raw as Record<string, unknown>;
 

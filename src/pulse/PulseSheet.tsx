@@ -100,6 +100,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
   const state = useSyncExternalStore(capture.subscribe, capture.getState);
   const waiting = useSyncExternalStore(capture.subscribe, capture.getWaiting);
   /** The recording here can be sent for its words: switched on, a key saved, and not already out. */
+  const textOnly = useSyncExternalStore(capture.subscribe, capture.getTextOnly);
   const canHear = useSyncExternalStore(capture.subscribe, capture.getCanHear);
   // Over the Pulse page, the way there is to get out of its way.
   const overHistory = useOverHistoryPage();
@@ -152,7 +153,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
     // Read afresh: on the way up, the effect above has already moved on from
     // the state this render was made of.
     const now = capture.getState();
-    if (now.phase === 'ready' && (now.notice !== null || keyed.current)) {
+    if (now.phase === 'ready' && (now.notice !== null || keyed.current || textOnly)) {
       keyed.current = false;
       field.current?.focus({ preventScroll: true });
       return;
@@ -160,7 +161,7 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
     const active = document.activeElement;
     const lost = active === null || active === document.body;
     if (now.phase === 'recording' || now.phase === 'saved' || lost) next.current?.focus({ preventScroll: true });
-  }, [open, phase, notice, capture]);
+  }, [open, phase, notice, capture, textOnly]);
 
   // The same rescue, and only that, for what follows a saved note: an answer
   // that was tapped is gone once it is given. Whoever is on another control, or
@@ -288,8 +289,11 @@ export function PulseSheet({ open, onClose, suggestions, onOpenHistory, onSaved,
           See what is waiting
         </button>
       ) : null}
+      {textOnly && blank && clip === null ? (
+        <p className="lk-small pc-line">Claude reads typed notes. Choose OpenAI in Settings for voice.</p>
+      ) : null}
       <div className="pc-row pc-foot">
-        {offersRecording(state) ? (
+        {!textOnly && offersRecording(state) ? (
           <button ref={next} type="button" className="lk-option pc-act" onClick={capture.record}>
             <Icon name="mic" size="1.35em" />
             Record

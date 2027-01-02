@@ -103,7 +103,7 @@ export function PulseView({ onCapture, selectedDate, onDateSelect, reader }: Pul
           {pulses.known ? 'No notes on this device for this day.' : 'Looking for this day’s notes.'}
         </p>
       )}
-      <KeptRecordings waiting={waiting} unread={unread} timeZone={timeZone} />
+      <KeptRecordings waiting={waiting} unread={unread} timeZone={timeZone} onSaved={readings.read} />
       {isToday ? (
         <Dock>
           <NutritionLine

@@ -207,6 +207,21 @@ describe('recording', () => {
     expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ why: 'stopped' }));
   });
 
+  it('collects the last piece even if the stop event is over two seconds late', async () => {
+    FakeMediaRecorder.neverStops = true;
+    const { recorder, pieces, onEnd } = await recording();
+    const media = microphone.recorder();
+    media.hear(1);
+    recorder.stop();
+    expect(microphone.released()).toBe(true);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(onEnd).not.toHaveBeenCalled();
+    media.hear(2);
+    media.onstop?.();
+    expect(await sizes(pieces)).toEqual([[1],[2]]);
+    expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({why:'stopped'}));
+  });
+
   it('ends without a recorder that never says it has stopped', async () => {
     FakeMediaRecorder.neverStops = true;
     const { recorder, pieces, onEnd } = await recording();
@@ -215,6 +230,7 @@ describe('recording', () => {
     expect(microphone.released()).toBe(true);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({why:"incomplete"}));
     expect(pieces).toHaveLength(1);
   });
 });

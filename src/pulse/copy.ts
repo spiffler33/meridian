@@ -25,6 +25,7 @@ export const NOTICE_TEXT: Readonly<Record<Notice, string>> = {
   'no-store': 'This device cannot store a recording right now. Type it here.',
 
   // It stopped, and not because the owner asked.
+  incomplete: 'The ending may be missing. Play the recording before using it.',
   interrupted: 'The recording was interrupted. What was said up to then is kept on this device.',
   hidden: 'The recording stopped when Meridian left the screen. What was said up to then is kept on this device.',
   'too-long': 'Recordings stop at three minutes. This one is kept on this device.',

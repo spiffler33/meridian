@@ -35,9 +35,19 @@ vi.mock('../lib/sync', async (importOriginal) => {
   return { ...actual, scheduleFlush: scheduleFlushMock };
 });
 
-// Coding is lazy and runs in the background after every capture (usePulses).
-// Mocked explicitly rather than left to the coder's own no-API-key fallback,
-// so these tests are not racing an unconfigured default.
+// Feed legacy enrichment fixtures through the explicit post-save callback.
+// Production routing and provider isolation are tested in pulse/billing.test.tsx.
+vi.mock('../pulse/useReadings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../pulse/useReadings')>();
+  return {
+    ...actual,
+    useReadings: (...args: Parameters<typeof actual.useReadings>) => ({
+      ...actual.useReadings(...args),
+      read: (note: { id: string }) => void codeCapturedPulse(note.id).then(announceCaptureChanged),
+    }),
+  };
+});
+
 const codePulseMock = vi.hoisted(() =>
   vi.fn<(text: string) => Promise<import('../services/coder').Coding | null>>(async () => null)
 );
@@ -58,12 +68,12 @@ import {
 } from '../lib/db';
 import type { OutboxRecord, PendingCaptureRecord } from '../lib/db';
 import { ENTITY, newId, readPulseVocabRow, resetSession } from '../lib/entities';
-import type { JournalEvent } from '../lib/journal';
+import { compareEvents, type JournalEvent } from '../lib/journal';
 import { PulseView } from './PulseView';
 import type { PulseViewProps } from './PulseView';
 import { AppProvider } from '../store/AppContext';
 import { announceCaptureChanged } from '../pulse/changes';
-import { getPulses, updateProfile } from '../services/data';
+import { codeCapturedPulse, getPulses, updateProfile } from '../services/data';
 import { getToday } from '../utils/dates';
 import { CODER_REV } from '../services/coder';
 import type { Coding } from '../services/coder';
@@ -563,7 +573,8 @@ describe('correcting a line', () => {
     expect(row).toMatchObject({ text: RIGHT, at: AT });
     // Superseded in one commit, and what was first said is still in the journal.
     const events = (await peekOutbox<JournalEvent & OutboxRecord>()).filter((event) => event.entity === ENTITY.pulse);
-    expect(events.map((event) => [event.type, event.entityId])).toEqual([
+    // Outbox sequence is per device. The fixture and this edit can both have seq 1.
+    expect(events.sort(compareEvents).map((event) => [event.type, event.entityId])).toEqual([
       ['upsert', id],
       ['delete', id],
       ['upsert', row.id],
@@ -778,6 +789,6 @@ describe('what is waiting', () => {
     await waitFor(async () => expect(await listPendingCaptures()).toEqual([]));
     expect(screen.queryByRole('heading', { name: 'waiting' })).toBeNull();
     expect(await getPulses()).toHaveLength(1);
-    await waitFor(() => expect(codedTimes(LINE)).toBe(1));
+    expect(codedTimes(LINE)).toBe(0);
   });
 });

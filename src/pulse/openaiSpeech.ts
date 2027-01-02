@@ -4,8 +4,7 @@
  * The first thing in this app that sends a recording off the device, so the
  * rules it runs under are written where it is:
  *
- *   - It is off until the owner switches it on in Settings, and cannot be
- *     switched on without a key.
+ *   - It runs only while OpenAI is selected and a local key is present.
  *   - It is called from exactly two places, and both are the owner's own hand:
  *     stopping a recording they started with the sheet still open, and tapping
  *     "turn into words" on a recording that is waiting. Not on a timer, not on
@@ -25,6 +24,7 @@
 import { OpenAIError, transcribe } from '../lib/openai';
 import type { OpenAIErrorKind } from '../lib/openai';
 import type { RecordedSound, Transcribed, TranscriptionProvider, Unheard } from './transcription';
+import { pulseSetup } from './provider';
 import { loadVoiceKey } from './voiceKey';
 import { toWav } from './wav';
 
@@ -57,7 +57,7 @@ function kindOf(error: unknown): OpenAIErrorKind {
 async function read(sound: RecordedSound, signal: AbortSignal): Promise<Transcribed> {
   let key: string;
   try {
-    key = await loadVoiceKey();
+    key = (await pulseSetup()).active === 'openai' ? await loadVoiceKey() : '';
   } catch {
     return { text: null, why: 'failed' };
   }

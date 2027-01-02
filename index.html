@@ -5,8 +5,8 @@
     <!--
       Everything the app loads is same-origin and bundled. The only three hosts
       it may ever talk to are the GitHub contents API (journal sync), the
-      Anthropic API (the coder) and the OpenAI API (a recording into words, and
-      only when the owner has switched that on). style-src carries 'unsafe-inline' because
+      Anthropic API (typed notes) and the OpenAI API (audio and notes).
+      Only the selected provider handles Pulse. style-src carries 'unsafe-inline' because
       the dev server injects Tailwind through a script-created <style> element;
       the production build links a same-origin stylesheet and needs only 'self'.
     -->

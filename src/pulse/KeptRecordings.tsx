@@ -27,6 +27,7 @@ import { isBlank } from './machine';
 import { discard, keepWords, loadSound, settle } from './pending';
 import type { PendingCapture } from './pending';
 import { useRecordingReader } from './reader';
+import type { CapturedNote } from './contract';
 import { saveNote } from './save';
 import type { RecordingReader, Unheard } from './transcription';
 import { TwoTap } from './TwoTap';
@@ -46,9 +47,10 @@ interface KeptRecordingsProps {
   /** This device could not be asked what it holds, which is not the same as holding nothing. */
   unread: boolean;
   timeZone: string;
+  onSaved?: (note: CapturedNote) => void;
 }
 
-export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProps) {
+export function KeptRecordings({ waiting, unread, timeZone, onSaved }: KeptRecordingsProps) {
   const reader = useRecordingReader();
   if (waiting.length === 0 && !unread) return null;
   return (
@@ -66,7 +68,7 @@ export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProp
         )}
         <ul className="space-y-4">
           {waiting.map((capture) => (
-            <KeptRow key={capture.id} capture={capture} timeZone={timeZone} reader={reader} />
+            <KeptRow key={capture.id} capture={capture} timeZone={timeZone} reader={reader} onSaved={onSaved} />
           ))}
         </ul>
       </Section>
@@ -77,11 +79,12 @@ export function KeptRecordings({ waiting, unread, timeZone }: KeptRecordingsProp
 interface KeptRowProps {
   capture: PendingCapture;
   timeZone: string;
+  onSaved?: (note: CapturedNote) => void;
   /** What the owner switched on to read recordings, or null. */
   reader: RecordingReader | null;
 }
 
-function KeptRow({ capture, timeZone, reader }: KeptRowProps) {
+function KeptRow({ capture, timeZone, reader, onSaved }: KeptRowProps) {
   const [typing, setTyping] = useState(false);
   const [failed, setFailed] = useState(false);
   /** This recording is out being read. */
@@ -132,8 +135,9 @@ function KeptRow({ capture, timeZone, reader }: KeptRowProps) {
   };
 
   const finish = async (text: string): Promise<boolean> => {
+    let saved: CapturedNote;
     try {
-      await saveNote({ id, at, text });
+      saved = await saveNote({ id, at, text });
     } catch (error) {
       if (import.meta.env.DEV) console.error('Failed to save a kept recording:', error);
       return false;
@@ -144,6 +148,7 @@ function KeptRow({ capture, timeZone, reader }: KeptRowProps) {
     timer.current = 0;
     unwritten.current = null;
     void settle(id).catch(() => undefined);
+    onSaved?.(saved);
     return true;
   };
 

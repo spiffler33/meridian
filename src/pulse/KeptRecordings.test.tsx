@@ -15,8 +15,7 @@ import { appendPendingAudio, closeDb, listPendingCaptures, putPendingCapture } f
 import { resetSession } from '../lib/entities';
 import { getPulses } from '../services/data';
 import { KeptRecordings } from './KeptRecordings';
-import { chooseProvider } from './settings';
-import { browserSpeech, openaiSpeech } from './transcription';
+import { choosePulseAI } from './provider';
 import { usePending } from './usePending';
 import { clearVoiceKey, saveVoiceKey } from './voiceKey';
 
@@ -90,7 +89,7 @@ beforeEach(async () => {
     })
   );
   await saveVoiceKey('sk-not-a-real-key');
-  await chooseProvider(openaiSpeech);
+
 });
 
 afterEach(async () => {
@@ -207,7 +206,7 @@ describe('where there is nothing to send, or nothing to send it with', () => {
   });
 
   it('offers nothing when it is not what the owner switched on', async () => {
-    await chooseProvider(browserSpeech);
+    await choosePulseAI('off');
     await leaveRecording('one');
     render(<Waiting />);
     expect(await screen.findByRole('button', { name: /^type out the recording from/ })).toBeInTheDocument();

@@ -10,30 +10,18 @@
 
 import { deleteMeta, getMeta, setMeta } from '../lib/db';
 
-// Local cache to avoid repeated reads
-let cachedApiKey: string | null = null;
-
 export async function saveApiKey(key: string): Promise<void> {
-  await setMeta('claudeApiKey', key);
-  cachedApiKey = key.length > 0 ? key : null;
+  await setMeta('claudeApiKey', key.trim());
 }
 
 export async function loadApiKey(): Promise<string> {
-  if (cachedApiKey !== null) return cachedApiKey;
-
-  const stored = await getMeta<string>('claudeApiKey', '');
-  // Only a real key is cached. Caching the empty string turned "no key yet"
-  // into a permanent answer: one saved in another tab would never be read.
-  if (stored.length > 0) cachedApiKey = stored;
-  return stored;
+  const stored = await getMeta<unknown>('claudeApiKey');
+  return typeof stored === 'string' ? stored.trim() : '';
 }
 
 export async function clearApiKey(): Promise<void> {
   await deleteMeta('claudeApiKey');
-  cachedApiKey = null;
 }
 
-// Drop the cached key so the next read goes back to the store
-export function clearApiKeyCache(): void {
-  cachedApiKey = null;
-}
+/** No credential is cached between calls. */
+export function clearApiKeyCache(): void { /* always fresh */ }

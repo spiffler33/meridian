@@ -57,7 +57,10 @@ import { queued } from '../lib/async';
 import type { HabitsPort, NoteFact, NoteFactsPort } from '../now/habitPorts';
 import { rippleArea, stillArea } from '../now/ripple';
 import type { CapturedNote, Mark, NoteRead, NoteReader, Understood, Unread } from '../pulse/contract';
-import { getPulses, onPulseGone } from './data';
+import { ledgerCoding } from './pulseAnalysis';
+import { announceCaptureChanged } from '../pulse/changes';
+import { scheduleFlush } from '../lib/sync';
+import { enrichPulse, getPulses, onPulseGone } from './data';
 import { getProfile } from './direction';
 import { carryOut, coveredMornings, openCommitments } from './interpretationProposals';
 import { liveHabits } from './habits';
@@ -226,6 +229,17 @@ export function createNoteReader({ facts, habits, ready, ripple }: NoteReaderDep
     if (!answer.ok) {
       const why: Unread = answer.why === 'gone' || answer.why === 'stale' ? 'changed' : 'unusable';
       return { read: false, why };
+    }
+    const coding = ledgerCoding(reply, note.at);
+    if (coding) {
+      try {
+        await enrichPulse(note.id, coding, 'codingOnly', note.text);
+        scheduleFlush();
+        announceCaptureChanged();
+      } catch {
+        // A ledger write must never cause another paid reading.
+      }
+      if (await standing(note.id) !== request.revision) return {read:false, why:'changed'};
     }
     const { interpretation, refused } = answer;
     const effects = planEffects({

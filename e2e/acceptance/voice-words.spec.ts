@@ -44,7 +44,7 @@ test.use({
 })
 
 /** The walkthrough's device, with the reader switched on and a key saved — or not. */
-function device(meta: Record<string, unknown> = { 'pulse:transcription': 'openai', openaiApiKey: KEY }): Scenario {
+function device(meta: Record<string, unknown> = { 'pulse:transcription': 'browser-speech', 'pulse:interpreter': 'claude', openaiApiKey: KEY }): Scenario {
   const scenario = walkthroughB()
   return { ...scenario, tokens: undefined, meta: { ...scenario.meta, ...meta } }
 }
@@ -81,7 +81,17 @@ async function speak(page: Page, parts: Scene, forMs = 2_600): Promise<void> {
 }
 
 test('one stop sends the recording once, and its words are a draft until they are saved', async ({ page, wire }) => {
-  const received = listen(wire, () => words('The kite permit came back stamped'))
+  const text = JSON.stringify({
+    observations: [], intentions: [], morning: [], contexts: [], commitments: [],
+    ledger: {
+      signal: 'note', domain: 'garden', activity: null, people: [],
+      span: { start: null, end: null, approx: false }, nutrition: null, corrections: [],
+    },
+  })
+  const received = listen(wire, request => request.path === TRANSCRIPTIONS ? words('The kite permit came back stamped') : {
+    status: 200,
+    body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] },
+  })
   await seed(page, wire, device())
   const parts = await sceneReady(page)
   expect(wire.calls(OPENAI_HOST), 'nothing is asked of it for opening the app').toEqual([])
@@ -120,12 +130,14 @@ test('one stop sends the recording once, and its words are a draft until they ar
   await sheet.getByRole('button', { name: 'Save' }).click()
   await expect(sheet.getByRole('heading', { name: 'Saved' })).toBeVisible()
   await expect.poll(async () => (await readStore(page, 'pendingAudio')).length).toBe(0)
-  const pulses = (await queuedEvents(page)).filter(event => event.entity === 'pulse')
+  await expect.poll(() => wire.calls(OPENAI_HOST).map(row => row.path)).toEqual([TRANSCRIPTIONS, '/v1/responses'])
+  expect(received[1].headers.authorization).toBe(`Bearer ${KEY}`)
+  expect(JSON.parse(JSON.parse(received[1].body).input).note).toBe('The kite permit came back stamped, at last')
+  await expect.poll(async () => (await queuedEvents(page)).some(row =>
+    row.entity === 'pulse' && row.fields?.domain === 'garden')).toBe(true)
+  const pulses = (await queuedEvents(page)).filter(event => event.entity === 'pulse' && event.fields?.text)
   expect(pulses).toHaveLength(1)
   expect(pulses[0].fields).toMatchObject({ text: 'The kite permit came back stamped, at last' })
-  expect(Object.keys(pulses[0].fields ?? {}).sort()).toEqual(['at', 'text'])
-  // Saving sends nothing more, and nothing went anywhere else.
-  expect(wire.calls(OPENAI_HOST)).toHaveLength(1)
   expect(wire.calls().filter(line => line.host !== OPENAI_HOST)).toEqual([])
 })
 
@@ -240,7 +252,7 @@ test('a recording that ended because the app left the screen is not sent by itse
 
 for (const { how, meta } of [
   { how: 'switched on without a key', meta: { 'pulse:transcription': 'openai' } },
-  { how: 'with a key and not switched on', meta: { openaiApiKey: KEY } },
+  { how: 'with a saved key but paused', meta: { openaiApiKey: KEY, 'pulse:provider': 'off' } },
 ]) {
   test(`${how}, nothing ever leaves`, async ({ page, wire }) => {
     listen(wire, () => words('this must never be asked for'))
@@ -257,33 +269,50 @@ for (const { how, meta } of [
 }
 
 test('Settings: the key is kept on this device, checked without spending, and switches the reader on', async ({ page, wire }) => {
-  const received = listen(wire, request => (request.path === '/v1/models/gpt-transcribe' ? { status: 200, body: { id: 'gpt-transcribe' } } : { status: 404 }))
+  const models = ['/v1/models/gpt-transcribe', '/v1/models/gpt-5.4-mini']
+  const received = listen(wire, request => (models.includes(request.path) ? { status: 200, body: {} } : { status: 404 }))
   await seed(page, wire, device({}))
   await launch(page, '/#view=settings')
-
-  const send = page.getByRole('checkbox', { name: /with openai, using my own api key/ })
-  await expect(send).toBeDisabled()
-  const key = page.getByLabel('openai api key')
+  await page.getByRole('button', { name: 'Add OpenAI key' }).click()
+  const key = page.getByLabel('OpenAI API key')
   await expect(key).toHaveAttribute('type', 'password')
   await key.fill(KEY)
-
-  await page.getByRole('button', { name: 'check key with openai' }).click()
-  await expect(page.getByText(/^openai accepts this key, and it can use the model/)).toBeVisible()
-  expect(wire.calls(OPENAI_HOST)).toEqual([{ host: OPENAI_HOST, method: 'GET', path: '/v1/models/gpt-transcribe', outcome: 200 }])
-  expect(received[0].headers.authorization).toBe(`Bearer ${KEY}`)
-  expect(received[0].body).toBe('')
-
-  await page.getByRole('button', { name: 'save key for openai' }).click()
-  await expect(page.getByText(/^saved on this device\./)).toBeVisible()
-  await expect(send).toBeEnabled()
-  // The box shows what this device has stored, so it turns once the choice is written, a moment after the click.
-  await send.click()
-  await expect(send).toBeChecked()
-
-  // On this device's own store, and in nothing that is pushed.
+  await page.getByRole('button', { name: 'Save key' }).click()
+  await expect(page.getByText('OpenAI · Voice and notes')).toBeVisible()
+  expect(wire.calls(OPENAI_HOST)).toEqual([])
+  const check = page.getByRole('button', { name: 'Check OpenAI key' })
+  if (!(await check.isVisible())) await page.getByText('Manage keys').click()
+  await check.click()
+  await expect(page.getByText(/^OpenAI accepted the key/)).toBeVisible()
+  expect(received.map(row => row.path)).toEqual(models)
+  for (const row of received) {
+    expect(row.headers.authorization).toBe(`Bearer ${KEY}`)
+    expect(row.body).toBe('')
+    expect(row.method).toBe('GET')
+  }
+  await page.reload()
+  await expect(page.getByText('OpenAI · Voice and notes')).toBeVisible()
   const meta = await readStore<unknown>(page, 'meta')
   expect(meta.find(row => row.key === 'openaiApiKey')?.value).toBe(KEY)
-  expect(meta.find(row => row.key === 'pulse:transcription')?.value).toBe('openai')
   expect(await queuedEvents(page)).toEqual([])
-  expect(wire.calls(OPENAI_HOST)).toHaveLength(1)
+  expect(wire.calls(OPENAI_HOST)).toHaveLength(2)
+})
+
+test('one choice persists across reopening and Claude mode keeps the microphone closed', async ({ page, wire }) => {
+  await seed(page, wire, device({ openaiApiKey: KEY, claudeApiKey: 'synthetic-claude-key' }))
+  await launch(page, '/#view=settings')
+  const chooser = page.getByRole('group', { name: 'Use for Pulse' })
+  await expect(chooser.getByRole('radio', { name: 'OpenAI' })).toBeChecked()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await chooser.getByRole('radio', { name: 'Claude' }).click()
+  await expect(page.getByText('Claude · Text only')).toBeVisible()
+  await page.reload()
+  await expect(chooser.getByRole('radio', { name: 'Claude' })).toBeChecked()
+  await launch(page)
+  const { pulse, sheet } = await sceneReady(page)
+  await pulse.click()
+  await expect(sheet.getByText(/Claude reads typed notes/)).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Record', exact: true })).toHaveCount(0)
+  await expect(sheet.getByRole('textbox', { name: 'The note' })).toBeEditable()
+  expect(wire.calls()).toEqual([])
 })

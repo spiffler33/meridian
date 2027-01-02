@@ -122,7 +122,7 @@ describe('typing a note', () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onSaved).toHaveBeenCalledWith({ id: rows[0].id, at: NOW.toISOString(), text: 'the kettle is on' });
     expect(scheduleFlushMock).toHaveBeenCalled();
-    await waitFor(() => expect(codedTimes('the kettle is on')).toBe(1));
+    await waitFor(() => expect(codedTimes('the kettle is on')).toBe(0));
   });
 
   it('saves on Enter, and closes on the next one', async () => {
@@ -212,10 +212,10 @@ describe('a save is what the store says it is', () => {
     // The retry is the same capture: it still happened when it happened.
     expect(rows[0].at).toBe(NOW.toISOString());
     // The attempt that failed cost nothing.
-    await waitFor(() => expect(codedTimes('the tide came in')).toBe(1));
+    await waitFor(() => expect(codedTimes('the tide came in')).toBe(0));
   });
 
-  it('makes one note, one callback and one coder call out of a double tap', async () => {
+  it('makes one note, one callback and no legacy coder call out of a double tap', async () => {
     const { onSaved } = show();
 
     typeNote('the lamp is out');
@@ -227,9 +227,9 @@ describe('a save is what the store says it is', () => {
     await screen.findByRole('heading', { name: 'Saved' });
     expect(await pulseEvents()).toHaveLength(1);
     expect(onSaved).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(codedTimes('the lamp is out')).toBe(1));
+    await waitFor(() => expect(codedTimes('the lamp is out')).toBe(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(codedTimes('the lamp is out')).toBe(1);
+    expect(codedTimes('the lamp is out')).toBe(0);
   });
 
   it('is finished whether or not the coder ever answers', async () => {
@@ -240,7 +240,7 @@ describe('a save is what the store says it is', () => {
     fireEvent.click(button('Save'));
 
     expect(await screen.findByRole('button', { name: 'Done' })).toBeEnabled();
-    await waitFor(() => expect(codedTimes('the coder never says')).toBe(1));
+    await waitFor(() => expect(codedTimes('the coder never says')).toBe(0));
   });
 
   it('keeps the words when the coding fails', async () => {
@@ -251,7 +251,7 @@ describe('a save is what the store says it is', () => {
     fireEvent.click(button('Save'));
 
     await screen.findByRole('heading', { name: 'Saved' });
-    await waitFor(() => expect(codedTimes('out past the breakwater')).toBe(1));
+    await waitFor(() => expect(codedTimes('out past the breakwater')).toBe(0));
     const [row] = await getPulses();
     expect(row).toEqual({ id: row.id, text: 'out past the breakwater', at: NOW.toISOString() });
   });

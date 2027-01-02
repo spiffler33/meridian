@@ -11,13 +11,10 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { useTheme, THEMES } from '../store/ThemeContext';
-import { saveApiKey, loadApiKey, clearApiKey } from '../services/claude';
-import { countPulseCodingWork } from '../services/data';
 import { savePreferences } from '../services/direction';
 import { clearToken, getDeviceId, getToken, requestPersistence, setMeta, setToken } from '../lib/db';
 import { Section } from '../components/Section';
 import { CaptureSettings } from '../pulse/CaptureSettings';
-import { InterpretationSettings } from '../pulse/InterpretationSettings';
 import { NewslettersSettings } from '../components/NewslettersSettings';
 import { CalendarSettings } from '../components/CalendarSettings';
 import { GITHUB_OWNER, GITHUB_REPO, isJournalDeviceId, listJournal, verifyAccess } from '../lib/github';
@@ -117,9 +114,6 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
   const { snapshot, failed, refresh } = useSnapshot(gateway);
   const screen = useMemo(() => (snapshot ? { gateway, snapshot, refresh } : null), [gateway, snapshot, refresh]);
   const { theme, setTheme } = useTheme();
-  const [apiKey, setApiKey] = useState('');
-  const [apiKeyVisible, setApiKeyVisible] = useState(false);
-  const [apiKeySaving, setApiKeySaving] = useState(false);
   const [deviceId, setDeviceId] = useState('');
   const [savedDeviceId, setSavedDeviceId] = useState('');
   const [deviceSaved, setDeviceSaved] = useState(false);
@@ -133,30 +127,11 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
   const [persistence, setPersistence] = useState<PersistenceAnswer | null>(null);
   const [kcalTargetDraft, setKcalTargetDraft] = useState<string | null>(null);
 
-  // A read of the local store, so it costs nothing and needs no tap. Refreshed
-  // on mount only: the catch-up runs in the background and this is a status
-  // line, not a progress bar.
-  const [codingStatus, setCodingStatus] = useState<{
-    total: number;
-    uncoded: number;
-    staleRev: number;
-  } | null>(null);
-  useEffect(() => {
-    countPulseCodingWork().then(
-      work =>
-        setCodingStatus({ total: work.total, uncoded: work.uncoded.count, staleRev: work.staleRev.count }),
-      () => setCodingStatus(null)
-    );
-  }, []);
-
   // The calorie target is drawn from the profile, and until that has been read
   // the field is blank over whatever it says. What is typed in it replaces that,
   // so nothing can be typed in it yet.
   const unread = records === 'loading' || records === 'failed';
 
-  useEffect(() => {
-    loadApiKey().then(key => setApiKey(key));
-  }, []);
 
   // The device id and whether a token is stored come from IndexedDB; the
   // persistence answer comes from the browser itself, live. Nothing here waits
@@ -201,28 +176,6 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
     updateProfile({ kcal_target: next });
   };
 
-  const handleSaveApiKey = async () => {
-    setApiKeySaving(true);
-    try {
-      await saveApiKey(apiKey);
-    } catch (err) {
-      console.error('Failed to save API key:', err);
-    } finally {
-      setApiKeySaving(false);
-    }
-  };
-
-  const handleClearApiKey = async () => {
-    setApiKeySaving(true);
-    try {
-      await clearApiKey();
-      setApiKey('');
-    } catch (err) {
-      console.error('Failed to clear API key:', err);
-    } finally {
-      setApiKeySaving(false);
-    }
-  };
 
   /**
    * A second device writing under this id would append to the same journal
@@ -347,6 +300,9 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
     <div className="lkd-kit">
       <div className="lk lkd">
         <div className="lkd-body settings">
+          <Group title="Pulse">
+            <CaptureSettings />
+          </Group>
           <Group title="How it works">
             {screen === null ? (
               failed ? (
@@ -463,57 +419,6 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
         </div>
 
             </Section>
-            <CaptureSettings />
-            <InterpretationSettings />
-            <Section label="claude">
-        <div className="space-y-2">
-          <div className="flex gap-2">
-            <input
-              type={apiKeyVisible ? 'text' : 'password'}
-              value={apiKey}
-              onChange={e => setApiKey(e.target.value)}
-              placeholder="sk-ant-..."
-              className="flex-1 px-2 py-1.5 text-sm rounded border border-border bg-transparent text-text focus:border-accent outline-none"
-            />
-            <button
-              onClick={() => setApiKeyVisible(!apiKeyVisible)}
-              className="px-2 py-1.5 text-xs text-text-muted hover:text-text border border-border rounded"
-            >
-              {apiKeyVisible ? 'hide' : 'show'}
-            </button>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={handleSaveApiKey}
-              disabled={apiKeySaving}
-              className="px-3 py-1.5 text-sm rounded border border-border text-text-muted hover:text-accent transition-colors disabled:opacity-50"
-            >
-              {apiKeySaving ? 'saving...' : 'save key'}
-            </button>
-            {apiKey && (
-              <button
-                onClick={handleClearApiKey}
-                disabled={apiKeySaving}
-                className="px-3 py-1.5 text-sm rounded border border-border text-text-muted hover:text-error transition-colors disabled:opacity-50"
-              >
-                clear
-              </button>
-            )}
-          </div>
-          <div className="text-xs text-text-muted">
-            get your key from{' '}
-            <a
-              href="https://console.anthropic.com/settings/keys"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-accent hover:underline"
-            >
-              console.anthropic.com
-            </a>
-          </div>
-        </div>
-
-            </Section>
             <Section label="reading and calendar">
               <NewslettersSettings />
               <CalendarSettings />
@@ -521,21 +426,6 @@ export function SettingsView({ gateway }: { gateway: DirectionGateway }) {
           </Group>
 
           <Group title="This device">
-      <Section label="coding">
-        <div className="text-sm text-text tabular-nums">
-          {codingStatus === null
-            ? '—'
-            : codingStatus.uncoded + codingStatus.staleRev === 0
-              ? `${codingStatus.total} pulses · all coded and current`
-              : `${codingStatus.total} pulses · ${codingStatus.uncoded + codingStatus.staleRev} still catching up`}
-        </div>
-        <div className="text-xs text-text-muted leading-relaxed">
-          {codingStatus !== null && codingStatus.uncoded + codingStatus.staleRev > 0
-            ? 'happens on its own, a few at a time, whenever the app is open. nothing to press.'
-            : 'pulses are read by the coder in the background. nothing to press.'}
-        </div>
-      </Section>
-
             <Section label="device">
         <div className="space-y-2">
           <div className="flex items-center justify-between">
